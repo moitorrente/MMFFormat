@@ -7,19 +7,19 @@ Visor, formateador, comparador y analizador de trazas mixtas de backend en una a
 - **XML**: formateo indentado, atributos, CDATA, comentarios, namespaces y validación de cierre de etiquetas.
 - **JSON**: objetos, arrays, tipos primitivos y detección automática de errores de sintaxis.
 - **Bloques embebidos**: XML dentro de JSON y JSON/XML dentro de cadenas XML, texto plano, cadenas escapadas, `CDATA`, valores `URL-encoded`, atributos y payloads Base64 decodificables bajo demanda.
-- **Listas `CLAVE=VALOR` (KV)**: pares delimitados en una o varias líneas (por ejemplo `OPERACION=MMFF,SERVICIO=GVPROALT` o `OPERACION = MMFF\n,SERVICIO = GVPROALT`), tanto en el nivel raíz como embebidos dentro de JSON o XML.
+- **Listas `CLAVE=VALOR` (KV)**: pares delimitados en una o varias líneas (por ejemplo `OPERACION=ALTA,SERVICIO=PEDIDOS` o `OPERACION = ALTA\n,SERVICIO = PEDIDOS`), tanto en el nivel raíz como embebidos dentro de JSON o XML.
 - **HTTP y Logs**: bloques de petición/respuesta HTTP, cabeceras, Query Strings, líneas de log estructuradas y JWT decodificables en el visor.
 
 ## Funcionalidades principales
 
 ### 1. Visor formateado
 - **Resaltado sintáctico y números de línea** con guías visuales de bloque activo al pasar el ratón o seleccionar nodos.
-- **Cinta de herramientas integrada en el visor**:
+- **Barra de herramientas compacta del visor**:
   - Plegado rápido (`Expandir todo`, `Colapsar todo` y selector por nivel `Niv. 1`–`Niv. 4`).
-  - Copia directa formateada, copia minificada y exportación a `.txt`, `.json` o `.xml`.
-  - Ajuste de línea (`Wrap`) y control de tamaño de fuente (`A-` / `A+`).
+  - Botón dividido para copiar formateado o desplegar `Copiar minificado` y exportación a `.txt`, `.json` o `.xml`.
+  - Selector de sangría (`2 / 3 / 4 espacios`, `Tabs` o `Sin sangría`), ajuste de línea (`Wrap`) y tamaño de fuente (`A-` / `A+`).
   - Filtro de bloques visibles (`Todo`, `XML`, `JSON`, `HTTP/Log`).
-- **Breadcrumb interactivo y menú contextual** (clic derecho) para copiar valores, rutas (`XPath` / `JSONPath` / híbrida) o bloques completos formateados o minificados.
+- **Breadcrumb bajo demanda y menú contextual** (clic derecho) para copiar valores, rutas (`XPath` / `JSONPath` / híbrida) o bloques completos formateados o minificados. El breadcrumb permanece oculto hasta seleccionar un nodo.
 - **Marcadores de línea (`F2`)** para señalar líneas relevantes y saltar entre ellas.
 - **Decodificación bajo demanda** mediante botón inline en nodos con cadenas Base64 o tokens JWT.
 
@@ -55,20 +55,26 @@ Visor, formateador, comparador y analizador de trazas mixtas de backend en una a
 ## Uso y pruebas
 
 - **Abrir la aplicación**: abre [`index.html`](index.html) directamente en cualquier navegador moderno (o sírvelo con cualquier servidor HTTP estático).
+- **Versión portable (un solo archivo)**: abre [`dist/MMFFormat-portable.html`](dist/MMFFormat-portable.html) en cualquier navegador sin archivos ni carpetas adicionales (empaquetado con HTML/CSS/JS minificados y comprimidos con `Gzip` + `DecompressionStream` nativo). Para regenerarla tras cambios:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File build-portable.ps1
+  ```
 - **Ejecutar los tests unitarios**: abre [`tests/test-runner.html`](tests/test-runner.html) en el navegador.
 
 ## Estructura del proyecto
 
 ```text
 MMFFormat/
-├── index.html             # Estructura principal, modales y carga de scripts
+├── index.html                    # Estructura principal, modales y carga de scripts
+├── build-portable.ps1            # Empaquetador minificado en un único HTML portable
+├── dist/
+│   └── MMFFormat-portable.html   # Versión portable todo-en-uno (minificada y comprimida)
 ├── css/
 │   ├── theme.css          # Variables de tema oscuro/claro y colores de tokens
 │   ├── layout.css         # Layout de 3 paneles, topbar, cinta del visor y modales
 │   └── viewer.css         # Visor de árbol, gutter, comparador, historial y tablas
 ├── js/
 │   ├── namespace.js       # Utilidades comunes, iconos SVG, búsqueda binaria y <mark>
-│   ├── samples.js         # Traza de ejemplo bajo demanda
 │   ├── parser-xml.js      # Parser XML tolerante a fallos
 │   ├── parser-json.js     # Parser JSON con rango exacto de tokens
 │   ├── parser-decoders.js # Detección de Base64, JWT, Query Strings y KV delimitado

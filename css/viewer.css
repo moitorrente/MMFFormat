@@ -4,12 +4,16 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 4px 10px;
-  min-height: 30px;
+  padding: 3px 10px;
+  min-height: 26px;
   background: var(--bg-header);
   border-bottom: 1px solid var(--border);
   font-size: 11.5px;
   overflow: hidden;
+}
+
+.viewer-breadcrumb[hidden] {
+  display: none;
 }
 
 .crumb-placeholder {
@@ -108,7 +112,7 @@
   padding: 1px 8px 1px 4px;
   text-align: right;
   font-size: 11px;
-  line-height: 1.7;
+  line-height: calc(var(--viewer-font-size, 13px) * 1.55);
   color: var(--text-dim);
   background: var(--gutter-bg);
   border-right: 1px solid var(--border);
@@ -179,19 +183,38 @@
   display: block;
   padding-top: 1px;
   padding-bottom: 1px;
+  padding-left: var(--indent-ch, 0ch);
   padding-right: 6px;
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.mmf-code.has-toggle-pad {
+  padding-left: calc(var(--indent-ch, 0ch) + 18px);
+}
+
+.mmf-code.has-toggle-pad > .mmf-toggle {
+  margin-left: -18px;
+}
+
+.mmf-code.has-toggle-pad > .mmf-toggle-spacer {
+  display: none;
 }
 
 .viewer-scroll.no-wrap .mmf-code {
   white-space: pre;
+  overflow-wrap: normal;
   word-break: normal;
 }
 
 .viewer-scroll.no-wrap .mmf-line {
   width: max-content;
   min-width: 100%;
+}
+
+.viewer-scroll.no-wrap .mmf-embed-body {
+  overflow-x: auto;
 }
 
 .viewer-scroll.no-wrap .mmf-embed-raw {
@@ -428,9 +451,10 @@ mark.mmf-mark.is-mark-active,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  vertical-align: -2px;
+  vertical-align: -0.14em;
   width: 16px;
-  height: 16px;
+  height: 1em;
+  line-height: 1;
   padding: 0;
   margin-right: 2px;
   border: none;

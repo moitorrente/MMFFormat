@@ -6,10 +6,11 @@
   /**
    * Main application controller:
    * - Initializes 3-pane resizable IDE layout
-   * - Wires toolbar, samples, drag&drop, paste auto-format, theme, indent, copy/export
+   * - Wires toolbar, drag&drop, paste auto-format, theme, indent, copy/export
    * - Manages History & Diff modals
    */
   MMF.app = (function () {
+    var _initialized = false;
     var _prefs = null;
     var _currentTraceAst = null;
     var _currentAnalysis = null;
@@ -19,6 +20,8 @@
     var _lastRawInput = '';
 
     function init() {
+      if (_initialized) return;
+      _initialized = true;
       _prefs = MMF.storage.loadPrefs();
       applyTheme(_prefs.theme);
       applyPanelLayout();
@@ -32,9 +35,21 @@
         },
         onToast: showToast,
         getIndent: function () {
-          return _prefs.indent || '  ';
+          return typeof _prefs.indent === 'string' ? _prefs.indent : '  ';
         }
       });
+
+      var indentSel = document.getElementById('indent-select');
+      if (indentSel) {
+        indentSel.value = indentToSelectValue(_prefs.indent);
+        indentSel.addEventListener('change', function () {
+          _prefs.indent = selectValueToIndent(indentSel.value);
+          MMF.storage.savePrefs(_prefs);
+          reRenderViewer();
+          var labels = { '2': '2 espacios', '3': '3 espacios', '4': '4 espacios', tab: 'Tabs', '0': 'Sin sangría' };
+          showToast('Sangría: ' + (labels[indentSel.value] || '2 espacios'));
+        });
+      }
 
       var inputEl = document.getElementById('trace-input');
 
@@ -211,7 +226,7 @@
       initSplitters();
       initKeyboardShortcuts();
 
-      // Start ready to paste (empty input shows helpful prompt + optional sample button)
+      // Start ready to paste (empty input shows prompt)
       updateInputStats();
       processInput(false);
     }
@@ -225,7 +240,7 @@
 
       if (expBtn) expBtn.innerHTML = MMF.icons.expand;
       if (colBtn) colBtn.innerHTML = MMF.icons.collapse;
-      if (copyBtn) copyBtn.innerHTML = MMF.icons.copy + ' Copiar';
+      if (copyBtn) copyBtn.innerHTML = MMF.icons.copy;
       if (diffBtn) diffBtn.innerHTML = MMF.icons.diff + ' Comparar';
       if (histBtn) histBtn.innerHTML = MMF.icons.history + ' Historial';
 
@@ -256,7 +271,7 @@
     function closeAllDropdowns() {
       var menus = document.querySelectorAll('.dropdown-menu.is-open');
       for (var i = 0; i < menus.length; i++) menus[i].classList.remove('is-open');
-      var triggers = document.querySelectorAll('.dropdown-wrap > .btn[aria-expanded="true"]');
+      var triggers = document.querySelectorAll('.dropdown-wrap [aria-expanded="true"]');
       for (var j = 0; j < triggers.length; j++) triggers[j].setAttribute('aria-expanded', 'false');
     }
 
@@ -327,16 +342,6 @@
         onBookmarksChange: updateBookmarkStatusPill,
         onResetFilter: function () {
           setViewFilter('all', true);
-        },
-        onLoadSample: function () {
-          var inputEl = document.getElementById('trace-input');
-          if (inputEl && MMF.samples && MMF.samples[0]) {
-            inputEl.value = MMF.samples[0].content;
-            setViewFilter('all', false);
-            MMF.renderer.resetState();
-            updateInputStats();
-            processInput(false);
-          }
         },
         onToast: showToast
       });
@@ -422,9 +427,12 @@
       var bar = document.getElementById('viewer-breadcrumb');
       if (!bar) return;
       if (!node || !_currentTraceAst) {
-        bar.innerHTML = '<span class="crumb-placeholder">/</span>';
+        bar.innerHTML = '';
+        bar.hidden = true;
         return;
       }
+
+      bar.hidden = false;
 
       var chain = MMF.renderer.getAncestorChain(node.id);
       var blockNode = MMF.renderer.getActiveBlockNode(node.id);
@@ -1114,7 +1122,7 @@
           ignoreWhitespace: chkWs && chkWs.checked,
           ignoreCase: chkCase && chkCase.checked,
           ignoreFields: ignoreFieldsInp ? ignoreFieldsInp.value : '',
-          indent: _prefs.indent || '  '
+          indent: typeof _prefs.indent === 'string' ? _prefs.indent : '  '
         };
       }
 
@@ -1798,6 +1806,22 @@
       });
     }
 
+    function indentToSelectValue(ind) {
+      if (ind === '\t') return 'tab';
+      if (ind === '') return '0';
+      if (ind === '   ') return '3';
+      if (ind === '    ') return '4';
+      return '2';
+    }
+
+    function selectValueToIndent(val) {
+      if (val === 'tab') return '\t';
+      if (val === '0') return '';
+      if (val === '3') return '   ';
+      if (val === '4') return '    ';
+      return '  ';
+    }
+
     function showToast(msg) {
       var toast = document.getElementById('mmf-toast');
       if (!toast) return;
@@ -1812,7 +1836,11 @@
     return { init: init };
   })();
 
-  document.addEventListener('DOMContentLoaded', function () {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () {
+      MMF.app.init();
+    });
+  } else {
     MMF.app.init();
-  });
+  }
 })(window);

@@ -19,7 +19,6 @@
   <div id="test-results"></div>
 
   <script src="../js/namespace.js"></script>
-  <script src="../js/samples.js"></script>
   <script src="../js/parser-xml.js"></script>
   <script src="../js/parser-json.js"></script>
   <script src="../js/parser-decoders.js"></script>
@@ -45,6 +44,66 @@
       function assertEq(a, b, msg) {
         if (a !== b) throw new Error((msg || 'Expected equality') + ': got ' + JSON.stringify(a) + ', expected ' + JSON.stringify(b));
       }
+
+      var FIXTURES = {
+        mixedFull: [
+          '2026-12-15T18:42:11.342Z [INFO] traceId=8f92c1b4-3a19-4c77-9b10-55e2100a19e2 service=checkout-gateway durationMs=184',
+          'POST https://api.pagos.internal/v2/orders/sync?channel=web&currency=EUR&retry=0 HTTP/1.1',
+          'Content-Type: application/soap+xml; charset=utf-8',
+          'X-Correlation-ID: 8f92c1b4-3a19-4c77-9b10-55e2100a19e2',
+          'X-Client-IP: 10.24.18.92',
+          '',
+          '<?xml version="1.0" encoding="UTF-8"?>',
+          '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ord="http://pagos.internal/orders">',
+          '  <soapenv:Header>',
+          '    <ord:AuthContext token="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c3JfODQyMSIsInJvbGUiOiJjaGVja291dC1zZXJ2aWNlIiwiaWF0IjoxNzY1ODIwNTAwfQ.dummysignature123" />',
+          '  </soapenv:Header>',
+          '  <soapenv:Body>',
+          '    <ord:ProcessOrderRequest>',
+          '      <ord:OrderId>ORD-2026-99412</ord:OrderId>',
+          '      <ord:CustomerEmail>ana.garcia@ejemplo.es</ord:CustomerEmail>',
+          '      <ord:PayloadEscaped>{&quot;orderTotal&quot;:149.95,&quot;currency&quot;:&quot;EUR&quot;,&quot;express&quot;:true,&quot;discount&quot;:null,&quot;items&quot;:[{&quot;sku&quot;:&quot;KB-MECH-01&quot;,&quot;qty&quot;:1,&quot;price&quot;:99.95},{&quot;sku&quot;:&quot;MS-WL-02&quot;,&quot;qty&quot;:2,&quot;price&quot;:25.00}]}</ord:PayloadEscaped>',
+          '      <ord:AuditCdata><![CDATA[{"gateway":"stripe-eu","riskScore":12,"checks":["3ds","avs","cvc"],"meta":{"node":"eu-west-1a","attempt":1}}]]></ord:AuditCdata>',
+          '      <ord:EncodedQuery>%7B%22utm_source%22%3A%22app_movil%22%2C%22coupon%22%3A%22INVIERNO26%22%7D</ord:EncodedQuery>',
+          '      <ord:SignedManifestB64>eyJpc3N1ZXIiOiJwYWdvcy1jb3JlIiwic2lnbmVkQXQiOiIyMDI2LTEyLTE1VDE4OjQyOjExWiIsInZlcmlmaWVkIjp0cnVlfQ==</ord:SignedManifestB64>',
+          '    </ord:ProcessOrderRequest>',
+          '  </soapenv:Body>',
+          '</soapenv:Envelope>'
+        ].join('\n'),
+        jsonComplex: JSON.stringify({
+          timestamp: '2026-12-15T19:05:00.120Z',
+          service: 'billing-engine',
+          status: 'PARTIAL_OK',
+          httpStatus: 207,
+          requestId: 'c3d4e5f6-1122-4455-8899-aabbccddeeff',
+          summary: { processed: 4, failed: 1, totalAmount: 1280.5 },
+          legacySoapResponse: '<AckResponse id="ACK-771"><Status code="200">ACCEPTED</Status><Timestamp>2026-12-15T19:05:00Z</Timestamp></AckResponse>',
+          nestedConfigJson: '{"retries":3,"circuitBreaker":{"enabled":true,"threshold":0.5},"endpoint":"https://billing.internal/api"}',
+          encodedNotesB64: 'PFJlcG9ydD48T2s+dHJ1ZTwvT2s+PE5vdGU+UmV2aXNpb24gY29tcGxldGFkYTwvTm90ZT48L1JlcG9ydD4=',
+          invoices: [
+            { invoiceId: 'INV-1001', customer: 'Norte Logistics SL', amount: 450.0, paid: true, region: 'ES-MD', error: null },
+            { invoiceId: 'INV-1002', customer: 'Sur Retail SA', amount: 310.25, paid: true, region: 'ES-AN', error: null },
+            { invoiceId: 'INV-1003', customer: 'Costa Tech', amount: 520.25, paid: false, region: 'ES-VC', error: 'TIMEOUT_BANK' },
+            { invoiceId: 'INV-1004', customer: 'Centro Cloud', amount: 0.0, paid: true, region: 'ES-CL', error: '' }
+          ]
+        }),
+        httpReqRes: [
+          '>>> REQUEST 2026-12-15T18:00:01.010Z',
+          'POST /api/v1/customers/profile HTTP/1.1',
+          'Host: crm.internal',
+          'Content-Type: application/json',
+          'X-Request-ID: req-1111-aaaa',
+          '',
+          '{"customerId":"CUST-501","email":"carlos@empresa.com","tier":"SILVER","preferences":{"newsletter":true,"sms":false},"tags":["vip","b2b"]}',
+          '',
+          '<<< RESPONSE 2026-12-15T18:00:01.145Z (135ms)',
+          'HTTP/1.1 200 OK',
+          'Content-Type: application/json',
+          'X-Request-ID: req-1111-aaaa',
+          '',
+          '{"customerId":"CUST-501","email":"carlos@empresa.com","tier":"GOLD","preferences":{"newsletter":true,"sms":true},"tags":["vip","b2b","renewed"],"updatedAt":"2026-12-15T18:00:01.140Z"}'
+        ].join('\n')
+      };
 
       // 1. Pure JSON
       test('Parsea JSON puro válido', function () {
@@ -112,7 +171,7 @@
 
       // 9. Mixed HTTP + Log + XML + JSON trace
       test('Segmenta traza mixta completa (sample 1)', function () {
-        var tr = MMF.parseTrace(MMF.samples[0].content);
+        var tr = MMF.parseTrace(FIXTURES.mixedFull);
         assert(tr.segments.length >= 3);
         assert(tr.stats.embeddedCount >= 3);
         assert(tr.stats.base64Count >= 1);
@@ -144,7 +203,7 @@
 
       // 13. Analyzer: hybrid paths, extraction, datasets & CSV
       test('Analizador genera datasets tabulares y CSV válido', function () {
-        var tr = MMF.parseTrace(MMF.samples[1].content);
+        var tr = MMF.parseTrace(FIXTURES.jsonComplex);
         var an = MMF.analyzer.analyze(tr);
         assert(an.datasets.length >= 1, 'Debe detectar array tabular invoices');
         var csv = MMF.analyzer.datasetToCsv(an.datasets[0]);
@@ -154,7 +213,7 @@
 
       // 14. Search: JSONPath, XPath, Regex
       test('Búsqueda soporta JSONPath, XPath y Regex', function () {
-        var tr = MMF.parseTrace(MMF.samples[0].content);
+        var tr = MMF.parseTrace(FIXTURES.mixedFull);
         var resJp = MMF.analyzer.search(tr, '$..sku', { mode: 'jsonpath' });
         assert(resJp.matchList.length >= 2, 'JSONPath $..sku debe encontrar SKUs embebidos');
         var resXp = MMF.analyzer.search(tr, '//ord:OrderId', { mode: 'xpath' });
@@ -165,7 +224,7 @@
 
       // 15. Diff engine & autoSplitTrace
       test('Motor Diff auto-divide Request/Response y detecta diferencias', function () {
-        var split = MMF.diff.autoSplitTrace(MMF.samples[3].content);
+        var split = MMF.diff.autoSplitTrace(FIXTURES.httpReqRes);
         assert(split && split.left && split.right, 'Debe dividir sample 4');
         var d = MMF.diff.computeDiff(split.left, split.right, { formatBeforeDiff: true, ignoreTimestamps: true });
         assert(d.stats.modified + d.stats.added + d.stats.removed > 0);
@@ -173,7 +232,7 @@
 
       // 16. JWT decoding
       test('Decodifica JWT en muestra 1', function () {
-        var tr = MMF.parseTrace(MMF.samples[0].content);
+        var tr = MMF.parseTrace(FIXTURES.mixedFull);
         var an = MMF.analyzer.analyze(tr);
         assert(an.extracted.tokens.length >= 1, 'Debe extraer JWT');
         assertEq(an.extracted.tokens[0].extra.payload.sub, 'usr_8421');
@@ -181,7 +240,7 @@
 
       // 17. extractFieldPairs across mixed trace
       test('Extrae parejas etiqueta/valor de XML, JSON embebido, HTTP y Logs', function () {
-        var tr = MMF.parseTrace(MMF.samples[0].content);
+        var tr = MMF.parseTrace(FIXTURES.mixedFull);
         var res = MMF.analyzer.extractFieldPairs(tr);
         assert(res.fields.length >= 15, 'Debe extraer al menos 15 campos en muestra 1');
         var hasOrderId = res.fields.some(function (f) { return f.key === 'ord:OrderId' && f.displayValue === 'ORD-2026-99412'; });
@@ -196,7 +255,7 @@
 
       // 18. fieldByNodeId bidirectional lookup
       test('Mapea nodeId a fieldId para sincronización bidireccional', function () {
-        var tr = MMF.parseTrace(MMF.samples[0].content);
+        var tr = MMF.parseTrace(FIXTURES.mixedFull);
         var an = MMF.analyzer.analyze(tr);
         var orderField = an.fields.find(function (f) { return f.key === 'ord:OrderId'; });
         assert(orderField, 'Campo ord:OrderId debe existir');
@@ -205,7 +264,7 @@
 
       // 19. formatCounts for segmented viewer filter
       test('Calcula conteos de formatos top-level y embebidos', function () {
-        var tr = MMF.parseTrace(MMF.samples[0].content);
+        var tr = MMF.parseTrace(FIXTURES.mixedFull);
         var an = MMF.analyzer.analyze(tr);
         assertEq(an.formatCounts.xml, 1);
         assertEq(an.formatCounts.json, 3);
@@ -214,7 +273,7 @@
 
       // 20. Search mode 'path' supports JSONPath, XPath, and partial paths
       test('Búsqueda modo path soporta JSONPath, XPath y rutas parciales', function () {
-        var tr = MMF.parseTrace(MMF.samples[0].content);
+        var tr = MMF.parseTrace(FIXTURES.mixedFull);
         var r1 = MMF.analyzer.search(tr, '$..sku', { mode: 'path' });
         var r2 = MMF.analyzer.search(tr, '//ord:OrderId', { mode: 'path' });
         var r3 = MMF.analyzer.search(tr, 'PayloadEscaped', { mode: 'path' });
@@ -290,9 +349,9 @@
         }
       });
 
-      // 26. Standalone delimited KEY=VALUE (OPERACION=MMFF,SERVICIO=GVPROALT)
-      test('Parsea y formatea traza independiente OPERACION=MMFF,SERVICIO=GVPROALT como Clave=Valor', function () {
-        var tr = MMF.parseTrace('SERVICIO=GVPROALT,OPERACION=MMFF');
+      // 26. Standalone delimited KEY=VALUE (OPERACION=ALTA,SERVICIO=PEDIDOS)
+      test('Parsea y formatea traza independiente OPERACION=ALTA,SERVICIO=PEDIDOS como Clave=Valor', function () {
+        var tr = MMF.parseTrace('SERVICIO=PEDIDOS,OPERACION=ALTA');
         assertEq(tr.detectedFormat, 'Clave=Valor');
         assertEq(tr.segments.length, 1);
         assertEq(tr.segments[0].type, 'kv-block');
@@ -301,14 +360,14 @@
         var an = MMF.analyzer.analyze(tr);
         assertEq(an.fields.length, 2);
         assertEq(an.fields[0].key, 'SERVICIO');
-        assertEq(an.fields[0].displayValue, 'GVPROALT');
+        assertEq(an.fields[0].displayValue, 'PEDIDOS');
         assertEq(an.fields[1].key, 'OPERACION');
-        assertEq(an.fields[1].displayValue, 'MMFF');
+        assertEq(an.fields[1].displayValue, 'ALTA');
 
         var fmt = MMF.formatter.formatTrace(tr, { indent: '  ', sortKeys: true });
-        assertEq(fmt, 'OPERACION = MMFF\nSERVICIO = GVPROALT');
+        assertEq(fmt, 'OPERACION = ALTA\nSERVICIO = PEDIDOS');
         var min = MMF.formatter.formatTrace(tr, { minify: true, sortKeys: true });
-        assertEq(min, 'OPERACION=MMFF,SERVICIO=GVPROALT');
+        assertEq(min, 'OPERACION=ALTA,SERVICIO=PEDIDOS');
       });
 
       // 27. Embedded delimited KEY=VALUE inside XML & JSON (without false positive on HTTP header)
@@ -317,16 +376,16 @@
           'POST /orders HTTP/1.1',
           'Content-Type: application/soap+xml; charset=utf-8',
           '',
-          '<Traza><Meta>OPERACION=MMFF,SERVICIO=GVPROALT</Meta><Json>{"ctx":"TIPO=ALTA;ENTIDAD=0049"}</Json></Traza>'
+          '<Traza><Meta>OPERACION=ALTA,SERVICIO=PEDIDOS</Meta><Json>{"ctx":"TIPO=ALTA;ENTIDAD=0049"}</Json></Traza>'
         ].join('\n');
         var tr = MMF.parseTrace(raw);
         var an = MMF.analyzer.analyze(tr);
-        var hasOp = an.fields.some(function (f) { return f.key === 'OPERACION' && f.displayValue === 'MMFF' && f.source === 'KV (emb.)'; });
-        var hasSrv = an.fields.some(function (f) { return f.key === 'SERVICIO' && f.displayValue === 'GVPROALT' && f.source === 'KV (emb.)'; });
+        var hasOp = an.fields.some(function (f) { return f.key === 'OPERACION' && f.displayValue === 'ALTA' && f.source === 'KV (emb.)'; });
+        var hasSrv = an.fields.some(function (f) { return f.key === 'SERVICIO' && f.displayValue === 'PEDIDOS' && f.source === 'KV (emb.)'; });
         var hasTipo = an.fields.some(function (f) { return f.key === 'TIPO' && f.displayValue === 'ALTA' && f.source === 'KV (emb.)'; });
         var hasEntidad = an.fields.some(function (f) { return f.key === 'ENTIDAD' && f.displayValue === '0049' && f.source === 'KV (emb.)'; });
-        assert(hasOp, 'Debe extraer OPERACION=MMFF embebido en XML');
-        assert(hasSrv, 'Debe extraer SERVICIO=GVPROALT embebido en XML');
+        assert(hasOp, 'Debe extraer OPERACION=ALTA embebido en XML');
+        assert(hasSrv, 'Debe extraer SERVICIO=PEDIDOS embebido en XML');
         assert(hasTipo, 'Debe extraer TIPO=ALTA embebido dentro de JSON en XML');
         assert(hasEntidad, 'Debe extraer ENTIDAD=0049 embebido dentro de JSON en XML');
         var hasHdr = an.fields.some(function (f) { return f.key === 'Content-Type' && f.source === 'HTTP'; });
@@ -335,7 +394,7 @@
 
       // 28. Mixed log line with comma-delimited KV + plain text with comma
       test('Extrae pares delimitados por coma en líneas de log mixtas sin partir valores con coma normal', function () {
-        var log = '2026-12-15T10:00:00Z [INFO] traceId=abc OPERACION=MMFF,SERVICIO=GVPROALT msg=hola,mundo durationMs=50';
+        var log = '2026-12-15T10:00:00Z [INFO] traceId=abc OPERACION=ALTA,SERVICIO=PEDIDOS msg=hola,mundo durationMs=50';
         var tr = MMF.parseTrace(log);
         var an = MMF.analyzer.analyze(tr);
         var keys = an.fields.map(function (f) { return f.key; });
@@ -349,7 +408,7 @@
 
       // 29. Delimited KV with nested JSON value
       test('Mantiene JSON anidado dentro de lista Clave=Valor delimitada por comas', function () {
-        var tr = MMF.parseTrace('OPERACION=MMFF,DATA={"a":1,"b":2},SERVICIO=GVPROALT');
+        var tr = MMF.parseTrace('OPERACION=ALTA,DATA={"a":1,"b":2},SERVICIO=PEDIDOS');
         assertEq(tr.segments[0].type, 'kv-block');
         assertEq(tr.segments[0].pairs.length, 3);
         var an = MMF.analyzer.analyze(tr);
@@ -358,8 +417,8 @@
       });
 
       // 30. Multiline leading-comma KV with spaces around '='
-      test('Detecta lista Clave = Valor multilínea con coma al inicio (OPERACION = MMFF\\n,SERVICIO = GVPROALT)', function () {
-        var tr = MMF.parseTrace('OPERACION = MMFF\n,SERVICIO = GVPROALT');
+      test('Detecta lista Clave = Valor multilínea con coma al inicio (OPERACION = ALTA\\n,SERVICIO = PEDIDOS)', function () {
+        var tr = MMF.parseTrace('OPERACION = ALTA\n,SERVICIO = PEDIDOS');
         assertEq(tr.detectedFormat, 'Clave=Valor');
         assertEq(tr.segments.length, 1);
         assertEq(tr.segments[0].type, 'kv-block');
@@ -368,29 +427,29 @@
         var an = MMF.analyzer.analyze(tr);
         assertEq(an.fields.length, 2);
         assertEq(an.fields[0].key, 'OPERACION');
-        assertEq(an.fields[0].displayValue, 'MMFF');
+        assertEq(an.fields[0].displayValue, 'ALTA');
         assertEq(an.fields[1].key, 'SERVICIO');
-        assertEq(an.fields[1].displayValue, 'GVPROALT');
+        assertEq(an.fields[1].displayValue, 'PEDIDOS');
       });
 
       // 31. Multiline newline-separated KV and multiline KV embedded inside XML
       test('Detecta pares Clave = Valor separados por saltos de línea e incrustados en XML multilínea', function () {
-        var trPlain = MMF.parseTrace('OPERACION = MMFF\nSERVICIO = GVPROALT\nCANAL = WEB');
+        var trPlain = MMF.parseTrace('OPERACION = ALTA\nSERVICIO = PEDIDOS\nCANAL = WEB');
         assertEq(trPlain.detectedFormat, 'Clave=Valor');
         assertEq(trPlain.segments[0].type, 'kv-block');
         assertEq(trPlain.segments[0].delimiter, '\n');
         assertEq(trPlain.segments[0].pairs.length, 3);
 
-        var xml = '<Cabecera>\n  OPERACION = MMFF\n  ,SERVICIO = GVPROALT\n</Cabecera>';
+        var xml = '<Cabecera>\n  OPERACION = ALTA\n  ,SERVICIO = PEDIDOS\n</Cabecera>';
         var trXml = MMF.parseTrace(xml);
         var anXml = MMF.analyzer.analyze(trXml);
-        assert(anXml.fields.some(function (f) { return f.key === 'OPERACION' && f.displayValue === 'MMFF' && f.source === 'KV (emb.)'; }));
-        assert(anXml.fields.some(function (f) { return f.key === 'SERVICIO' && f.displayValue === 'GVPROALT' && f.source === 'KV (emb.)'; }));
+        assert(anXml.fields.some(function (f) { return f.key === 'OPERACION' && f.displayValue === 'ALTA' && f.source === 'KV (emb.)'; }));
+        assert(anXml.fields.some(function (f) { return f.key === 'SERVICIO' && f.displayValue === 'PEDIDOS' && f.source === 'KV (emb.)'; }));
       });
 
       // 32. Mixed trace: multiline KV block followed immediately by XML
       test('Segmenta bloque Clave = Valor multilínea seguido de XML sin mezclar ambos bloques', function () {
-        var raw = 'OPERACION = MMFF\n,SERVICIO = GVPROALT\n<Resp><Ok>true</Ok></Resp>';
+        var raw = 'OPERACION = ALTA\n,SERVICIO = PEDIDOS\n<Resp><Ok>true</Ok></Resp>';
         var tr = MMF.parseTrace(raw);
         assertEq(tr.segments.length, 2);
         assertEq(tr.segments[0].type, 'kv-block');
@@ -437,8 +496,8 @@
 
       // 37. No phantom blank lines between KV and consecutive plain/log lines in Diff
       test('diff.computeDiff no inserta líneas vacías fantasma entre líneas seguidas', function () {
-        var a = 'OPERACION = MMFF\n,SERVICIO = GVPROALT';
-        var b = 'OPERACION = MMFF\n,SERVICIO = GVPROAfLT\na\na\na';
+        var a = 'OPERACION = ALTA\n,SERVICIO = PEDIDOS';
+        var b = 'OPERACION = ALTA\n,SERVICIO = PEDIDOfS\na\na\na';
         var d = MMF.diff.computeDiff(a, b, { formatBeforeDiff: true });
         assertEq(d.stats.equal, 1);
         assertEq(d.stats.modified, 1);
@@ -448,8 +507,8 @@
       });
 
       // 38. Exact character-level inline diff on modified tokens
-      test('computeWordDiff aísla exactamente los caracteres modificados (GVPROALT vs GVPROAfLT)', function () {
-        var d = MMF.diff.computeDiff('SERVICIO = GVPROALT', 'SERVICIO = GVPROAfLT', { formatBeforeDiff: false });
+      test('computeWordDiff aísla exactamente los caracteres modificados (PEDIDOS vs PEDIDOfS)', function () {
+        var d = MMF.diff.computeDiff('SERVICIO = PEDIDOS', 'SERVICIO = PEDIDOfS', { formatBeforeDiff: false });
         var row = d.rows[0];
         assertEq(row.type, 'modified');
         var rightChanged = row.inlineRight.filter(function (p) { return p.changed; }).map(function (p) { return p.text; }).join('');
@@ -535,6 +594,21 @@
             else localStorage.setItem('mmfformat_history_v1', prevRaw);
           } catch (e2) {}
         }
+      });
+
+      // 43. Custom indentation (2, 3, 4 spaces, tab and 0 spaces)
+      test('Formatter soporta sangría de 2, 3, 4 espacios, tabs y sin sangría', function () {
+        var tr = MMF.parseTrace('{"a":1,"b":{"c":2}}');
+        var f2 = MMF.formatter.formatTrace(tr, { indent: '  ' });
+        var f3 = MMF.formatter.formatTrace(tr, { indent: '   ' });
+        var f4 = MMF.formatter.formatTrace(tr, { indent: '    ' });
+        var ft = MMF.formatter.formatTrace(tr, { indent: '\t' });
+        var f0 = MMF.formatter.formatTrace(tr, { indent: '' });
+        assert(f2.indexOf('\n  "a": 1') !== -1, '2 espacios');
+        assert(f3.indexOf('\n   "a": 1') !== -1, '3 espacios');
+        assert(f4.indexOf('\n    "a": 1') !== -1, '4 espacios');
+        assert(ft.indexOf('\n\t"a": 1') !== -1, 'Tabs');
+        assert(f0.indexOf('\n"a": 1') !== -1 && f0.indexOf('\n"c": 2') !== -1, 'Sin sangría mantiene saltos de línea sin espacios');
       });
 
       // Render report

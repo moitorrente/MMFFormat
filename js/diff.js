@@ -360,6 +360,7 @@
     var raw = String(rawText || '');
     if (!raw.trim()) return '';
     var formatFlag = opts.formatBeforeDiff !== false || !!opts.sortKeys;
+    var indentStr = typeof opts.indent === 'string' ? opts.indent : '  ';
     var key =
       (formatFlag ? '1' : '0') +
       '|' + (opts.sortKeys ? '1' : '0') +
@@ -367,7 +368,7 @@
       '|' + (opts.ignoreUuids ? '1' : '0') +
       '|' + (opts.ignoreWhitespace ? '1' : '0') +
       '|' + (opts.ignoreCase ? '1' : '0') +
-      '|' + (opts.indent || '  ');
+      '|' + indentStr;
     var hit = _lineCache[slot];
     if (hit && hit.raw === raw && hit.key === key) {
       return hit.result;
@@ -375,7 +376,7 @@
     var out = raw;
     if (formatFlag) {
       out = MMF.formatter.formatTrace(MMF.parseTrace(raw), {
-        indent: opts.indent || '  ',
+        indent: indentStr,
         expandEmbedded: true,
         sortKeys: !!opts.sortKeys
       });

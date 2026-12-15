@@ -23,7 +23,6 @@
       onSelectNode: null,
       onContextMenu: null,
       onResetFilter: null,
-      onLoadSample: null,
       onBookmarksChange: null,
       onToast: null
     };
@@ -50,7 +49,6 @@
         if (typeof options.onSelectNode === 'function') _options.onSelectNode = options.onSelectNode;
         if (typeof options.onContextMenu === 'function') _options.onContextMenu = options.onContextMenu;
         if (typeof options.onResetFilter === 'function') _options.onResetFilter = options.onResetFilter;
-        if (typeof options.onLoadSample === 'function') _options.onLoadSample = options.onLoadSample;
         if (typeof options.onBookmarksChange === 'function') _options.onBookmarksChange = options.onBookmarksChange;
         if (typeof options.onToast === 'function') _options.onToast = options.onToast;
       }
@@ -62,7 +60,6 @@
         container.innerHTML =
           '<div class="viewer-empty">' +
           '<div class="viewer-empty-title">Pega una traza</div>' +
-          '<button type="button" class="btn btn-sm js-load-welcome-sample" style="margin-top:10px;">Cargar ejemplo</button>' +
           '</div>';
         bindEvents();
         notifyBookmarksChange();
@@ -178,7 +175,8 @@
     }
 
     function indentCh(depth) {
-      var mult = _options.indent === '    ' || _options.indent === '\t' ? 4 : 2;
+      var ind = _options.indent;
+      var mult = ind === '\t' ? 4 : typeof ind === 'string' ? ind.length : 2;
       return depth * mult;
     }
 
@@ -188,10 +186,14 @@
 
     function makeLine(extraClass, dataAttrs, depth, innerHtml) {
       var pad = indentCh(depth);
+      var hasTogglePad =
+        innerHtml.indexOf('<button type="button" class="mmf-toggle"') === 0 ||
+        innerHtml.indexOf('<span class="mmf-toggle-spacer">') === 0;
+      var codeCls = hasTogglePad ? 'mmf-code has-toggle-pad' : 'mmf-code';
       return (
         '<div class="mmf-line' + (extraClass ? ' ' + extraClass : '') + '"' + (dataAttrs ? ' ' + dataAttrs : '') + '>' +
         '<span class="mmf-ln" aria-hidden="true"></span>' +
-        '<span class="mmf-code" style="padding-left:' + pad + 'ch">' +
+        '<span class="' + codeCls + '" style="--indent-ch:' + pad + 'ch">' +
         innerHtml +
         '</span>' +
         '</div>'
@@ -1055,13 +1057,6 @@
           if (resBm.toggled && _options.onToast) {
             _options.onToast(resBm.added ? 'Marcador añadido en línea ' + resBm.lineNum : 'Marcador eliminado de línea ' + resBm.lineNum);
           }
-          return;
-        }
-
-        var sampleBtn = e.target.closest('.js-load-welcome-sample');
-        if (sampleBtn) {
-          e.stopPropagation();
-          if (_options.onLoadSample) _options.onLoadSample();
           return;
         }
 

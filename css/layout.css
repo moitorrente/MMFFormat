@@ -536,15 +536,28 @@ body.is-resizing {
   font-size: 11px;
 }
 
-.pane-center .pane-header {
-  flex-wrap: wrap;
-  gap: 6px;
+.pane-left .pane-header {
+  min-height: 34px;
 }
 
-.viewer-header-controls {
+.pane-header.viewer-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 4px 8px;
+  min-height: 34px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+  position: relative;
+  z-index: 20;
+}
+
+.viewer-toolbar-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
 }
 
@@ -568,17 +581,18 @@ body.is-resizing {
   font-family: var(--font-ui);
   font-size: 11px;
   font-weight: 500;
-  padding: 2px 8px;
+  padding: 2px 6px;
   border-radius: 4px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
+  height: 20px;
   transition: background 0.12s, color 0.12s;
 }
 
 .viewer-tool-btn {
-  padding: 2px 7px;
+  padding: 2px 6px;
 }
 
 .fmt-pill:hover,
@@ -604,49 +618,99 @@ body.is-resizing {
   opacity: 0.78;
 }
 
-/* Center Pane Viewer Ribbon */
-.viewer-ribbon {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 4px 10px;
-  min-height: 34px;
-  background: var(--bg-header);
-  border-bottom: 1px solid var(--border);
-  position: relative;
-  z-index: 20;
-}
-
-.viewer-ribbon .btn {
-  height: 24px;
-  padding: 0 8px;
-  font-size: 11.5px;
-}
-
-.viewer-ribbon .topbar-segmented {
-  height: 24px;
-  padding: 1px;
-}
-
-.viewer-ribbon .topbar-segmented .btn,
-.viewer-ribbon .topbar-segmented .select {
-  height: 20px;
-}
-
-.viewer-ribbon .topbar-segmented .btn.btn-icon {
-  width: 22px;
-  height: 20px;
-}
-
-.viewer-ribbon .viewer-display-tools {
+/* Unified Center Pane Viewer Toolbar Controls */
+.viewer-toolbar .viewer-format-filter,
+.viewer-toolbar .topbar-segmented,
+.viewer-toolbar .viewer-display-tools {
   height: 24px;
   padding: 1px 2px;
 }
 
-.viewer-ribbon .viewer-tool-btn {
+.viewer-toolbar .topbar-segmented .btn,
+.viewer-toolbar .topbar-segmented .select {
   height: 20px;
-  padding: 0 6px;
+  font-size: 11px;
+}
+
+.viewer-toolbar .topbar-segmented .btn.btn-icon {
+  width: 22px;
+  height: 20px;
+}
+
+.viewer-toolbar .topbar-segmented .select {
+  padding: 0 2px 0 4px;
+}
+
+.viewer-split-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1px;
+}
+
+.viewer-split-btn > .btn {
+  border: none;
+  background: transparent;
+  height: 20px;
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.viewer-split-btn > .btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-main);
+}
+
+.viewer-split-btn > .btn.viewer-split-main {
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  justify-content: center;
+}
+
+.viewer-indent-select {
+  border: none;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 500;
+  height: 20px;
+  padding: 0 3px 0 5px;
+  margin-right: 1px;
+  border-radius: 4px 0 0 4px;
+  cursor: pointer;
+  outline: none;
+}
+
+.viewer-indent-select:hover,
+.viewer-indent-select:focus {
+  background: var(--bg-hover);
+  color: var(--text-main);
+}
+
+.viewer-indent-select option {
+  background: var(--bg-panel);
+  color: var(--text-main);
+}
+
+.viewer-split-caret {
+  width: 20px;
+  padding: 0;
+  justify-content: center;
+  border-left: 1px solid var(--border);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.viewer-split-caret[aria-expanded="true"] {
+  background: var(--bg-elevated);
+  color: var(--accent);
 }
 
 /* Right-Click Context Menu */

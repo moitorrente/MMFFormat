@@ -52,50 +52,54 @@
       <div id="splitter-left" class="splitter" title="Arrastra para redimensionar"></div>
 
       <section id="pane-center" class="pane pane-center">
-        <div class="pane-header">
-          <span>Visor Formateado</span>
-          <div class="viewer-header-controls">
-            <div id="viewer-format-filter" class="viewer-format-filter" role="group" aria-label="Filtrar formato visible">
-              <button type="button" class="fmt-pill is-active" data-filter="all">Todo</button>
-              <button type="button" class="fmt-pill" data-filter="xml">XML <span class="fmt-pill-count"></span></button>
-              <button type="button" class="fmt-pill" data-filter="json">JSON <span class="fmt-pill-count"></span></button>
-              <button type="button" class="fmt-pill" data-filter="http-log">HTTP/Log <span class="fmt-pill-count"></span></button>
-            </div>
-          </div>
-        </div>
-        <div class="viewer-ribbon" role="toolbar" aria-label="Herramientas del visor">
-          <div class="topbar-segmented" role="group" aria-label="Plegado del árbol">
-            <button type="button" id="btn-expand-all" class="btn btn-icon" title="Expandir todo"></button>
-            <button type="button" id="btn-collapse-all" class="btn btn-icon" title="Colapsar todo"></button>
-            <select id="collapse-level-select" class="select" title="Colapsar hasta nivel">
-              <option value="">Nivel</option>
-              <option value="1">Niv. 1</option>
-              <option value="2">Niv. 2</option>
-              <option value="3">Niv. 3</option>
-              <option value="4">Niv. 4</option>
-            </select>
-          </div>
-          <button type="button" id="btn-copy-formatted" class="btn" title="Copiar salida formateada">Copiar</button>
-          <div class="dropdown-wrap" id="export-dropdown">
-            <button type="button" id="btn-export-menu" class="btn" aria-haspopup="true" aria-expanded="false" title="Minificar o descargar">Exportar <span class="dropdown-caret">▾</span></button>
-            <div id="export-menu" class="dropdown-menu dropdown-menu-compact" role="menu">
-              <button type="button" id="btn-copy-minified" class="dropdown-item" role="menuitem">
-                <span class="dropdown-item-title">Copiar minificado</span>
-              </button>
-              <div class="dropdown-sep"></div>
-              <button type="button" class="dropdown-item js-export-ext" data-ext="txt" role="menuitem"><span class="dropdown-item-title">Descargar .txt</span></button>
-              <button type="button" class="dropdown-item js-export-ext" data-ext="json" role="menuitem"><span class="dropdown-item-title">Descargar .json</span></button>
-              <button type="button" class="dropdown-item js-export-ext" data-ext="xml" role="menuitem"><span class="dropdown-item-title">Descargar .xml</span></button>
-            </div>
+        <div class="pane-header viewer-toolbar" role="toolbar" aria-label="Herramientas del visor">
+          <div id="viewer-format-filter" class="viewer-format-filter" role="group" aria-label="Filtrar formato visible">
+            <button type="button" class="fmt-pill is-active" data-filter="all">Todo</button>
+            <button type="button" class="fmt-pill" data-filter="xml">XML <span class="fmt-pill-count"></span></button>
+            <button type="button" class="fmt-pill" data-filter="json">JSON <span class="fmt-pill-count"></span></button>
+            <button type="button" class="fmt-pill" data-filter="http-log">HTTP/Log <span class="fmt-pill-count"></span></button>
           </div>
           <span class="toolbar-spacer"></span>
-          <div class="viewer-display-tools" role="group" aria-label="Ajustes de lectura">
-            <button type="button" id="btn-word-wrap" class="viewer-tool-btn is-active" title="Ajuste de línea (Word Wrap)">Wrap</button>
-            <button type="button" id="btn-font-dec" class="viewer-tool-btn" title="Reducir tamaño de fuente">A-</button>
-            <button type="button" id="btn-font-inc" class="viewer-tool-btn" title="Aumentar tamaño de fuente">A+</button>
+          <div class="viewer-toolbar-actions">
+            <div class="topbar-segmented" role="group" aria-label="Plegado del árbol">
+              <button type="button" id="btn-expand-all" class="btn btn-icon" title="Expandir todo"></button>
+              <button type="button" id="btn-collapse-all" class="btn btn-icon" title="Colapsar todo"></button>
+              <select id="collapse-level-select" class="select" title="Colapsar hasta nivel">
+                <option value="">Nivel</option>
+                <option value="1">Niv. 1</option>
+                <option value="2">Niv. 2</option>
+                <option value="3">Niv. 3</option>
+                <option value="4">Niv. 4</option>
+              </select>
+            </div>
+            <div class="dropdown-wrap viewer-split-btn" id="export-dropdown">
+              <button type="button" id="btn-copy-formatted" class="btn btn-icon viewer-split-main" title="Copiar salida formateada" aria-label="Copiar salida formateada"></button>
+              <button type="button" id="btn-export-menu" class="btn viewer-split-caret" aria-haspopup="true" aria-expanded="false" title="Minificar o exportar"><span class="dropdown-caret">▾</span></button>
+              <div id="export-menu" class="dropdown-menu dropdown-menu-right dropdown-menu-compact" role="menu">
+                <button type="button" id="btn-copy-minified" class="dropdown-item" role="menuitem">
+                  <span class="dropdown-item-title">Copiar minificado</span>
+                </button>
+                <div class="dropdown-sep"></div>
+                <button type="button" class="dropdown-item js-export-ext" data-ext="txt" role="menuitem"><span class="dropdown-item-title">Descargar .txt</span></button>
+                <button type="button" class="dropdown-item js-export-ext" data-ext="json" role="menuitem"><span class="dropdown-item-title">Descargar .json</span></button>
+                <button type="button" class="dropdown-item js-export-ext" data-ext="xml" role="menuitem"><span class="dropdown-item-title">Descargar .xml</span></button>
+              </div>
+            </div>
+            <div class="viewer-display-tools" role="group" aria-label="Ajustes de lectura">
+              <select id="indent-select" class="viewer-indent-select" title="Sangría (visor, copia, exportación y comparador)" aria-label="Tipo de sangría">
+                <option value="2">2 sp</option>
+                <option value="3">3 sp</option>
+                <option value="4">4 sp</option>
+                <option value="tab">Tab</option>
+                <option value="0">0 sp</option>
+              </select>
+              <button type="button" id="btn-word-wrap" class="viewer-tool-btn is-active" title="Ajuste de línea (Word Wrap)">Wrap</button>
+              <button type="button" id="btn-font-dec" class="viewer-tool-btn" title="Reducir tamaño de fuente">A-</button>
+              <button type="button" id="btn-font-inc" class="viewer-tool-btn" title="Aumentar tamaño de fuente">A+</button>
+            </div>
           </div>
         </div>
-        <div id="viewer-breadcrumb" class="viewer-breadcrumb"></div>
+        <div id="viewer-breadcrumb" class="viewer-breadcrumb" hidden></div>
         <div id="viewer-content" class="viewer-scroll"></div>
       </section>
 
@@ -262,7 +266,6 @@
   <div id="mmf-toast" class="mmf-toast" role="status" aria-live="polite"></div>
 
   <script src="js/namespace.js"></script>
-  <script src="js/samples.js"></script>
   <script src="js/parser-xml.js"></script>
   <script src="js/parser-json.js"></script>
   <script src="js/parser-decoders.js"></script>

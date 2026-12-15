@@ -359,7 +359,7 @@
       };
     }
 
-    // 5b. Delimited Key=Value list (e.g., OPERACION=MMFF,SERVICIO=GVPROALT or ; / | separated)
+    // 5b. Delimited Key=Value list (e.g., OPERACION=ALTA,SERVICIO=PEDIDOS or ; / | separated)
     var kvList = tryParseKeyValueList(trimmed);
     if (kvList) {
       return {
@@ -499,8 +499,8 @@
   }
 
   /**
-   * Parses delimited KEY=VALUE lists such as `OPERACION=MMFF,SERVICIO=GVPROALT`
-   * or multiline `OPERACION = MMFF\n,SERVICIO = GVPROALT`
+   * Parses delimited KEY=VALUE lists such as `OPERACION=ALTA,SERVICIO=PEDIDOS`
+   * or multiline `OPERACION = ALTA\n,SERVICIO = PEDIDOS`
    * (supports `,`, `;`, `|` and newline delimiters plus nested JSON/quoted values).
    */
   function tryParseKeyValueList(str) {
@@ -626,7 +626,7 @@
 
   /**
    * Parses inline key=value pairs from a single log line, supporting whitespace
-   * and delimited pairs (e.g. `OPERACION=MMFF,SERVICIO=GVPROALT`).
+   * and delimited pairs (e.g. `OPERACION=ALTA,SERVICIO=PEDIDOS`).
    */
   function extractInlineKeyValues(line) {
     if (!line || line.indexOf('=') === -1) return [];

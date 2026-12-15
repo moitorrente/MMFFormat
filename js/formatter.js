@@ -314,7 +314,7 @@
     formatTrace: function (traceAst, options) {
       if (!traceAst || !traceAst.segments) return '';
       var opts = options || {};
-      var indentStr = opts.indent || '  ';
+      var indentStr = typeof opts.indent === 'string' ? opts.indent : '  ';
       var minify = !!opts.minify;
       var expandEmbedded = opts.expandEmbedded !== false;
       var expandBase64 = !!opts.expandBase64;
@@ -348,7 +348,7 @@
     formatNode: function (node, options) {
       if (!node) return '';
       var opts = options || {};
-      var indentStr = opts.indent || '  ';
+      var indentStr = typeof opts.indent === 'string' ? opts.indent : '  ';
       var minify = !!opts.minify;
       var expandEmbedded = opts.expandEmbedded !== false;
       var expandBase64 = !!opts.expandBase64;
