@@ -1,0 +1,886 @@
+(function (global) {
+  'use strict';
+
+  var MMF = (global.MMF = global.MMF || {});
+
+  /**
+   * Right-hand Analysis Panel controller with 2 focused tabs:
+   * - Campos: compact search/filter + live warnings + 2-col interactive key/value table (badge left inline + click value to copy)
+   * - Extractor: automatic entity extraction + sortable/exportable tabular datasets
+   */
+  MMF.panels = (function () {
+    var _traceAst = null;
+    var _analysis = null;
+    var _selectedNode = null;
+    var _activeTab = 'fields';
+    var _viewFilter = 'all';
+    var _warningsExpanded = false;
+    var _callbacks = {
+      onRevealNode: null,
+      onToast: null,
+      getIndent: function () {
+        return '  ';
+      }
+    };
+
+    var _searchState = {
+      query: '',
+      mode: 'text',
+      caseSensitive: false,
+      useRegex: false,
+      filterOnly: false,
+      result: null,
+      activeIdx: -1
+    };
+
+    var _tableState = {
+      datasetIdx: 0,
+      sortCol: null,
+      sortAsc: true,
+      filterText: ''
+    };
+
+    function init(callbacks) {
+      if (callbacks) {
+        if (typeof callbacks.onRevealNode === 'function') _callbacks.onRevealNode = callbacks.onRevealNode;
+        if (typeof callbacks.onToast === 'function') _callbacks.onToast = callbacks.onToast;
+        if (typeof callbacks.getIndent === 'function') _callbacks.getIndent = callbacks.getIndent;
+      }
+
+      var tabButtons = document.querySelectorAll('.analysis-tab-btn');
+      for (var i = 0; i < tabButtons.length; i++) {
+        tabButtons[i].addEventListener('click', function () {
+          setActiveTab(this.getAttribute('data-tab'));
+        });
+      }
+    }
+
+    function setActiveTab(tabName) {
+      _activeTab = tabName;
+      var btns = document.querySelectorAll('.analysis-tab-btn');
+      for (var i = 0; i < btns.length; i++) {
+        btns[i].classList.toggle('is-active', btns[i].getAttribute('data-tab') === tabName);
+      }
+      var panes = document.querySelectorAll('.analysis-tab-pane');
+      for (var j = 0; j < panes.length; j++) {
+        panes[j].classList.toggle('is-active', panes[j].getAttribute('data-pane') === tabName);
+      }
+    }
+
+    function setViewFilter(viewFilter) {
+      _viewFilter = viewFilter || 'all';
+      renderFieldsList();
+    }
+
+    function updateData(traceAst, analysis, viewFilter) {
+      _traceAst = traceAst;
+      _analysis = analysis;
+      if (viewFilter !== undefined) {
+        _viewFilter = viewFilter || 'all';
+      }
+      _selectedNode = null;
+      _warningsExpanded = !!(traceAst && traceAst.warnings && traceAst.warnings.length > 0 && traceAst.warnings.length <= 5);
+      _tableState = { datasetIdx: 0, sortCol: null, sortAsc: true, filterText: '' };
+
+      renderFieldsPane();
+      renderExtractorPane();
+
+      if (_searchState.query.trim()) {
+        runSearch(false);
+      }
+    }
+
+    // 1. CAMPOS
+    function renderFieldsPane() {
+      var pane = document.getElementById('pane-fields');
+      if (!pane) return;
+
+      if (!_analysis || !_traceAst || _traceAst.segments.length === 0) {
+        pane.innerHTML = '<div class="panel-empty">Sin campos</div>';
+        updateTabBadge('fields', '');
+        return;
+      }
+
+      var fields = _analysis.fields || [];
+      updateTabBadge('fields', fields.length > 0 ? String(fields.length) : '');
+
+      pane.innerHTML =
+        '<div class="fields-pane-layout">' +
+        renderSearchControlsHtml() +
+        '<div id="mmf-warnings-slot"></div>' +
+        '<div id="mmf-fields-table-wrap" class="fields-table-wrap"></div>' +
+        '<div id="mmf-selected-footer" class="fields-selected-footer"></div>' +
+        '</div>';
+
+      bindSearchEvents();
+      renderWarningsBanner();
+      renderFieldsList();
+      renderSelectedFooter();
+    }
+
+    function renderSearchControlsHtml() {
+      function scopeBtn(mode, label) {
+        var act = _searchState.mode === mode ? ' is-active' : '';
+        return '<button type="button" class="scope-pill' + act + '" data-scope="' + mode + '">' + label + '</button>';
+      }
+      return (
+        '<div class="fields-search-sticky">' +
+        '<div class="search-box">' +
+        '<span class="search-box-icon" aria-hidden="true">' + MMF.icons.search + '</span>' +
+        '<input type="text" id="mmf-search-input" class="search-box-input" placeholder="Buscar..." value="' + MMF.escapeHtml(_searchState.query) + '">' +
+        '<span id="mmf-search-count" class="search-inline-count"></span>' +
+        '<button type="button" id="mmf-search-case" class="search-icon-btn' + (_searchState.caseSensitive ? ' is-active' : '') + '" title="Distinguir mayúsculas/minúsculas">Aa</button>' +
+        '<button type="button" id="mmf-search-regex" class="search-icon-btn' + (_searchState.useRegex ? ' is-active' : '') + '" title="Buscar con expresión regular (Regex)">.*</button>' +
+        '<button type="button" id="mmf-search-clear" class="search-icon-btn" title="Limpiar búsqueda">✕</button>' +
+        '<button type="button" id="mmf-search-prev" class="search-icon-btn" title="Coincidencia anterior">↑</button>' +
+        '<button type="button" id="mmf-search-next" class="search-icon-btn" title="Siguiente coincidencia">↓</button>' +
+        '</div>' +
+        '<div class="search-bar-sub">' +
+        '<div class="search-scope-pills" role="group" aria-label="Ámbito de búsqueda">' +
+        scopeBtn('text', 'Todo') +
+        scopeBtn('key', 'Claves') +
+        scopeBtn('value', 'Valores') +
+        scopeBtn('path', 'Ruta') +
+        '</div>' +
+        '<button type="button" id="mmf-search-filter" class="only-matches-btn' + (_searchState.filterOnly ? ' is-active' : '') + '" title="Oculta en el visor las líneas que no coinciden con la búsqueda">Solo coincidencias</button>' +
+        '</div>' +
+        '<div id="mmf-search-error" class="search-error"></div>' +
+        '</div>'
+      );
+    }
+
+    function bindSearchEvents() {
+      var inp = document.getElementById('mmf-search-input');
+      var caseBtn = document.getElementById('mmf-search-case');
+      var regexBtn = document.getElementById('mmf-search-regex');
+      var filtBtn = document.getElementById('mmf-search-filter');
+      var clearBtn = document.getElementById('mmf-search-clear');
+      var prevBtn = document.getElementById('mmf-search-prev');
+      var nextBtn = document.getElementById('mmf-search-next');
+      var scopeBtns = document.querySelectorAll('.scope-pill');
+      if (!inp) return;
+
+      inp.addEventListener(
+        'input',
+        MMF.debounce(function () {
+          _searchState.query = inp.value;
+          runSearch(false);
+        }, 120)
+      );
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (e.shiftKey) navigateMatch(-1);
+          else navigateMatch(1);
+        }
+      });
+
+      for (var i = 0; i < scopeBtns.length; i++) {
+        scopeBtns[i].addEventListener('click', function () {
+          _searchState.mode = this.getAttribute('data-scope');
+          for (var j = 0; j < scopeBtns.length; j++) {
+            scopeBtns[j].classList.toggle('is-active', scopeBtns[j] === this);
+          }
+          runSearch(false);
+        });
+      }
+
+      caseBtn.addEventListener('click', function () {
+        _searchState.caseSensitive = !_searchState.caseSensitive;
+        caseBtn.classList.toggle('is-active', _searchState.caseSensitive);
+        runSearch(false);
+      });
+
+      regexBtn.addEventListener('click', function () {
+        _searchState.useRegex = !_searchState.useRegex;
+        regexBtn.classList.toggle('is-active', _searchState.useRegex);
+        runSearch(false);
+      });
+
+      filtBtn.addEventListener('click', function () {
+        _searchState.filterOnly = !_searchState.filterOnly;
+        filtBtn.classList.toggle('is-active', _searchState.filterOnly);
+        applySearchToViewer();
+      });
+
+      clearBtn.addEventListener('click', function () {
+        inp.value = '';
+        _searchState.query = '';
+        _searchState.filterOnly = false;
+        filtBtn.classList.remove('is-active');
+        runSearch(false);
+      });
+
+      prevBtn.addEventListener('click', function () {
+        navigateMatch(-1);
+      });
+      nextBtn.addEventListener('click', function () {
+        navigateMatch(1);
+      });
+    }
+
+    function renderWarningsBanner() {
+      var slot = document.getElementById('mmf-warnings-slot');
+      if (!slot || !_traceAst) return;
+      var warnings = _traceAst.warnings || [];
+      if (warnings.length === 0) {
+        slot.innerHTML = '';
+        return;
+      }
+
+      var itemsHtml = _warningsExpanded
+        ? '<div class="warnings-banner-list">' +
+          warnings
+            .map(function (w) {
+              var badgeCls = w.severity === 'error' ? 'badge-err' : 'badge-warn';
+              return (
+                '<button type="button" class="warning-item-btn js-jump-node" data-node-id="' + (w.nodeId || '') + '">' +
+                '<span class="mmf-inline-badge ' + badgeCls + '">L' + w.line + ':C' + w.col + '</span>' +
+                '<span class="warning-item-msg">' + MMF.escapeHtml(w.message) + '</span>' +
+                '</button>'
+              );
+            })
+            .join('') +
+          '</div>'
+        : '';
+
+      slot.innerHTML =
+        '<div class="warnings-banner">' +
+        '<button type="button" id="btn-toggle-warnings" class="warnings-banner-head">' +
+        '<span class="mmf-inline-badge badge-warn">' + warnings.length + ' aviso' + (warnings.length === 1 ? '' : 's') + ' de sintaxis</span>' +
+        '<span class="warnings-banner-toggle">' + (_warningsExpanded ? 'Ocultar ▲' : 'Mostrar ▼') + '</span>' +
+        '</button>' +
+        itemsHtml +
+        '</div>';
+
+      document.getElementById('btn-toggle-warnings').addEventListener('click', function () {
+        _warningsExpanded = !_warningsExpanded;
+        renderWarningsBanner();
+      });
+      bindJumpButtons(slot);
+    }
+
+    function matchesViewFilter(field) {
+      if (_viewFilter === 'all') return true;
+      if (_viewFilter === 'xml') return field.source.indexOf('XML') === 0;
+      if (_viewFilter === 'json') return field.source.indexOf('JSON') === 0;
+      if (_viewFilter === 'http-log') return field.source === 'HTTP' || field.source === 'Log' || field.source === 'Query' || field.source.indexOf('KV') === 0;
+      return true;
+    }
+
+    function getFilteredFields() {
+      var allFields = ((_analysis && _analysis.fields) || []).filter(matchesViewFilter);
+      var q = (_searchState.query || '').trim();
+      if (!q) return allFields;
+
+      var res = _searchState.result;
+      var matchIds = res && res.matchNodeIds ? res.matchNodeIds : new Set();
+      var cs = _searchState.caseSensitive;
+      var mode = _searchState.mode;
+      var needle = cs ? q : q.toLowerCase();
+      var regex = null;
+      if (_searchState.useRegex) {
+        try {
+          regex = new RegExp(q, cs ? '' : 'i');
+        } catch (e) {
+          regex = null;
+        }
+      }
+
+      function txtMatch(s) {
+        if (s === null || s === undefined) return false;
+        var str = String(s);
+        if (regex) return regex.test(str);
+        return (cs ? str : str.toLowerCase()).indexOf(needle) !== -1;
+      }
+
+      return allFields.filter(function (f) {
+        if (f.linkedNodeIds) {
+          for (var i = 0; i < f.linkedNodeIds.length; i++) {
+            if (matchIds.has(f.linkedNodeIds[i])) return true;
+          }
+        }
+        if (mode === 'path') {
+          if (q.charAt(0) === '$' || q.charAt(0) === '/') return false;
+          return txtMatch(f.path);
+        }
+        if (mode === 'key') return txtMatch(f.key);
+        if (mode === 'value') return txtMatch(f.displayValue);
+        return txtMatch(f.key) || txtMatch(f.displayValue) || txtMatch(f.context);
+      });
+    }
+
+    function renderFieldsList() {
+      var wrap = document.getElementById('mmf-fields-table-wrap');
+      var countEl = document.getElementById('mmf-search-count');
+      var errEl = document.getElementById('mmf-search-error');
+      if (!wrap) return;
+
+      var res = _searchState.result;
+      if (errEl) errEl.textContent = (res && res.error) || '';
+
+      var baseFields = ((_analysis && _analysis.fields) || []).filter(matchesViewFilter);
+      var visibleFields = getFilteredFields();
+      var matches = (res && res.matchList) || [];
+
+      if (countEl) {
+        if (!_searchState.query.trim()) {
+          countEl.textContent = baseFields.length + ' campos';
+        } else {
+          countEl.textContent =
+            matches.length > 0 ? (_searchState.activeIdx + 1) + '/' + matches.length : '0/0';
+        }
+      }
+
+      if (visibleFields.length === 0) {
+        wrap.innerHTML =
+          '<div class="panel-empty">' +
+          (baseFields.length === 0
+            ? 'Sin campos'
+            : 'Sin resultados') +
+          '</div>';
+        return;
+      }
+
+      var q = (_searchState.query || '').trim();
+      var mode = _searchState.mode;
+      var hlOpts = {
+        caseSensitive: _searchState.caseSensitive,
+        useRegex: _searchState.useRegex && mode !== 'path'
+      };
+      var keyQuery = '';
+      if (q && (mode === 'text' || mode === 'key')) {
+        keyQuery = _searchState.query;
+      } else if (q && mode === 'path') {
+        if (q.charAt(0) === '$' || q.charAt(0) === '/') {
+          var pm = /([A-Za-z0-9_:-]+)\s*$/.exec(q);
+          keyQuery = pm ? pm[1] : '';
+        } else {
+          keyQuery = q;
+        }
+      }
+      var valQuery = q && (mode === 'text' || mode === 'value') ? _searchState.query : '';
+
+      var rowsHtml = visibleFields
+        .map(function (f) {
+          var srcCls = sourceBadgeClass(f.source);
+          var shortSrc = shortSourceLabel(f.source);
+          var valCls = valueTypeClass(f.valueType);
+          var b64Badge = f.isBase64 ? ' <span class="mmf-inline-badge badge-fmt-base64">B64</span>' : '';
+          var titleCtx = (f.context ? f.context + ' · ' : '') + f.path;
+          var keyHtml = keyQuery ? MMF.highlightTextHtml(f.key, keyQuery, hlOpts) : MMF.escapeHtml(f.key);
+          var valHtml = valQuery ? MMF.highlightTextHtml(f.displayValue, valQuery, hlOpts) : MMF.escapeHtml(f.displayValue);
+
+          return (
+            '<tr class="field-row" data-field-id="' + f.id + '" data-node-id="' + f.nodeId + '">' +
+            '<td class="field-key-cell" title="' + MMF.escapeHtml(titleCtx) + '">' +
+            '<div class="field-key-inline">' +
+            '<span class="field-src-tag ' + srcCls + '">' + MMF.escapeHtml(shortSrc) + '</span>' +
+            '<span class="field-key-name mono">' + keyHtml + '</span>' +
+            '</div>' +
+            '</td>' +
+            '<td class="field-val-cell" title="Clic para copiar valor">' +
+            '<div class="field-val-inner">' +
+            '<span class="field-val-text mono ' + valCls + '">' + valHtml + '</span>' +
+            b64Badge +
+            '<span class="field-copy-cue" aria-hidden="true">' + MMF.icons.copy + '</span>' +
+            '</div>' +
+            '</td>' +
+            '</tr>'
+          );
+        })
+        .join('');
+
+      wrap.innerHTML =
+        '<table class="fields-table">' +
+        '<thead><tr><th>Campo</th><th>Valor</th></tr></thead>' +
+        '<tbody>' + rowsHtml + '</tbody>' +
+        '</table>';
+
+      var fieldById = {};
+      for (var i = 0; i < visibleFields.length; i++) fieldById[visibleFields[i].id] = visibleFields[i];
+
+      function copyFieldValue(fld, valCell) {
+        if (!fld) return;
+        MMF.copyToClipboard(fld.displayValue).then(function () {
+          if (valCell) {
+            valCell.classList.add('is-copied');
+            var cue = valCell.querySelector('.field-copy-cue');
+            if (cue) {
+              cue.outerHTML = '<span class="field-copied-pill">✓ Copiado</span>';
+            }
+            setTimeout(function () {
+              if (!valCell.isConnected) return;
+              valCell.classList.remove('is-copied');
+              var pill = valCell.querySelector('.field-copied-pill');
+              if (pill) {
+                pill.outerHTML = '<span class="field-copy-cue" aria-hidden="true">' + MMF.icons.copy + '</span>';
+              }
+            }, 1100);
+          }
+          if (_callbacks.onToast) _callbacks.onToast('Valor de "' + fld.key + '" copiado');
+        });
+      }
+
+      wrap.onclick = function (e) {
+        var row = e.target.closest('.field-row');
+        if (!row) return;
+        var rFieldId = row.getAttribute('data-field-id');
+        var rNodeId = row.getAttribute('data-node-id');
+        var fld = fieldById[rFieldId];
+
+        markActiveFieldRow(rFieldId, null);
+        if (rNodeId && _callbacks.onRevealNode) {
+          _callbacks.onRevealNode(rNodeId, { keepTab: true, fromPanel: true });
+        }
+
+        // Direct click on value cell copies immediately
+        var valCell = e.target.closest('.field-val-cell');
+        if (valCell && fld) {
+          copyFieldValue(fld, valCell);
+        }
+      };
+
+      wrap.ondblclick = function (e) {
+        var row = e.target.closest('.field-row');
+        if (!row) return;
+        var fld = fieldById[row.getAttribute('data-field-id')];
+        copyFieldValue(fld, row.querySelector('.field-val-cell'));
+      };
+
+      if (_selectedNode) {
+        syncFieldHighlightOnly(_selectedNode);
+      }
+    }
+
+    function renderSelectedFooter() {
+      var footer = document.getElementById('mmf-selected-footer');
+      if (!footer) return;
+      if (!_selectedNode) {
+        footer.innerHTML = '';
+        footer.style.display = 'none';
+        return;
+      }
+      footer.style.display = '';
+
+      var n = _selectedNode;
+      var val = extractNodeInspectValue(n);
+      var path = n.hybridPath || n.xpath || n.jsonPath || '/';
+      var blockNode = MMF.renderer.getActiveBlockNode ? MMF.renderer.getActiveBlockNode(n.id) : n;
+      var jwt = typeof val === 'string' ? MMF.decoders.tryDecodeJwt(val) : null;
+
+      var jwtHtml = jwt
+        ? '<pre class="footer-jwt-pre">' + MMF.escapeHtml(JSON.stringify(jwt.payload, null, 2)) + '</pre>'
+        : '';
+
+      footer.innerHTML =
+        '<div class="footer-path mono" title="' + MMF.escapeHtml(path) + '">' + MMF.escapeHtml(path) + '</div>' +
+        '<div class="footer-actions">' +
+        (val !== null ? '<button type="button" class="btn btn-xs js-ftr-copy-val">Copiar valor</button>' : '') +
+        '<button type="button" class="btn btn-xs js-ftr-copy-path">Copiar ruta</button>' +
+        (blockNode ? '<button type="button" class="btn btn-xs js-ftr-copy-blk">Copiar bloque</button>' : '') +
+        (blockNode ? '<button type="button" class="btn btn-xs js-ftr-min-blk">Minificar</button>' : '') +
+        '</div>' +
+        jwtHtml;
+
+      var bVal = footer.querySelector('.js-ftr-copy-val');
+      if (bVal) {
+        bVal.addEventListener('click', function () {
+          MMF.copyToClipboard(String(val)).then(function () {
+            if (_callbacks.onToast) _callbacks.onToast('Valor copiado');
+          });
+        });
+      }
+      var bPath = footer.querySelector('.js-ftr-copy-path');
+      if (bPath) {
+        bPath.addEventListener('click', function () {
+          MMF.copyToClipboard(path).then(function () {
+            if (_callbacks.onToast) _callbacks.onToast('Ruta copiada');
+          });
+        });
+      }
+      var bBlk = footer.querySelector('.js-ftr-copy-blk');
+      if (bBlk && blockNode) {
+        bBlk.addEventListener('click', function () {
+          var txt = MMF.formatter.formatNode(blockNode, { indent: _callbacks.getIndent(), expandEmbedded: true });
+          MMF.copyToClipboard(txt).then(function () {
+            if (_callbacks.onToast) _callbacks.onToast('Bloque formateado copiado');
+          });
+        });
+      }
+      var bMin = footer.querySelector('.js-ftr-min-blk');
+      if (bMin && blockNode) {
+        bMin.addEventListener('click', function () {
+          var txt = MMF.formatter.formatNode(blockNode, { minify: true, expandEmbedded: false });
+          MMF.copyToClipboard(txt).then(function () {
+            if (_callbacks.onToast) _callbacks.onToast('Bloque minificado copiado');
+          });
+        });
+      }
+    }
+
+    function runSearch(jumpFirst) {
+      if (!_traceAst) return;
+      var res = MMF.analyzer.search(_traceAst, _searchState.query, {
+        mode: _searchState.mode,
+        caseSensitive: _searchState.caseSensitive,
+        useRegex: _searchState.useRegex
+      });
+      _searchState.result = res;
+      _searchState.activeIdx = res.matchList.length > 0 ? 0 : -1;
+      renderFieldsList();
+      applySearchToViewer();
+      if (jumpFirst && _searchState.activeIdx === 0 && _callbacks.onRevealNode) {
+        _callbacks.onRevealNode(res.matchList[0].nodeId, { keepTab: true, fromPanel: true });
+      }
+    }
+
+    function navigateMatch(delta) {
+      var list = (_searchState.result && _searchState.result.matchList) || [];
+      if (list.length === 0) return;
+      _searchState.activeIdx = (_searchState.activeIdx + delta + list.length) % list.length;
+      var countEl = document.getElementById('mmf-search-count');
+      if (countEl) {
+        countEl.textContent = (_searchState.activeIdx + 1) + '/' + list.length;
+      }
+      applySearchToViewer();
+      if (_callbacks.onRevealNode) {
+        _callbacks.onRevealNode(list[_searchState.activeIdx].nodeId, { keepTab: true, fromPanel: true });
+      }
+    }
+
+    function applySearchToViewer() {
+      var res = _searchState.result;
+      var list = (res && res.matchList) || [];
+      var activeId = _searchState.activeIdx >= 0 && list[_searchState.activeIdx] ? list[_searchState.activeIdx].nodeId : null;
+      MMF.renderer.applySearchHighlight(res, activeId, _searchState.filterOnly, {
+        query: _searchState.query,
+        mode: _searchState.mode,
+        caseSensitive: _searchState.caseSensitive,
+        useRegex: _searchState.useRegex
+      });
+    }
+
+    function highlightNodeFromViewer(node, opts) {
+      _selectedNode = node;
+      var options = opts || {};
+      if (!options.keepTab && options.fromViewer) {
+        setActiveTab('fields');
+      }
+      renderSelectedFooter();
+      if (!options.fromPanel && node) {
+        syncFieldHighlightOnly(node);
+      }
+    }
+
+    function syncFieldHighlightOnly(node) {
+      if (!node || !_analysis || !_traceAst) return;
+      var directFieldId = _analysis.fieldByNodeId && _analysis.fieldByNodeId[node.id];
+      if (directFieldId) {
+        markActiveFieldRow(directFieldId, null, true);
+        return;
+      }
+
+      var groupIds = new Set();
+      var fields = _analysis.fields || [];
+      for (var i = 0; i < fields.length; i++) {
+        var cur = _traceAst.nodeMap[fields[i].nodeId];
+        while (cur) {
+          if (cur.id === node.id) {
+            groupIds.add(fields[i].id);
+            break;
+          }
+          cur = cur.parentId ? _traceAst.nodeMap[cur.parentId] : null;
+        }
+      }
+      markActiveFieldRow(null, groupIds, true);
+    }
+
+    function markActiveFieldRow(activeFieldId, groupFieldIds, scrollIntoViewFlag) {
+      var wrap = document.getElementById('mmf-fields-table-wrap');
+      if (!wrap) return;
+      var prev = wrap.querySelectorAll('.is-row-active, .is-group-active');
+      for (var i = 0; i < prev.length; i++) {
+        prev[i].classList.remove('is-row-active', 'is-group-active');
+      }
+
+      var firstTarget = null;
+      if (activeFieldId) {
+        var row = wrap.querySelector('.field-row[data-field-id="' + activeFieldId + '"]');
+        if (row) {
+          row.classList.add('is-row-active');
+          firstTarget = row;
+        }
+      } else if (groupFieldIds && groupFieldIds.size > 0) {
+        var allRows = wrap.querySelectorAll('.field-row');
+        for (var r = 0; r < allRows.length; r++) {
+          var fId = allRows[r].getAttribute('data-field-id');
+          if (groupFieldIds.has(fId)) {
+            allRows[r].classList.add('is-group-active');
+            if (!firstTarget) firstTarget = allRows[r];
+          }
+        }
+      }
+
+      if (scrollIntoViewFlag && firstTarget) {
+        firstTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+
+    // 2. EXTRACTOR Y TABLAS
+    function renderExtractorPane() {
+      var pane = document.getElementById('pane-extractor');
+      if (!pane) return;
+      if (!_analysis || !_traceAst || _traceAst.segments.length === 0) {
+        pane.innerHTML = '<div class="panel-empty">Sin datos extraídos</div>';
+        updateTabBadge('extractor', '');
+        return;
+      }
+
+      var ext = _analysis.extracted;
+      var totalExt =
+        ext.errors.length + ext.timestamps.length + ext.ids.length + ext.network.length + ext.tokens.length;
+      updateTabBadge('extractor', _analysis.datasets.length > 0 ? String(_analysis.datasets.length) + 'T' : totalExt > 0 ? String(totalExt) : '');
+
+      var html = '';
+      html += renderExtractedGroup('Errores y alertas', ext.errors, 'badge-err');
+      html += renderExtractedGroup('Timestamps y latencias', ext.timestamps, 'badge-info');
+      html += renderExtractedGroup('IDs y Correlación', ext.ids, 'badge-neutral');
+      html += renderExtractedGroup('Red (URLs / IPs / Emails)', ext.network, 'badge-fmt-query-string');
+      html += renderExtractedGroup('Tokens / JWT', ext.tokens, 'badge-jwt');
+      html += renderDatasetsSection(_analysis.datasets);
+
+      if (!html) {
+        html = '<div class="panel-empty">No se detectaron entidades ni tablas en esta traza.</div>';
+      }
+
+      pane.innerHTML = html;
+      bindJumpButtons(pane);
+      bindTableEvents(pane);
+    }
+
+    function renderExtractedGroup(title, items, badgeCls) {
+      if (!items || items.length === 0) return '';
+      return (
+        '<div class="panel-section">' +
+        '<div class="panel-section-title">' + title + ' (' + items.length + ')</div>' +
+        '<div class="item-list">' +
+        items
+          .map(function (it) {
+            return (
+              '<button type="button" class="list-item-btn js-jump-node" data-node-id="' + (it.nodeId || '') + '">' +
+              '<div class="list-item-top"><span class="mmf-inline-badge ' + badgeCls + '">' + MMF.escapeHtml(it.label) + '</span></div>' +
+              '<div class="list-item-sub mono">' + MMF.escapeHtml(it.value) + '</div>' +
+              '</button>'
+            );
+          })
+          .join('') +
+        '</div></div>'
+      );
+    }
+
+    function renderDatasetsSection(datasets) {
+      if (!datasets || datasets.length === 0) return '';
+      if (_tableState.datasetIdx >= datasets.length) _tableState.datasetIdx = 0;
+      var ds = datasets[_tableState.datasetIdx];
+
+      var selector =
+        '<select id="mmf-ds-select" class="select select-sm">' +
+        datasets
+          .map(function (d, idx) {
+            return '<option value="' + idx + '"' + (idx === _tableState.datasetIdx ? ' selected' : '') + '>' + MMF.escapeHtml(d.title) + '</option>';
+          })
+          .join('') +
+        '</select>';
+
+      var rows = ds.rows.slice();
+      if (_tableState.filterText.trim()) {
+        var needle = _tableState.filterText.trim().toLowerCase();
+        rows = rows.filter(function (r) {
+          return ds.columns.some(function (col) {
+            var v = r[col];
+            return v !== null && v !== undefined && String(v).toLowerCase().indexOf(needle) !== -1;
+          });
+        });
+      }
+      if (_tableState.sortCol) {
+        var sc = _tableState.sortCol;
+        var dir = _tableState.sortAsc ? 1 : -1;
+        rows.sort(function (a, b) {
+          var va = a[sc];
+          var vb = b[sc];
+          if (va === vb) return 0;
+          if (va === null || va === undefined) return 1;
+          if (vb === null || vb === undefined) return -1;
+          if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+          return String(va).localeCompare(String(vb)) * dir;
+        });
+      }
+
+      var ths = ds.columns
+        .map(function (col) {
+          var arrow = _tableState.sortCol === col ? (_tableState.sortAsc ? ' ▲' : ' ▼') : '';
+          return '<th class="js-sort-col" data-col="' + MMF.escapeHtml(col) + '">' + MMF.escapeHtml(col) + arrow + '</th>';
+        })
+        .join('');
+
+      var trs = rows
+        .map(function (r) {
+          var tds = ds.columns
+            .map(function (col) {
+              var val = r[col];
+              if (val === null || val === undefined) return '<td class="td-null">null</td>';
+              return '<td>' + MMF.escapeHtml(String(val)) + '</td>';
+            })
+            .join('');
+          return '<tr>' + tds + '</tr>';
+        })
+        .join('');
+
+      return (
+        '<div class="panel-section">' +
+        '<div class="panel-section-title">Vista Tabular (' + datasets.length + ' tablas)</div>' +
+        '<div class="table-toolbar">' +
+        selector +
+        '<button type="button" id="mmf-export-csv" class="btn btn-sm">' + MMF.icons.download + ' CSV</button>' +
+        '</div>' +
+        '<input type="text" id="mmf-table-filter" class="input input-sm" placeholder="Filtrar filas..." value="' + MMF.escapeHtml(_tableState.filterText) + '">' +
+        '<div class="data-table-wrap"><table class="data-table"><thead><tr>' + ths + '</tr></thead><tbody>' + trs + '</tbody></table></div>' +
+        '</div>'
+      );
+    }
+
+    function bindTableEvents(pane) {
+      var dsSel = pane.querySelector('#mmf-ds-select');
+      if (dsSel) {
+        dsSel.addEventListener('change', function () {
+          _tableState.datasetIdx = parseInt(this.value, 10) || 0;
+          _tableState.sortCol = null;
+          _tableState.filterText = '';
+          renderExtractorPane();
+        });
+      }
+      var csvBtn = pane.querySelector('#mmf-export-csv');
+      if (csvBtn) {
+        csvBtn.addEventListener('click', function () {
+          var ds = _analysis.datasets[_tableState.datasetIdx];
+          if (!ds) return;
+          var csv = MMF.analyzer.datasetToCsv(ds);
+          MMF.downloadFile('tabla_traza.csv', csv, 'text/csv;charset=utf-8');
+          if (_callbacks.onToast) _callbacks.onToast('CSV exportado');
+        });
+      }
+      var filterInp = pane.querySelector('#mmf-table-filter');
+      if (filterInp) {
+        filterInp.addEventListener('input', function () {
+          _tableState.filterText = this.value;
+          var pos = this.selectionStart;
+          renderExtractorPane();
+          var newInp = document.getElementById('mmf-table-filter');
+          if (newInp) {
+            newInp.focus();
+            try {
+              newInp.setSelectionRange(pos, pos);
+            } catch (e) {}
+          }
+        });
+      }
+      var sortHeaders = pane.querySelectorAll('.js-sort-col');
+      for (var i = 0; i < sortHeaders.length; i++) {
+        sortHeaders[i].addEventListener('click', function () {
+          var col = this.getAttribute('data-col');
+          if (_tableState.sortCol === col) _tableState.sortAsc = !_tableState.sortAsc;
+          else {
+            _tableState.sortCol = col;
+            _tableState.sortAsc = true;
+          }
+          renderExtractorPane();
+        });
+      }
+    }
+
+    // Helpers
+    function sourceBadgeClass(src) {
+      if (src.indexOf('XML') === 0) return 'src-xml';
+      if (src.indexOf('JSON') === 0) return 'src-json';
+      if (src === 'HTTP') return 'src-http';
+      if (src === 'Query') return 'src-qs';
+      if (src.indexOf('KV') === 0) return 'src-kv';
+      return 'src-log';
+    }
+
+    function shortSourceLabel(src) {
+      if (src === 'XML (emb.)') return 'XML*';
+      if (src === 'JSON (emb.)') return 'JSON*';
+      if (src === 'KV (emb.)') return 'KV*';
+      if (src === 'Query') return 'QS';
+      return src;
+    }
+
+    function valueTypeClass(vt) {
+      if (vt === 'number') return 'tok-json-num';
+      if (vt === 'boolean') return 'tok-json-bool';
+      if (vt === 'null') return 'tok-json-null';
+      return 'tok-json-str';
+    }
+
+    function extractNodeInspectValue(n) {
+      if (!n) return null;
+      if (n.type === 'json-string' || n.type === 'json-number' || n.type === 'json-boolean') return n.value;
+      if (n.type === 'json-null') return 'null';
+      if (n.type === 'json-entry') return extractNodeInspectValue(n.valueNode);
+      if (n.type === 'xml-text' || n.type === 'xml-cdata' || n.type === 'xml-comment') return n.text;
+      if (n.type === 'xml-element') {
+        if (n.children && n.children.length === 1 && (n.children[0].type === 'xml-text' || n.children[0].type === 'xml-cdata')) {
+          return n.children[0].text;
+        }
+        return null;
+      }
+      if (n.type === 'xml-attr' || n.type === 'http-header' || n.type === 'log-kv' || n.type === 'query-param' || n.type === 'kv-pair') return n.value;
+      if (n.type === 'embedded-block') return n.decodedText;
+      if (n.type === 'log-line') return n.text;
+      return null;
+    }
+
+    function bindJumpButtons(container) {
+      var btns = container.querySelectorAll('.js-jump-node');
+      for (var i = 0; i < btns.length; i++) {
+        btns[i].addEventListener('click', function () {
+          var id = this.getAttribute('data-node-id');
+          if (id && _callbacks.onRevealNode) {
+            _callbacks.onRevealNode(id, { keepTab: true });
+          }
+        });
+      }
+    }
+
+    function updateTabBadge(tabName, text) {
+      var btn = document.querySelector('.analysis-tab-btn[data-tab="' + tabName + '"] .tab-badge');
+      if (!btn) return;
+      btn.textContent = text;
+      btn.style.display = text ? 'inline-flex' : 'none';
+    }
+
+    return {
+      init: init,
+      setActiveTab: setActiveTab,
+      setViewFilter: setViewFilter,
+      updateData: updateData,
+      highlightNodeFromViewer: highlightNodeFromViewer,
+      extractNodeInspectValue: extractNodeInspectValue,
+      openWarnings: function () {
+        setActiveTab('fields');
+        _warningsExpanded = true;
+        renderWarningsBanner();
+      },
+      focusSearch: function () {
+        setActiveTab('fields');
+        var inp = document.getElementById('mmf-search-input');
+        if (inp) {
+          inp.focus();
+          inp.select();
+        }
+      }
+    };
+  })();
+})(window);

@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MMFFormat · Visor y Analizador de Trazas Mixtas (XML + JSON)</title>
+  <link rel="stylesheet" href="css/theme.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/viewer.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Toolbar -->
+    <header class="topbar">
+      <div class="brand" title="MMFFormat · Visor y Analizador de Trazas Mixtas (XML + JSON + Base64)">
+        <span class="brand-logo">{&lt;/&gt;}</span>
+        <span class="brand-title">MMFFormat</span>
+      </div>
+
+      <div class="toolbar-spacer"></div>
+
+      <div class="toolbar-group toolbar-group-plain">
+        <button type="button" id="btn-diff" class="btn" title="Comparar dos trazas (Diff)">Comparar</button>
+        <button type="button" id="btn-history" class="btn" title="Historial local">Historial</button>
+      </div>
+
+      <div class="toolbar-group">
+        <button type="button" id="btn-toggle-left" class="btn btn-icon is-active" title="Mostrar/ocultar panel de entrada"></button>
+        <button type="button" id="btn-toggle-right" class="btn btn-icon is-active" title="Mostrar/ocultar panel de análisis"></button>
+        <button type="button" id="btn-theme" class="btn btn-icon" title="Cambiar tema Oscuro/Claro"></button>
+      </div>
+    </header>
+
+    <!-- 3-Pane IDE Workspace -->
+    <main id="workspace" class="workspace">
+      <section id="pane-left" class="pane pane-left">
+        <div class="pane-header">
+          <span>Entrada de Traza</span>
+          <span class="pane-header-right">
+            <span id="input-meta" class="pane-header-meta">0 líneas · 0 B</span>
+            <button type="button" id="btn-clear" class="btn btn-xs" title="Limpiar entrada">Limpiar</button>
+          </span>
+        </div>
+        <textarea
+          id="trace-input"
+          class="trace-textarea"
+          spellcheck="false"
+          placeholder="Pega una traza (XML, JSON, KV, logs) o arrastra un archivo..."
+        ></textarea>
+      </section>
+
+      <div id="splitter-left" class="splitter" title="Arrastra para redimensionar"></div>
+
+      <section id="pane-center" class="pane pane-center">
+        <div class="pane-header">
+          <span>Visor Formateado</span>
+          <div class="viewer-header-controls">
+            <div id="viewer-format-filter" class="viewer-format-filter" role="group" aria-label="Filtrar formato visible">
+              <button type="button" class="fmt-pill is-active" data-filter="all">Todo</button>
+              <button type="button" class="fmt-pill" data-filter="xml">XML <span class="fmt-pill-count"></span></button>
+              <button type="button" class="fmt-pill" data-filter="json">JSON <span class="fmt-pill-count"></span></button>
+              <button type="button" class="fmt-pill" data-filter="http-log">HTTP/Log <span class="fmt-pill-count"></span></button>
+            </div>
+          </div>
+        </div>
+        <div class="viewer-ribbon" role="toolbar" aria-label="Herramientas del visor">
+          <div class="topbar-segmented" role="group" aria-label="Plegado del árbol">
+            <button type="button" id="btn-expand-all" class="btn btn-icon" title="Expandir todo"></button>
+            <button type="button" id="btn-collapse-all" class="btn btn-icon" title="Colapsar todo"></button>
+            <select id="collapse-level-select" class="select" title="Colapsar hasta nivel">
+              <option value="">Nivel</option>
+              <option value="1">Niv. 1</option>
+              <option value="2">Niv. 2</option>
+              <option value="3">Niv. 3</option>
+              <option value="4">Niv. 4</option>
+            </select>
+          </div>
+          <button type="button" id="btn-copy-formatted" class="btn" title="Copiar salida formateada">Copiar</button>
+          <div class="dropdown-wrap" id="export-dropdown">
+            <button type="button" id="btn-export-menu" class="btn" aria-haspopup="true" aria-expanded="false" title="Minificar o descargar">Exportar <span class="dropdown-caret">▾</span></button>
+            <div id="export-menu" class="dropdown-menu dropdown-menu-compact" role="menu">
+              <button type="button" id="btn-copy-minified" class="dropdown-item" role="menuitem">
+                <span class="dropdown-item-title">Copiar minificado</span>
+              </button>
+              <div class="dropdown-sep"></div>
+              <button type="button" class="dropdown-item js-export-ext" data-ext="txt" role="menuitem"><span class="dropdown-item-title">Descargar .txt</span></button>
+              <button type="button" class="dropdown-item js-export-ext" data-ext="json" role="menuitem"><span class="dropdown-item-title">Descargar .json</span></button>
+              <button type="button" class="dropdown-item js-export-ext" data-ext="xml" role="menuitem"><span class="dropdown-item-title">Descargar .xml</span></button>
+            </div>
+          </div>
+          <span class="toolbar-spacer"></span>
+          <div class="viewer-display-tools" role="group" aria-label="Ajustes de lectura">
+            <button type="button" id="btn-word-wrap" class="viewer-tool-btn is-active" title="Ajuste de línea (Word Wrap)">Wrap</button>
+            <button type="button" id="btn-font-dec" class="viewer-tool-btn" title="Reducir tamaño de fuente">A-</button>
+            <button type="button" id="btn-font-inc" class="viewer-tool-btn" title="Aumentar tamaño de fuente">A+</button>
+          </div>
+        </div>
+        <div id="viewer-breadcrumb" class="viewer-breadcrumb"></div>
+        <div id="viewer-content" class="viewer-scroll"></div>
+      </section>
+
+      <div id="splitter-right" class="splitter" title="Arrastra para redimensionar"></div>
+
+      <aside id="pane-right" class="pane pane-right">
+        <nav class="analysis-tabs" aria-label="Módulos de análisis">
+          <button type="button" class="analysis-tab-btn is-active" data-tab="fields">Campos <span class="tab-badge"></span></button>
+          <button type="button" class="analysis-tab-btn" data-tab="extractor">Extractor <span class="tab-badge"></span></button>
+        </nav>
+        <div class="analysis-body">
+          <div id="pane-fields" class="analysis-tab-pane is-active" data-pane="fields"></div>
+          <div id="pane-extractor" class="analysis-tab-pane" data-pane="extractor"></div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Bottom Status Bar -->
+    <footer class="statusbar">
+      <span id="status-format">Formato: -</span>
+      <span id="status-stats">0 B</span>
+      <button type="button" id="status-warnings" class="status-pill status-ok" title="Ver avisos de sintaxis">Sin errores</button>
+      <div id="status-bookmarks" class="status-bookmarks" hidden>
+        <button type="button" id="btn-bm-jump" class="status-bm-label" title="Saltar al siguiente marcador (F2)">★ 0</button>
+        <button type="button" id="btn-bm-prev" class="status-bm-btn" title="Marcador anterior (Shift+F2)">↑</button>
+        <button type="button" id="btn-bm-next" class="status-bm-btn" title="Siguiente marcador (F2)">↓</button>
+        <button type="button" id="btn-bm-clear" class="status-bm-btn" title="Quitar todos los marcadores">✕</button>
+      </div>
+      <span class="toolbar-spacer"></span>
+      <span>Ctrl+F buscar · Ctrl+F2 marcar · F2 ir</span>
+    </footer>
+  </div>
+
+  <!-- Drag & Drop Overlay -->
+  <div id="drop-overlay" class="drop-overlay">
+    <div class="drop-box">Suelta el archivo aquí</div>
+  </div>
+
+  <!-- History Modal -->
+  <div id="modal-history" class="mmf-modal" role="dialog" aria-modal="true" aria-label="Historial local">
+    <div class="mmf-modal-card mmf-modal-history">
+      <div class="mmf-modal-header">
+        <span style="display:inline-flex;align-items:center;gap:7px;">Historial <span id="history-count-badge" class="tab-badge"></span></span>
+        <div style="display:flex;gap:6px;">
+          <button type="button" id="btn-save-history" class="btn btn-sm btn-primary">Guardar actual</button>
+          <button type="button" id="btn-clear-history" class="btn btn-sm btn-danger">Vaciar</button>
+          <button type="button" class="btn btn-sm js-close-modal">Cerrar</button>
+        </div>
+      </div>
+      <div class="mmf-modal-body history-modal-body">
+        <div class="history-toolbar">
+          <div class="diff-search-box history-search-box">
+            <span id="history-search-icon" class="search-box-icon" aria-hidden="true"></span>
+            <input type="text" id="history-search-input" class="search-box-input" placeholder="Buscar...">
+            <button type="button" id="btn-history-search-clear" class="search-icon-btn" title="Limpiar">✕</button>
+          </div>
+          <div id="history-filter-pills" class="viewer-format-filter history-filter-pills" role="group" aria-label="Filtrar historial">
+            <button type="button" class="fmt-pill is-active" data-hfilter="all">Todo</button>
+            <button type="button" class="fmt-pill" data-hfilter="pinned" title="Solo fijadas">★</button>
+            <button type="button" class="fmt-pill" data-hfilter="xml">XML</button>
+            <button type="button" class="fmt-pill" data-hfilter="json">JSON</button>
+            <button type="button" class="fmt-pill" data-hfilter="kv">KV</button>
+          </div>
+        </div>
+        <div class="history-split">
+          <div id="history-list" class="history-list"></div>
+          <div id="history-preview" class="history-preview-pane"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Diff Modal -->
+  <div id="modal-diff" class="mmf-modal" role="dialog" aria-modal="true" aria-label="Comparar trazas">
+    <div id="diff-modal-card" class="mmf-modal-card mmf-modal-wide">
+      <div class="mmf-modal-header">
+        <div class="diff-header-left">
+          <span>Comparador</span>
+          <div class="diff-view-switch" role="group" aria-label="Modo de comparación">
+            <button type="button" class="diff-view-btn is-active" data-diff-view="lines">Líneas</button>
+            <button type="button" class="diff-view-btn" data-diff-view="fields">Por campos</button>
+          </div>
+        </div>
+        <div class="diff-header-meta">
+          <div id="diff-stats" class="diff-stats"></div>
+          <div class="diff-nav-group">
+            <button type="button" id="btn-diff-prev" class="search-icon-btn" title="Cambio anterior (Shift+F7)">↑</button>
+            <span id="diff-nav-count">0/0</span>
+            <button type="button" id="btn-diff-next" class="search-icon-btn" title="Siguiente cambio (F7)">↓</button>
+          </div>
+          <button type="button" id="btn-diff-toggle-inputs" class="btn btn-sm">Ocultar entradas</button>
+          <button type="button" id="btn-diff-fullscreen" class="btn btn-sm btn-icon" title="Pantalla completa"></button>
+          <button type="button" class="btn btn-sm js-close-modal">Cerrar</button>
+        </div>
+      </div>
+      <div class="mmf-modal-body">
+        <div class="diff-toolbar">
+          <div class="diff-toolbar-group">
+            <button type="button" id="btn-diff-autosplit" class="btn btn-sm" title="Divide automáticamente una traza con Request y Response">Auto-dividir</button>
+            <button type="button" id="btn-diff-swap" class="btn btn-sm" title="Intercambiar Traza A y Traza B">A ↔ B</button>
+            <button type="button" id="btn-diff-copy-changes" class="btn btn-sm" title="Copiar solo los cambios detectados">Copiar cambios</button>
+            <button type="button" id="btn-diff-clear-all" class="btn btn-sm" title="Vaciar ambas trazas">Limpiar</button>
+            <div class="dropdown-wrap" id="diff-options-dropdown">
+              <button type="button" id="btn-diff-options" class="btn btn-sm" aria-haspopup="true" aria-expanded="false" title="Opciones de normalización y filtros">Opciones <span id="diff-options-badge" class="tab-badge"></span> <span class="dropdown-caret">▾</span></button>
+              <div id="diff-options-menu" class="dropdown-menu diff-options-popover" role="menu">
+                <label class="chk-pill"><input type="checkbox" id="diff-opt-format" checked> Formatear antes de comparar</label>
+                <label class="chk-pill"><input type="checkbox" id="diff-opt-sort-keys"> Ordenar claves A-Z (JSON / XML / KV)</label>
+                <label class="chk-pill"><input type="checkbox" id="diff-opt-ts"> Ignorar fechas / timestamps</label>
+                <label class="chk-pill"><input type="checkbox" id="diff-opt-uuid"> Ignorar UUIDs</label>
+                <label class="chk-pill"><input type="checkbox" id="diff-opt-ws"> Ignorar espacios extra</label>
+                <label class="chk-pill"><input type="checkbox" id="diff-opt-case"> Ignorar mayúsculas/minúsculas</label>
+                <div class="dropdown-sep"></div>
+                <label for="diff-opt-ignore-fields" class="diff-ignore-fields-label">Ignorar campos (separados por coma)</label>
+                <input type="text" id="diff-opt-ignore-fields" class="input input-sm" placeholder="timestamp, traceId...">
+              </div>
+            </div>
+          </div>
+          <div class="diff-toolbar-group">
+            <label class="chk-pill"><input type="checkbox" id="diff-opt-only-changes"> Solo diferencias</label>
+            <div class="diff-search-box">
+              <span id="diff-search-icon" class="search-box-icon" aria-hidden="true"></span>
+              <input type="text" id="diff-search-input" class="search-box-input" placeholder="Buscar en diff...">
+              <span id="diff-search-count" class="search-inline-count"></span>
+              <button type="button" id="btn-diff-search-prev" class="search-icon-btn" title="Coincidencia anterior">↑</button>
+              <button type="button" id="btn-diff-search-next" class="search-icon-btn" title="Siguiente coincidencia">↓</button>
+              <button type="button" id="btn-diff-search-clear" class="search-icon-btn" title="Limpiar búsqueda">✕</button>
+            </div>
+          </div>
+        </div>
+        <div id="diff-inputs-wrap" class="diff-inputs">
+          <div id="diff-card-a" class="diff-input-card">
+            <div class="diff-input-head">
+              <span class="diff-input-title">Traza A · Original <span id="diff-meta-a" class="diff-input-meta"></span></span>
+              <span class="diff-input-actions">
+                <select id="diff-hist-a" class="select select-xs diff-hist-select" title="Cargar entrada del historial en Traza A"><option value="">Historial…</option></select>
+                <button type="button" id="btn-diff-use-cur-a" class="btn btn-xs">Usar actual</button>
+                <button type="button" id="btn-diff-clear-a" class="btn btn-xs">Limpiar</button>
+              </span>
+            </div>
+            <textarea id="diff-input-a" spellcheck="false" placeholder="Traza A..."></textarea>
+          </div>
+          <div id="diff-card-b" class="diff-input-card">
+            <div class="diff-input-head">
+              <span class="diff-input-title">Traza B · Nueva <span id="diff-meta-b" class="diff-input-meta"></span></span>
+              <span class="diff-input-actions">
+                <select id="diff-hist-b" class="select select-xs diff-hist-select" title="Cargar entrada del historial en Traza B"><option value="">Historial…</option></select>
+                <button type="button" id="btn-diff-use-cur-b" class="btn btn-xs">Usar actual</button>
+                <button type="button" id="btn-diff-clear-b" class="btn btn-xs">Limpiar</button>
+              </span>
+            </div>
+            <textarea id="diff-input-b" spellcheck="false" placeholder="Traza B..."></textarea>
+          </div>
+        </div>
+        <div class="diff-stage">
+          <div id="diff-output" class="diff-output-wrap"></div>
+          <div id="diff-minimap" class="diff-minimap" title="Mapa de cambios (clic para saltar)"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="viewer-context-menu" class="mmf-context-menu" role="menu"></div>
+
+  <div id="mmf-toast" class="mmf-toast" role="status" aria-live="polite"></div>
+
+  <script src="js/namespace.js"></script>
+  <script src="js/samples.js"></script>
+  <script src="js/parser-xml.js"></script>
+  <script src="js/parser-json.js"></script>
+  <script src="js/parser-decoders.js"></script>
+  <script src="js/parser-trace.js"></script>
+  <script src="js/formatter.js"></script>
+  <script src="js/analyzer.js"></script>
+  <script src="js/diff.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/panels.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

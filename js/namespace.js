@@ -1,0 +1,322 @@
+(function (global) {
+  'use strict';
+
+  var MMF = (global.MMF = global.MMF || {});
+
+  MMF.VERSION = '1.0.0';
+  MMF.MAX_EMBED_DEPTH = 6;
+
+  var _uidCounter = 0;
+
+  MMF.resetUid = function () {
+    _uidCounter = 0;
+  };
+
+  MMF.uid = function (prefix) {
+    _uidCounter += 1;
+    return (prefix || 'n') + '_' + _uidCounter;
+  };
+
+  MMF.escapeHtml = function (str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  };
+
+  MMF.unescapeXmlEntities = function (str) {
+    if (typeof str !== 'string' || str.indexOf('&') === -1) return str;
+    return str.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|quot|apos|lt|gt|amp);/g, function (m, ent) {
+      switch (ent) {
+        case 'quot':
+          return '"';
+        case 'apos':
+          return "'";
+        case 'lt':
+          return '<';
+        case 'gt':
+          return '>';
+        case 'amp':
+          return '&';
+        default:
+          if (ent.charAt(0) === '#') {
+            var code =
+              ent.charAt(1) === 'x' || ent.charAt(1) === 'X'
+                ? parseInt(ent.slice(2), 16)
+                : parseInt(ent.slice(1), 10);
+            if (!isNaN(code) && code >= 0 && code <= 0x10ffff) {
+              try {
+                return String.fromCodePoint(code);
+              } catch (e) {
+                return m;
+              }
+            }
+          }
+          return m;
+      }
+    });
+  };
+
+  MMF.escapeXmlEntities = function (str, forAttribute) {
+    if (str === null || str === undefined) return '';
+    var out = String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    if (forAttribute) {
+      out = out.replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+    }
+    return out;
+  };
+
+  MMF.debounce = function (fn, delay) {
+    var timer = null;
+    return function () {
+      var ctx = this;
+      var args = arguments;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(function () {
+        timer = null;
+        fn.apply(ctx, args);
+      }, delay);
+    };
+  };
+
+  MMF.formatBytes = function (bytes) {
+    if (bytes === 0) return '0 B';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+  };
+
+  var _lcCacheText = null;
+  var _lcCacheStarts = null;
+
+  MMF.lineColFromOffset = function (fullText, offset) {
+    if (!fullText || offset <= 0) return { line: 1, col: 1 };
+    var len = fullText.length;
+    var limit = offset > len ? len : offset;
+    if (fullText !== _lcCacheText) {
+      var starts = [0];
+      var idx = 0;
+      while ((idx = fullText.indexOf('\n', idx)) !== -1) {
+        idx += 1;
+        starts.push(idx);
+      }
+      _lcCacheText = fullText;
+      _lcCacheStarts = starts;
+    }
+    var arr = _lcCacheStarts;
+    var lo = 0;
+    var hi = arr.length - 1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >>> 1;
+      if (arr[mid] <= limit) {
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    var lineIdx = hi < 0 ? 0 : hi;
+    return { line: lineIdx + 1, col: limit - arr[lineIdx] + 1 };
+  };
+
+  MMF.copyToClipboard = function (text) {
+    var str = text === undefined || text === null ? '' : String(text);
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      return navigator.clipboard.writeText(str).catch(function () {
+        return fallbackCopy(str);
+      });
+    }
+    return Promise.resolve(fallbackCopy(str));
+  };
+
+  function fallbackCopy(str) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = str;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  MMF.downloadFile = function (filename, content, mimeType) {
+    var blob = new Blob([content], { type: mimeType || 'text/plain;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 100);
+  };
+
+  MMF.csvEscape = function (value) {
+    if (value === null || value === undefined) return '';
+    var s = typeof value === 'object' ? JSON.stringify(value) : String(value);
+    if (s.indexOf('"') !== -1 || s.indexOf(',') !== -1 || s.indexOf('\n') !== -1 || s.indexOf('\r') !== -1) {
+      return '"' + s.replace(/"/g, '""') + '"';
+    }
+    return s;
+  };
+
+  MMF.truncate = function (str, maxLen) {
+    var s = String(str || '');
+    var limit = maxLen || 60;
+    if (s.length <= limit) return s;
+    return s.slice(0, limit - 1) + '…';
+  };
+
+  MMF.buildHighlightRegex = function (query, options) {
+    if (query === null || query === undefined) return null;
+    var q = String(query);
+    if (!q.trim()) return null;
+    var opts = options || {};
+    var pattern = opts.useRegex ? q : q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    try {
+      return new RegExp(pattern, opts.caseSensitive ? 'g' : 'gi');
+    } catch (e) {
+      return null;
+    }
+  };
+
+  MMF.highlightTextHtml = function (text, query, options) {
+    var str = text === null || text === undefined ? '' : String(text);
+    var regex = MMF.buildHighlightRegex(query, options);
+    if (!regex) return MMF.escapeHtml(str);
+
+    regex.lastIndex = 0;
+    var out = '';
+    var lastIdx = 0;
+    var count = 0;
+    var m;
+    while ((m = regex.exec(str)) !== null && count < 200) {
+      if (m[0].length === 0) {
+        regex.lastIndex += 1;
+        continue;
+      }
+      if (m.index > lastIdx) {
+        out += MMF.escapeHtml(str.slice(lastIdx, m.index));
+      }
+      out += '<mark class="mmf-mark">' + MMF.escapeHtml(m[0]) + '</mark>';
+      lastIdx = m.index + m[0].length;
+      count += 1;
+    }
+    if (lastIdx < str.length) {
+      out += MMF.escapeHtml(str.slice(lastIdx));
+    }
+    return count === 0 ? MMF.escapeHtml(str) : out;
+  };
+
+  MMF.clearDomMarks = function (container, selector) {
+    if (!container) return;
+    var sel = selector || 'mark.mmf-mark';
+    var marks = container.querySelectorAll(sel);
+    if (!marks || marks.length === 0) return;
+    var parents = new Set();
+    for (var i = 0; i < marks.length; i++) {
+      var mark = marks[i];
+      var parent = mark.parentNode;
+      if (!parent) continue;
+      parents.add(parent);
+      parent.replaceChild(document.createTextNode(mark.textContent || ''), mark);
+    }
+    parents.forEach(function (p) {
+      if (typeof p.normalize === 'function') p.normalize();
+    });
+  };
+
+  MMF.applyDomMarks = function (rootEl, regex, skipSelector) {
+    var created = [];
+    if (!rootEl || !regex) return created;
+    var skip = skipSelector || '.mmf-ln, button, .mmf-summary, .mmf-inline-badge, .mmf-embed-header, mark';
+    var walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, null, false);
+    var textNodes = [];
+    var node;
+    while ((node = walker.nextNode())) {
+      if (!node.nodeValue) continue;
+      var parent = node.parentElement;
+      if (!parent) continue;
+      if (skip && parent.closest(skip)) continue;
+      textNodes.push(node);
+    }
+
+    for (var i = 0; i < textNodes.length; i++) {
+      var tNode = textNodes[i];
+      var str = tNode.nodeValue;
+      regex.lastIndex = 0;
+      var frag = null;
+      var lastIdx = 0;
+      var count = 0;
+      var m;
+      while ((m = regex.exec(str)) !== null && count < 200) {
+        if (m[0].length === 0) {
+          regex.lastIndex += 1;
+          continue;
+        }
+        if (!frag) frag = document.createDocumentFragment();
+        if (m.index > lastIdx) {
+          frag.appendChild(document.createTextNode(str.slice(lastIdx, m.index)));
+        }
+        var mark = document.createElement('mark');
+        mark.className = 'mmf-mark';
+        mark.textContent = m[0];
+        frag.appendChild(mark);
+        created.push(mark);
+        lastIdx = m.index + m[0].length;
+        count += 1;
+      }
+      if (frag) {
+        if (lastIdx < str.length) {
+          frag.appendChild(document.createTextNode(str.slice(lastIdx)));
+        }
+        if (tNode.parentNode) {
+          tNode.parentNode.replaceChild(frag, tNode);
+        }
+      }
+    }
+    return created;
+  };
+
+  MMF.icons = {
+    chevron: '<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M6 4l5 4-5 4V4z"/></svg>',
+    copy: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="5" width="8" height="9" rx="1.5"/><path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11"/></svg>',
+    sun: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>',
+    moon: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13.5 9.8A5.5 5.5 0 0 1 6.2 2.5a5.5 5.5 0 1 0 7.3 7.3z"/></svg>',
+    diff: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 3v10M2 5h4M2 11h4M12 3v10M10 8h4"/></svg>',
+    history: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.5"/><path d="M8 4.8V8l2.2 1.4"/></svg>',
+    download: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2.5v7.5M5 7.5L8 10.5l3-3M2.5 12.5h11"/></svg>',
+    trash: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 4.5h11M6 4.5V3h4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>',
+    expand: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 6l4-3 4 3M4 10l4 3 4-3"/></svg>',
+    collapse: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 3l4 3 4-3M4 13l4-3 4 3"/></svg>',
+    search: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>',
+    warning: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2L14.5 13.5h-13L8 2z"/><path d="M8 6.5v3.5M8 11.7v.3"/></svg>',
+    panelLeft: '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="16" height="14" rx="2"/><rect x="2" y="3" width="6" height="14" rx="1" fill="currentColor" stroke="none"/></svg>',
+    panelLeftOff: '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="16" height="14" rx="2"/><line x1="7.5" y1="3.5" x2="7.5" y2="16.5"/></svg>',
+    panelRight: '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="16" height="14" rx="2"/><rect x="12" y="3" width="6" height="14" rx="1" fill="currentColor" stroke="none"/></svg>',
+    panelRightOff: '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="16" height="14" rx="2"/><line x1="12.5" y1="3.5" x2="12.5" y2="16.5"/></svg>',
+    swap: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 5.5h10M10.5 3l2.5 2.5-2.5 2.5M13 10.5H3M5.5 8L3 10.5 5.5 13"/></svg>',
+    edit: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M11.3 2.7l2 2L5.5 12.5H3.5v-2l7.8-7.8z"/></svg>',
+    wrap: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 4h11M2.5 8h8.5a2 2 0 1 1 0 4H8.5M10 10.5L8.2 12l1.8 1.5M2.5 12h3.5"/></svg>',
+    maximize: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg>',
+    minimize: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 2.5V6H2.5M10 2.5V6h3.5M13.5 10H10v3.5M2.5 10H6v3.5"/></svg>',
+    sliders: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/><circle cx="5.5" cy="4" r="1.4" fill="var(--bg-panel)"/><circle cx="10.5" cy="8" r="1.4" fill="var(--bg-panel)"/><circle cx="6.5" cy="12" r="1.4" fill="var(--bg-panel)"/></svg>',
+    star: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2l1.8 3.7 4.1.6-3 2.9.7 4.1L8 11.4 4.4 13.3l.7-4.1-3-2.9 4.1-.6L8 2z"/></svg>',
+    starFilled: '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" stroke="currentColor" stroke-width="1"><path d="M8 2l1.8 3.7 4.1.6-3 2.9.7 4.1L8 11.4 4.4 13.3l.7-4.1-3-2.9 4.1-.6L8 2z"/></svg>'
+  };
+})(window);
