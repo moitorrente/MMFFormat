@@ -39,7 +39,7 @@ Visor, formateador, comparador y analizador de trazas mixtas de backend en una a
 ### 4. Historial local y persistencia
 - Guardado automático en `localStorage` al pegar o formatear trazas (máximo 40 entradas).
 - Modal maestro-detalle con búsqueda instantánea y resaltado `<mark>` en vista previa, filtros (`Todo`, `★`, `XML`, `JSON`, `KV`), fijado de favoritos (`★`), renombrado inline y envío directo al visor o a `Traza A` / `Traza B` del comparador.
-- Soporte para **tema oscuro y claro**, carga de archivos por **arrastrar y soltar** y paneles redimensionables y plegables.
+- Soporte para **tema oscuro y claro**, **10 esquemas de color de sintaxis** independientes (`Default`, `Estudio`, `Neón`, `Nocturno`, `Clásico`, `Pizarra`, `Ártico`, `Solar`, `Tierra` y `Alto contraste`), carga de archivos por **arrastrar y soltar** y paneles redimensionables y plegables.
 
 ## Atajos de teclado
 

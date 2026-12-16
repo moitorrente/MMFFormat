@@ -10,6 +10,7 @@
 
   var defaultPrefs = {
     theme: 'dark',
+    syntaxTheme: 'default',
     indent: '  ',
     autoBase64: false,
     sortKeys: false,

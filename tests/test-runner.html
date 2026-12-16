@@ -611,6 +611,26 @@
         assert(f0.indexOf('\n"a": 1') !== -1 && f0.indexOf('\n"c": 2') !== -1, 'Sin sangría mantiene saltos de línea sin espacios');
       });
 
+      // 44. Syntax color scheme preference persistence
+      test('storage persiste el esquema de color de sintaxis (Pizarra, etc.) con default por defecto', function () {
+        var prevRaw = null;
+        try { prevRaw = localStorage.getItem('mmfformat_prefs_v1'); } catch (e) {}
+        try {
+          try { localStorage.removeItem('mmfformat_prefs_v1'); } catch (e0) {}
+          var defs = MMF.storage.loadPrefs();
+          assertEq(defs.syntaxTheme, 'default', 'Esquema por defecto');
+          defs.syntaxTheme = 'pizarra';
+          MMF.storage.savePrefs(defs);
+          var reloaded = MMF.storage.loadPrefs();
+          assertEq(reloaded.syntaxTheme, 'pizarra', 'Debe persistir pizarra');
+        } finally {
+          try {
+            if (prevRaw === null) localStorage.removeItem('mmfformat_prefs_v1');
+            else localStorage.setItem('mmfformat_prefs_v1', prevRaw);
+          } catch (e2) {}
+        }
+      });
+
       // Render report
       var passCount = results.filter(function (r) { return r.ok; }).length;
       var failCount = results.length - passCount;

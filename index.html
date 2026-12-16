@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es" data-theme="dark">
+<html lang="es" data-theme="dark" data-syntax="default">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -27,6 +27,18 @@
       <div class="toolbar-group">
         <button type="button" id="btn-toggle-left" class="btn btn-icon is-active" title="Mostrar/ocultar panel de entrada"></button>
         <button type="button" id="btn-toggle-right" class="btn btn-icon is-active" title="Mostrar/ocultar panel de análisis"></button>
+        <select id="syntax-theme-select" class="select topbar-syntax-select" title="Esquema de color del texto formateado" aria-label="Esquema de color de sintaxis">
+          <option value="default">Sintaxis: Default</option>
+          <option value="studio">Sintaxis: Estudio</option>
+          <option value="neon">Sintaxis: Neón</option>
+          <option value="nocturno">Sintaxis: Nocturno</option>
+          <option value="clasico">Sintaxis: Clásico</option>
+          <option value="pizarra">Sintaxis: Pizarra</option>
+          <option value="artico">Sintaxis: Ártico</option>
+          <option value="solar">Sintaxis: Solar</option>
+          <option value="tierra">Sintaxis: Tierra</option>
+          <option value="contraste">Sintaxis: Alto contraste</option>
+        </select>
         <button type="button" id="btn-theme" class="btn btn-icon" title="Cambiar tema Oscuro/Claro"></button>
       </div>
     </header>

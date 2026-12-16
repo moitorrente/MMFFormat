@@ -198,6 +198,13 @@ body.is-resizing {
   padding-bottom: 0;
 }
 
+.topbar-syntax-select {
+  font-size: 11.5px;
+  padding: 0 6px;
+  color: var(--text-main);
+  background: var(--bg-elevated);
+}
+
 .topbar .topbar-segmented .btn,
 .topbar .topbar-segmented .select {
   height: 22px;

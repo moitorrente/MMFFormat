@@ -425,7 +425,7 @@ if ($Plain) {
   $titleText = if ($titleMatch.Success) { $titleMatch.Groups[1].Value } else { 'MMFFormat' }
 
   $loaderJs = '(async function(){var b=atob("' + $b64 + '"),u=new Uint8Array(b.length),i=0;for(;i<b.length;i++)u[i]=b.charCodeAt(i);var d=JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text()),s=document.createElement("style");s.textContent=d.c;document.head.appendChild(s);document.body.innerHTML=d.h;var j=document.createElement("script");j.textContent=d.j;document.body.appendChild(j)})()'
-  $portableHtml = '<!DOCTYPE html><html lang="es" data-theme="dark"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>' + $titleText + '</title></head><body><script>' + $loaderJs + '</script></body></html>'
+  $portableHtml = '<!DOCTYPE html><html lang="es" data-theme="dark" data-syntax="default"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>' + $titleText + '</title></head><body><script>' + $loaderJs + '</script></body></html>'
 }
 
 $outDir = [System.IO.Path]::GetDirectoryName($OutFile)

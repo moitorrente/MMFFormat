@@ -24,6 +24,7 @@
       _initialized = true;
       _prefs = MMF.storage.loadPrefs();
       applyTheme(_prefs.theme);
+      applySyntaxTheme(_prefs.syntaxTheme);
       applyPanelLayout();
       applyViewerDisplayPrefs();
 
@@ -147,7 +148,28 @@
         });
       }
 
-      // Theme toggle
+      // Theme & Syntax color scheme toggles
+      var syntaxSel = document.getElementById('syntax-theme-select');
+      if (syntaxSel) {
+        syntaxSel.addEventListener('change', function () {
+          applySyntaxTheme(syntaxSel.value);
+          MMF.storage.savePrefs(_prefs);
+          var labels = {
+            'default': 'Default',
+            studio: 'Estudio',
+            neon: 'Neón',
+            nocturno: 'Nocturno',
+            clasico: 'Clásico',
+            pizarra: 'Pizarra',
+            artico: 'Ártico',
+            solar: 'Solar',
+            tierra: 'Tierra',
+            contraste: 'Alto contraste'
+          };
+          showToast('Sintaxis: ' + (labels[_prefs.syntaxTheme] || 'Default'));
+        });
+      }
+
       document.getElementById('btn-theme').addEventListener('click', function () {
         _prefs.theme = _prefs.theme === 'dark' ? 'light' : 'dark';
         MMF.storage.savePrefs(_prefs);
@@ -521,6 +543,26 @@
         btn.title = theme === 'light' ? 'Cambiar a tema Oscuro' : 'Cambiar a tema Claro';
         btn.setAttribute('aria-label', btn.title);
       }
+    }
+
+    function applySyntaxTheme(syntax) {
+      var allowed = {
+        'default': 1,
+        studio: 1,
+        neon: 1,
+        nocturno: 1,
+        clasico: 1,
+        pizarra: 1,
+        artico: 1,
+        solar: 1,
+        tierra: 1,
+        contraste: 1
+      };
+      var val = allowed[syntax] ? syntax : 'default';
+      if (_prefs) _prefs.syntaxTheme = val;
+      document.documentElement.setAttribute('data-syntax', val);
+      var sel = document.getElementById('syntax-theme-select');
+      if (sel && sel.value !== val) sel.value = val;
     }
 
     function applyViewerDisplayPrefs() {
