@@ -62,11 +62,11 @@ body.is-resizing {
   align-items: center;
   flex-wrap: nowrap;
   gap: 6px;
-  padding: 6px 10px;
+  padding: 4px 10px;
   background: var(--bg-header);
   border-bottom: 1px solid var(--border);
-  height: 46px;
-  min-height: 46px;
+  height: 36px;
+  min-height: 36px;
 }
 
 .brand {
@@ -81,19 +81,19 @@ body.is-resizing {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
   background: var(--accent);
   color: #fff;
   font-family: var(--font-mono);
   font-weight: 700;
-  font-size: 11.5px;
+  font-size: 10.5px;
 }
 
 .brand-title {
   font-weight: 700;
-  font-size: 13.5px;
+  font-size: 13px;
   letter-spacing: -0.01em;
 }
 
@@ -161,8 +161,8 @@ body.is-resizing {
 
 .btn.btn-icon,
 .topbar .btn.btn-icon {
-  width: 30px;
-  height: 28px;
+  width: 26px;
+  height: 24px;
   padding: 0;
   justify-content: center;
   color: var(--text-main);
@@ -193,7 +193,7 @@ body.is-resizing {
 .topbar .btn,
 .topbar .select,
 .topbar .chk-pill {
-  height: 28px;
+  height: 24px;
   padding-top: 0;
   padding-bottom: 0;
 }
@@ -519,7 +519,7 @@ body.is-resizing {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 10px;
+  padding: 4px 10px;
   background: var(--bg-header);
   border-bottom: 1px solid var(--border);
   font-size: 11.5px;
@@ -537,7 +537,7 @@ body.is-resizing {
 }
 
 .pane-left .pane-header {
-  min-height: 34px;
+  min-height: 30px;
 }
 
 .pane-header.viewer-toolbar {
@@ -545,8 +545,8 @@ body.is-resizing {
   align-items: center;
   flex-wrap: wrap;
   gap: 5px;
-  padding: 4px 8px;
-  min-height: 34px;
+  padding: 2px 8px;
+  min-height: 30px;
   text-transform: none;
   letter-spacing: 0;
   font-weight: 500;
@@ -764,27 +764,28 @@ body.is-resizing {
   border: none;
   outline: none;
   resize: none;
-  padding: 12px;
+  padding: 8px 10px;
   background: var(--bg-input);
   color: var(--text-main);
   font-family: var(--font-mono);
   font-size: 12.5px;
-  line-height: 1.5;
+  line-height: 1.4;
   tab-size: 2;
 }
 
 .viewer-scroll {
   flex: 1;
   overflow: auto;
-  padding: 6px 10px 12px 0;
+  padding: 4px 8px 8px 0;
   font-family: var(--font-mono);
   font-size: var(--viewer-font-size, 13px);
-  line-height: 1.55;
+  line-height: 1.4;
 }
 
 /* Right Analysis Panel Tabs */
 .analysis-tabs {
   display: flex;
+  min-height: 30px;
   background: var(--bg-header);
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
@@ -794,7 +795,7 @@ body.is-resizing {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 8px 10px;
+  padding: 5px 10px;
   border: none;
   border-bottom: 2px solid transparent;
   background: transparent;
@@ -863,11 +864,12 @@ body.is-resizing {
 .statusbar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 4px 12px;
+  gap: 10px;
+  padding: 2px 10px;
+  min-height: 22px;
   background: var(--bg-header);
   border-top: 1px solid var(--border);
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--text-muted);
 }
 
