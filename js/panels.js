@@ -15,6 +15,7 @@
     var _activeTab = 'fields';
     var _viewFilter = 'all';
     var _watchOnly = false;
+    var _hideXmlAttrs = false;
     var _warningsExpanded = false;
 
     function normWatchKey(key) {
@@ -30,6 +31,8 @@
     var _callbacks = {
       onRevealNode: null,
       onToast: null,
+      onSearchChange: null,
+      onTabChange: null,
       getIndent: function () {
         return '  ';
       }
@@ -59,6 +62,8 @@
       if (callbacks) {
         if (typeof callbacks.onRevealNode === 'function') _callbacks.onRevealNode = callbacks.onRevealNode;
         if (typeof callbacks.onToast === 'function') _callbacks.onToast = callbacks.onToast;
+        if (typeof callbacks.onSearchChange === 'function') _callbacks.onSearchChange = callbacks.onSearchChange;
+        if (typeof callbacks.onTabChange === 'function') _callbacks.onTabChange = callbacks.onTabChange;
         if (typeof callbacks.getIndent === 'function') _callbacks.getIndent = callbacks.getIndent;
       }
 
@@ -79,6 +84,9 @@
       var panes = document.querySelectorAll('.analysis-tab-pane');
       for (var j = 0; j < panes.length; j++) {
         panes[j].classList.toggle('is-active', panes[j].getAttribute('data-pane') === tabName);
+      }
+      if (typeof _callbacks.onTabChange === 'function') {
+        _callbacks.onTabChange(_activeTab);
       }
     }
 
@@ -124,13 +132,11 @@
         renderSearchControlsHtml() +
         '<div id="mmf-warnings-slot"></div>' +
         '<div id="mmf-fields-table-wrap" class="fields-table-wrap"></div>' +
-        '<div id="mmf-selected-footer" class="fields-selected-footer"></div>' +
         '</div>';
 
       bindSearchEvents();
       renderWarningsBanner();
       renderFieldsList();
-      renderSelectedFooter();
     }
 
     function renderSearchControlsHtml() {
@@ -158,6 +164,7 @@
         scopeBtn('path', 'Ruta') +
         '</div>' +
         '<div class="search-sub-actions">' +
+        '<button type="button" id="mmf-hide-attrs" class="only-matches-btn' + (_hideXmlAttrs ? ' is-active' : '') + '" title="Ocultar atributos XML (@attr)">Sin @</button>' +
         '<button type="button" id="mmf-search-filter" class="only-matches-btn' + (_searchState.filterOnly ? ' is-active' : '') + '" title="Oculta en el visor las líneas que no coinciden con la búsqueda">Solo coincidencias</button>' +
         '<button type="button" id="mmf-watch-only" class="only-matches-btn watch-filter-btn' + (_watchOnly ? ' is-active' : '') + '" title="Mostrar solo campos fijados con chincheta">' + MMF.icons.pinFilled + ' <span>0</span></button>' +
         '</div>' +
@@ -171,6 +178,7 @@
       var inp = document.getElementById('mmf-search-input');
       var caseBtn = document.getElementById('mmf-search-case');
       var regexBtn = document.getElementById('mmf-search-regex');
+      var hideAttrsBtn = document.getElementById('mmf-hide-attrs');
       var filtBtn = document.getElementById('mmf-search-filter');
       var watchBtn = document.getElementById('mmf-watch-only');
       var clearBtn = document.getElementById('mmf-search-clear');
@@ -216,10 +224,19 @@
         runSearch(false);
       });
 
+      if (hideAttrsBtn) {
+        hideAttrsBtn.addEventListener('click', function () {
+          _hideXmlAttrs = !_hideXmlAttrs;
+          hideAttrsBtn.classList.toggle('is-active', _hideXmlAttrs);
+          renderFieldsList();
+        });
+      }
+
       filtBtn.addEventListener('click', function () {
         _searchState.filterOnly = !_searchState.filterOnly;
         filtBtn.classList.toggle('is-active', _searchState.filterOnly);
         applySearchToViewer();
+        notifyExternalSearchChange();
       });
 
       if (watchBtn) {
@@ -243,6 +260,53 @@
       });
       nextBtn.addEventListener('click', function () {
         navigateMatch(1);
+      });
+    }
+
+    function notifyExternalSearchChange() {
+      if (typeof _callbacks.onSearchChange === 'function') {
+        _callbacks.onSearchChange(getSearchStateSnapshot());
+      }
+    }
+
+    function getSearchStateSnapshot() {
+      var res = _searchState.result;
+      var list = (res && res.matchList) || [];
+      return {
+        query: _searchState.query,
+        caseSensitive: _searchState.caseSensitive,
+        useRegex: _searchState.useRegex,
+        filterOnly: _searchState.filterOnly,
+        total: list.length,
+        activeIdx: _searchState.activeIdx,
+        error: (res && res.error) || ''
+      };
+    }
+
+    function renderLargeTraceNotice(info, onForceFull) {
+      _traceAst = null;
+      _analysis = null;
+      _selectedNode = null;
+      updateTabBadge('fields', '');
+      updateTabBadge('extractor', '');
+
+      var sizeStr = MMF.formatBytes((info && info.bytes) || 0);
+      var linesStr = info && info.lines ? info.lines : 0;
+      var noticeHtml =
+        '<div class="large-trace-panel-notice">' +
+        '<div class="large-trace-panel-notice-title">Modo ligero activo (' + MMF.escapeHtml(sizeStr) + ' · ' + linesStr + ' líneas)</div>' +
+        '<div class="large-trace-panel-notice-desc">El análisis completo de campos y entidades se pausa en trazas grandes para evitar bloqueos. Usa <strong>Ctrl+F</strong> para buscar en todo el texto o pulsa el botón para analizarla igualmente.</div>' +
+        '<button type="button" class="btn btn-sm btn-primary js-panel-force-full">Analizar completo</button>' +
+        '</div>';
+
+      ['pane-fields', 'pane-extractor'].forEach(function (paneId) {
+        var el = document.getElementById(paneId);
+        if (!el) return;
+        el.innerHTML = noticeHtml;
+        var btn = el.querySelector('.js-panel-force-full');
+        if (btn && typeof onForceFull === 'function') {
+          btn.addEventListener('click', onForceFull);
+        }
       });
     }
 
@@ -291,18 +355,33 @@
       if (_viewFilter === 'all') return true;
       if (_viewFilter === 'xml') return field.source.indexOf('XML') === 0;
       if (_viewFilter === 'json') return field.source.indexOf('JSON') === 0;
-      if (_viewFilter === 'http-log') return field.source === 'HTTP' || field.source === 'Log' || field.source === 'Query' || field.source.indexOf('KV') === 0;
+      if (_viewFilter === 'csv') return field.source.indexOf('CSV') === 0;
+      if (_viewFilter === 'http-log') {
+        return (
+          field.source === 'HTTP' ||
+          field.source === 'Log' ||
+          field.source === 'Query' ||
+          field.source === 'Stack' ||
+          field.source.indexOf('SQL') === 0 ||
+          field.source.indexOf('KV') === 0
+        );
+      }
       return true;
     }
 
-    function getFilteredFields() {
-      var allFields = ((_analysis && _analysis.fields) || []).filter(matchesViewFilter);
-      var watchedSet = getWatchedSet();
+    function matchesFieldAttrFilter(field) {
+      if (_hideXmlAttrs && field.key && field.key.charAt(0) === '@' && field.source && field.source.indexOf('XML') === 0) {
+        return false;
+      }
+      return true;
+    }
+
+    function getFilteredFields(baseFields, watchedSet) {
       var q = (_searchState.query || '').trim();
       var filtered;
 
       if (!q) {
-        filtered = allFields.slice();
+        filtered = baseFields.slice();
       } else {
         var res = _searchState.result;
         var matchIds = res && res.matchNodeIds ? res.matchNodeIds : new Set();
@@ -325,7 +404,7 @@
           return (cs ? str : str.toLowerCase()).indexOf(needle) !== -1;
         }
 
-        filtered = allFields.filter(function (f) {
+        filtered = baseFields.filter(function (f) {
           if (f.linkedNodeIds) {
             for (var i = 0; i < f.linkedNodeIds.length; i++) {
               if (matchIds.has(f.linkedNodeIds[i])) return true;
@@ -365,22 +444,54 @@
       var res = _searchState.result;
       if (errEl) errEl.textContent = (res && res.error) || '';
 
-      var baseFields = ((_analysis && _analysis.fields) || []).filter(matchesViewFilter);
-      var visibleFields = getFilteredFields();
+      var viewFields = ((_analysis && _analysis.fields) || []).filter(matchesViewFilter);
+      var hasXmlAttrFields = false;
+      for (var vIdx = 0; vIdx < viewFields.length; vIdx++) {
+        var vfItem = viewFields[vIdx];
+        if (vfItem.key && vfItem.key.charAt(0) === '@' && vfItem.source && vfItem.source.indexOf('XML') === 0) {
+          hasXmlAttrFields = true;
+          break;
+        }
+      }
+      var baseFields = (_hideXmlAttrs && hasXmlAttrFields) ? viewFields.filter(matchesFieldAttrFilter) : viewFields;
       var watchedSet = getWatchedSet();
+      var visibleFields = getFilteredFields(baseFields, watchedSet);
       var watchedInBase = 0;
       for (var wIdx = 0; wIdx < baseFields.length; wIdx++) {
         if (watchedSet[normWatchKey(baseFields[wIdx].key)]) watchedInBase++;
       }
+
+      var qTrim = _searchState.query.trim();
+      var hideAttrsBtn = document.getElementById('mmf-hide-attrs');
+      var searchFilterBtn = document.getElementById('mmf-search-filter');
       var watchOnlyBtn = document.getElementById('mmf-watch-only');
+      var subActionsEl = wrap.parentElement ? wrap.parentElement.querySelector('.search-sub-actions') : null;
+
+      if (hideAttrsBtn) {
+        hideAttrsBtn.hidden = !hasXmlAttrFields;
+        hideAttrsBtn.classList.toggle('is-active', _hideXmlAttrs);
+      }
+      if (searchFilterBtn) {
+        searchFilterBtn.hidden = !qTrim && !_searchState.filterOnly;
+        searchFilterBtn.classList.toggle('is-active', _searchState.filterOnly);
+      }
       if (watchOnlyBtn) {
         watchOnlyBtn.innerHTML = MMF.icons.pinFilled + ' <span>' + watchedInBase + '</span>';
+        watchOnlyBtn.hidden = watchedInBase === 0 && !_watchOnly;
         watchOnlyBtn.classList.toggle('is-active', _watchOnly);
       }
+      if (subActionsEl) {
+        var showSubActions =
+          (hideAttrsBtn && !hideAttrsBtn.hidden) ||
+          (searchFilterBtn && !searchFilterBtn.hidden) ||
+          (watchOnlyBtn && !watchOnlyBtn.hidden);
+        subActionsEl.hidden = !showSubActions;
+      }
+
       var matches = (res && res.matchList) || [];
 
       if (countEl) {
-        if (!_searchState.query.trim()) {
+        if (!qTrim) {
           countEl.textContent = baseFields.length + ' campos';
         } else {
           countEl.textContent =
@@ -536,73 +647,7 @@
       }
     }
 
-    function renderSelectedFooter() {
-      var footer = document.getElementById('mmf-selected-footer');
-      if (!footer) return;
-      if (!_selectedNode) {
-        footer.innerHTML = '';
-        footer.style.display = 'none';
-        return;
-      }
-      footer.style.display = '';
-
-      var n = _selectedNode;
-      var val = extractNodeInspectValue(n);
-      var path = n.hybridPath || n.xpath || n.jsonPath || '/';
-      var blockNode = MMF.renderer.getActiveBlockNode ? MMF.renderer.getActiveBlockNode(n.id) : n;
-      var jwt = typeof val === 'string' ? MMF.decoders.tryDecodeJwt(val) : null;
-
-      var jwtHtml = jwt
-        ? '<pre class="footer-jwt-pre">' + MMF.escapeHtml(JSON.stringify(jwt.payload, null, 2)) + '</pre>'
-        : '';
-
-      footer.innerHTML =
-        '<div class="footer-path mono" title="' + MMF.escapeHtml(path) + '">' + MMF.escapeHtml(path) + '</div>' +
-        '<div class="footer-actions">' +
-        (val !== null ? '<button type="button" class="btn btn-xs js-ftr-copy-val">Copiar valor</button>' : '') +
-        '<button type="button" class="btn btn-xs js-ftr-copy-path">Copiar ruta</button>' +
-        (blockNode ? '<button type="button" class="btn btn-xs js-ftr-copy-blk">Copiar bloque</button>' : '') +
-        (blockNode ? '<button type="button" class="btn btn-xs js-ftr-min-blk">Minificar</button>' : '') +
-        '</div>' +
-        jwtHtml;
-
-      var bVal = footer.querySelector('.js-ftr-copy-val');
-      if (bVal) {
-        bVal.addEventListener('click', function () {
-          MMF.copyToClipboard(String(val)).then(function () {
-            if (_callbacks.onToast) _callbacks.onToast('Valor copiado');
-          });
-        });
-      }
-      var bPath = footer.querySelector('.js-ftr-copy-path');
-      if (bPath) {
-        bPath.addEventListener('click', function () {
-          MMF.copyToClipboard(path).then(function () {
-            if (_callbacks.onToast) _callbacks.onToast('Ruta copiada');
-          });
-        });
-      }
-      var bBlk = footer.querySelector('.js-ftr-copy-blk');
-      if (bBlk && blockNode) {
-        bBlk.addEventListener('click', function () {
-          var txt = MMF.formatter.formatNode(blockNode, { indent: _callbacks.getIndent(), expandEmbedded: true });
-          MMF.copyToClipboard(txt).then(function () {
-            if (_callbacks.onToast) _callbacks.onToast('Bloque formateado copiado');
-          });
-        });
-      }
-      var bMin = footer.querySelector('.js-ftr-min-blk');
-      if (bMin && blockNode) {
-        bMin.addEventListener('click', function () {
-          var txt = MMF.formatter.formatNode(blockNode, { minify: true, expandEmbedded: false });
-          MMF.copyToClipboard(txt).then(function () {
-            if (_callbacks.onToast) _callbacks.onToast('Bloque minificado copiado');
-          });
-        });
-      }
-    }
-
-    function runSearch(jumpFirst) {
+    function runSearch(jumpFirst, fromExternal) {
       if (!_traceAst) return;
       var res = MMF.analyzer.search(_traceAst, _searchState.query, {
         mode: _searchState.mode,
@@ -616,9 +661,10 @@
       if (jumpFirst && _searchState.activeIdx === 0 && _callbacks.onRevealNode) {
         _callbacks.onRevealNode(res.matchList[0].nodeId, { keepTab: true, fromPanel: true });
       }
+      if (!fromExternal) notifyExternalSearchChange();
     }
 
-    function navigateMatch(delta) {
+    function navigateMatch(delta, fromExternal) {
       var list = (_searchState.result && _searchState.result.matchList) || [];
       if (list.length === 0) return;
       _searchState.activeIdx = (_searchState.activeIdx + delta + list.length) % list.length;
@@ -630,6 +676,34 @@
       if (_callbacks.onRevealNode) {
         _callbacks.onRevealNode(list[_searchState.activeIdx].nodeId, { keepTab: true, fromPanel: true });
       }
+      if (!fromExternal) notifyExternalSearchChange();
+    }
+
+    function applyExternalSearch(opts, jumpFirst) {
+      if (opts) {
+        if (opts.query !== undefined) _searchState.query = String(opts.query);
+        if (opts.caseSensitive !== undefined) _searchState.caseSensitive = !!opts.caseSensitive;
+        if (opts.useRegex !== undefined) _searchState.useRegex = !!opts.useRegex;
+        if (opts.filterOnly !== undefined) _searchState.filterOnly = !!opts.filterOnly;
+      }
+      var inp = document.getElementById('mmf-search-input');
+      var caseBtn = document.getElementById('mmf-search-case');
+      var regexBtn = document.getElementById('mmf-search-regex');
+      var filtBtn = document.getElementById('mmf-search-filter');
+      if (inp) inp.value = _searchState.query;
+      if (caseBtn) caseBtn.classList.toggle('is-active', _searchState.caseSensitive);
+      if (regexBtn) regexBtn.classList.toggle('is-active', _searchState.useRegex);
+      if (filtBtn) filtBtn.classList.toggle('is-active', _searchState.filterOnly);
+
+      if (_traceAst) {
+        runSearch(!!jumpFirst, true);
+      }
+      return getSearchStateSnapshot();
+    }
+
+    function navigateSearch(delta) {
+      navigateMatch(delta, true);
+      return getSearchStateSnapshot();
     }
 
     function applySearchToViewer() {
@@ -650,7 +724,6 @@
       if (!options.keepTab && options.fromViewer) {
         setActiveTab('fields');
       }
-      renderSelectedFooter();
       if (!options.fromPanel && node) {
         syncFieldHighlightOnly(node);
       }
@@ -896,10 +969,15 @@
           var va = ea.row[sc];
           var vb = eb.row[sc];
           if (va === vb) return 0;
-          if (va === null || va === undefined) return 1;
-          if (vb === null || vb === undefined) return -1;
+          if (va === null || va === undefined || va === '') return 1;
+          if (vb === null || vb === undefined || vb === '') return -1;
           if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
-          return String(va).localeCompare(String(vb)) * dir;
+          var sa = String(va);
+          var sb = String(vb);
+          if (/^-?\d+(?:\.\d+)?$/.test(sa) && /^-?\d+(?:\.\d+)?$/.test(sb)) {
+            return (Number(sa) - Number(sb)) * dir;
+          }
+          return sa.localeCompare(sb) * dir;
         });
       }
       return entries;
@@ -1183,6 +1261,9 @@
     function sourceBadgeClass(src) {
       if (src.indexOf('XML') === 0) return 'src-xml';
       if (src.indexOf('JSON') === 0) return 'src-json';
+      if (src.indexOf('CSV') === 0) return 'src-csv';
+      if (src.indexOf('SQL') === 0) return 'src-sql';
+      if (src === 'Stack') return 'src-stack';
       if (src === 'HTTP') return 'src-http';
       if (src === 'Query') return 'src-qs';
       if (src.indexOf('KV') === 0) return 'src-kv';
@@ -1193,6 +1274,8 @@
       if (src === 'XML (emb.)') return 'XML*';
       if (src === 'JSON (emb.)') return 'JSON*';
       if (src === 'KV (emb.)') return 'KV*';
+      if (src === 'CSV (emb.)') return 'CSV*';
+      if (src === 'SQL (emb.)') return 'SQL*';
       if (src === 'Query') return 'QS';
       return src;
     }
@@ -1216,7 +1299,13 @@
         }
         return null;
       }
-      if (n.type === 'xml-attr' || n.type === 'http-header' || n.type === 'log-kv' || n.type === 'query-param' || n.type === 'kv-pair') return n.value;
+      if (n.type === 'xml-attr' || n.type === 'http-header' || n.type === 'log-kv' || n.type === 'query-param' || n.type === 'kv-pair' || n.type === 'csv-cell') return n.value;
+      if (n.type === 'csv-row') return MMF.formatter.formatNode(n, { minify: true });
+      if (n.type === 'sql-param') return n.value;
+      if (n.type === 'sql-block') return MMF.formatter.buildExecutableSql ? MMF.formatter.buildExecutableSql(n) : n.rawSql;
+      if (n.type === 'stack-frame') return n.text || n.raw;
+      if (n.type === 'stack-section') return n.headerLine;
+      if (n.type === 'stacktrace-block') return n.rawText;
       if (n.type === 'embedded-block') return n.decodedText;
       if (n.type === 'log-line') return n.text;
       return null;
@@ -1244,9 +1333,16 @@
     return {
       init: init,
       setActiveTab: setActiveTab,
+      getActiveTab: function () {
+        return _activeTab;
+      },
       setViewFilter: setViewFilter,
       updateData: updateData,
       refreshFields: renderFieldsList,
+      renderLargeTraceNotice: renderLargeTraceNotice,
+      applyExternalSearch: applyExternalSearch,
+      navigateSearch: navigateSearch,
+      getSearchState: getSearchStateSnapshot,
       highlightNodeFromViewer: highlightNodeFromViewer,
       extractNodeInspectValue: extractNodeInspectValue,
       openWarnings: function () {

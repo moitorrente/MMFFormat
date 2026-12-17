@@ -26,7 +26,8 @@
             base64Count: 0,
             warningCount: 0
           },
-          formatCounts: { xml: 0, json: 0, httpLog: 0 },
+          formatCounts: { xml: 0, json: 0, csv: 0, httpLog: 0 },
+          capabilities: { hasXmlAttrs: false, hasCollapsible: false, hasIndentable: false },
           fields: emptyFields.fields,
           fieldByNodeId: emptyFields.fieldByNodeId,
           extracted: {
@@ -43,8 +44,11 @@
       var embeddedCount = 0;
       var embeddedXmlCount = 0;
       var embeddedJsonCount = 0;
+      var embeddedCsvCount = 0;
       var base64Count = 0;
+      var hasXmlAttrs = false;
       var datasets = [];
+      var skipXmlDatasetIds = {};
 
       var extErrors = [];
       var extTimestamps = [];
@@ -76,6 +80,10 @@
           if (!n.isBase64Decoded) {
             if (n.format === 'xml') embeddedXmlCount += 1;
             else if (n.format === 'json') embeddedJsonCount += 1;
+            else if (n.format === 'csv') {
+              embeddedCsvCount += 1;
+              extractCsvDataset(n, datasets);
+            }
           }
           continue;
         }
@@ -84,7 +92,12 @@
           base64Count += 1;
         }
 
-        if (n.type === 'json-array') {
+        if (n.type === 'csv-block') {
+          extractCsvDataset(n, datasets);
+        } else if (n.type === 'csv-cell' && !n.isHeader && n.value !== '') {
+          inspectKeyValueForEntities(n.header, { type: 'json-string', value: n.value }, n.id, n.hybridPath);
+          scanFreeStringEntities(n.value, n.id, n.hybridPath);
+        } else if (n.type === 'json-array') {
           extractJsonDataset(n, datasets);
         } else if (n.type === 'json-entry') {
           inspectKeyValueForEntities(n.key, n.valueNode, n.id, n.hybridPath);
@@ -98,9 +111,13 @@
           if (xmlKv) {
             inspectKeyValueForEntities(xmlKv.key, { type: 'json-string', value: xmlKv.value }, n.id, n.hybridPath);
             scanFreeStringEntities(xmlKv.value, n.id, n.hybridPath);
+            if (xmlKv.valElId) skipXmlDatasetIds[xmlKv.valElId] = true;
           }
-          extractXmlDatasets(n, datasets, extErrors, addExt);
+          if (!skipXmlDatasetIds[n.id]) {
+            extractXmlDatasets(n, datasets, extErrors, addExt);
+          }
         } else if (n.type === 'xml-attr') {
+          hasXmlAttrs = true;
           if (n.value !== '') {
             inspectKeyValueForEntities(n.name, { type: 'json-string', value: n.value }, n.id, n.hybridPath);
             scanFreeStringEntities(n.value, n.id, n.hybridPath);
@@ -130,6 +147,30 @@
         } else if (n.type === 'log-kv' || n.type === 'query-param' || n.type === 'kv-pair') {
           inspectKeyValueForEntities(n.key, { type: 'json-string', value: n.value }, n.id, n.hybridPath);
           if (n.type === 'kv-pair') scanFreeStringEntities(n.value, n.id, n.hybridPath);
+        } else if (n.type === 'sql-block') {
+          scanFreeStringEntities(n.rawSql, n.id, n.hybridPath);
+        } else if (n.type === 'sql-param') {
+          scanFreeStringEntities(n.value, n.id, n.hybridPath);
+        } else if (n.type === 'stacktrace-block') {
+          var primExc = n.exceptionType + (n.message ? ': ' + n.message : '');
+          addExt(extErrors, 'err', 'Stack ' + (n.runtime || 'Error'), primExc, n.id, n.hybridPath);
+          if (n.rootCause && n.rootCause !== primExc) {
+            addExt(extErrors, 'err', 'Causa raíz', n.rootCause, n.id, n.hybridPath);
+          }
+        }
+      }
+
+      // Detect contiguous NDJSON runs (>= 2 adjacent json-object top-level blocks)
+      var ndRun = [];
+      for (var sj = 0; sj <= traceAst.segments.length; sj++) {
+        var sItem = sj < traceAst.segments.length ? traceAst.segments[sj] : null;
+        if (sItem && sItem.type === 'json-block' && sItem.ast && sItem.ast.type === 'json-object') {
+          ndRun.push(sItem);
+        } else {
+          if (ndRun.length >= 2) {
+            extractNdjsonDataset(ndRun, datasets);
+          }
+          ndRun = [];
         }
       }
 
@@ -210,7 +251,28 @@
       var formatCounts = {
         xml: (traceAst.stats.xmlCount || 0) + embeddedXmlCount,
         json: (traceAst.stats.jsonCount || 0) + embeddedJsonCount,
-        httpLog: (traceAst.stats.httpCount || 0) + (traceAst.stats.logCount || 0) + (traceAst.stats.kvCount || 0)
+        csv: (traceAst.stats.csvCount || 0) + embeddedCsvCount,
+        httpLog:
+          (traceAst.stats.httpCount || 0) +
+          (traceAst.stats.logCount || 0) +
+          (traceAst.stats.kvCount || 0) +
+          (traceAst.stats.sqlCount || 0) +
+          (traceAst.stats.stackCount || 0)
+      };
+
+      var st = traceAst.stats || {};
+      var capabilities = {
+        hasXmlAttrs: hasXmlAttrs,
+        hasCollapsible:
+          ((st.xmlCount || 0) +
+            (st.jsonCount || 0) +
+            (st.httpCount || 0) +
+            (st.kvCount || 0) +
+            (st.csvCount || 0) +
+            (st.sqlCount || 0) +
+            (st.stackCount || 0) +
+            embeddedCount) > 0,
+        hasIndentable: formatCounts.xml > 0 || formatCounts.json > 0 || (st.sqlCount || 0) > 0
       };
 
       return {
@@ -225,6 +287,7 @@
           warningCount: (traceAst.warnings || []).length
         },
         formatCounts: formatCounts,
+        capabilities: capabilities,
         fields: fieldData.fields,
         fieldByNodeId: fieldData.fieldByNodeId,
         extracted: {
@@ -309,6 +372,143 @@
           }
         } else if (seg.type === 'kv-block' && seg.pairs) {
           walkKvPairs(seg.pairs, 'KV', 'L' + (seg.line || 1));
+        } else if (seg.type === 'csv-block' && seg.rows) {
+          walkCsv(seg, 'CSV');
+        } else if (seg.type === 'sql-block') {
+          walkSql(seg, 'SQL');
+        } else if (seg.type === 'stacktrace-block') {
+          walkStack(seg);
+        }
+      }
+
+      function walkSql(sqlObj, sourceLabel) {
+        var tablesStr = sqlObj.tables && sqlObj.tables.length > 0 ? sqlObj.tables.join(', ') : '';
+        addField({
+          key: 'Operación',
+          value: sqlObj.operation || 'SQL',
+          displayValue: (sqlObj.operation || 'SQL') + (tablesStr ? ' · ' + tablesStr : ''),
+          valueType: 'string',
+          source: sourceLabel,
+          context: 'Query',
+          nodeId: sqlObj.id,
+          linkedNodeIds: [sqlObj.id],
+          path: sqlObj.hybridPath || 'SQL',
+          xpath: '',
+          jsonPath: '',
+          isBase64: false
+        });
+        var params = sqlObj.params || [];
+        for (var p = 0; p < params.length; p++) {
+          var par = params[p];
+          addField({
+            key: '?' + par.index + ' (' + par.sqlType + ')',
+            value: par.value,
+            displayValue: par.value,
+            valueType: /INT|DEC|NUM|FLOAT|DOUBLE/i.test(par.sqlType || '') ? 'number' : /BOOL/i.test(par.sqlType || '') ? 'boolean' : 'string',
+            source: sourceLabel,
+            context: 'Param ' + par.index,
+            nodeId: par.id,
+            linkedNodeIds: [par.id],
+            path: par.hybridPath || 'SQL.param[' + par.index + ']',
+            xpath: '',
+            jsonPath: '',
+            isBase64: false
+          });
+        }
+      }
+
+      function walkStack(stkObj) {
+        addField({
+          key: 'Excepción',
+          value: stkObj.exceptionType,
+          displayValue: stkObj.exceptionType + (stkObj.message ? ': ' + stkObj.message : ''),
+          valueType: 'string',
+          source: 'Stack',
+          context: stkObj.runtime || 'Error',
+          nodeId: stkObj.id,
+          linkedNodeIds: [stkObj.id],
+          path: 'STACK.exception',
+          xpath: '',
+          jsonPath: '',
+          isBase64: false
+        });
+        if (stkObj.rootCause && stkObj.rootCause !== (stkObj.exceptionType + (stkObj.message ? ': ' + stkObj.message : ''))) {
+          var lastSec = stkObj.sections && stkObj.sections[stkObj.sections.length - 1];
+          addField({
+            key: 'Causa raíz',
+            value: stkObj.rootCause,
+            displayValue: stkObj.rootCause,
+            valueType: 'string',
+            source: 'Stack',
+            context: 'Caused by',
+            nodeId: lastSec ? lastSec.id : stkObj.id,
+            linkedNodeIds: [lastSec ? lastSec.id : stkObj.id],
+            path: 'STACK.rootCause',
+            xpath: '',
+            jsonPath: '',
+            isBase64: false
+          });
+        }
+        var firstApp = null;
+        if (stkObj.sections) {
+          for (var s = 0; s < stkObj.sections.length && !firstApp; s++) {
+            var frs = stkObj.sections[s].frames || [];
+            for (var f = 0; f < frs.length; f++) {
+              if (!frs[f].isFramework) {
+                firstApp = frs[f];
+                break;
+              }
+            }
+          }
+        }
+        if (firstApp) {
+          addField({
+            key: 'Primer frame app',
+            value: firstApp.location || firstApp.text,
+            displayValue: firstApp.text,
+            valueType: 'string',
+            source: 'Stack',
+            context: 'App',
+            nodeId: firstApp.id,
+            linkedNodeIds: [firstApp.id],
+            path: firstApp.hybridPath || 'STACK.appFrame',
+            xpath: '',
+            jsonPath: '',
+            isBase64: false
+          });
+        }
+      }
+
+      function walkCsv(csvNode, sourceLabel) {
+        var rows = csvNode.rows || [];
+        var emitted = 0;
+        var limit = 2000;
+        for (var r = 0; r < rows.length && emitted < limit; r++) {
+          var row = rows[r];
+          var cells = row.cells || [];
+          var rowCtx = 'F' + row.rowIndex;
+          for (var c = 0; c < cells.length && emitted < limit; c++) {
+            var cell = cells[c];
+            if (!cell.embedded) {
+              addField({
+                key: cell.header,
+                value: cell.value,
+                displayValue: cell.value,
+                valueType: inferScalarType(cell.value),
+                source: sourceLabel,
+                context: rowCtx,
+                nodeId: cell.id,
+                linkedNodeIds: [cell.id],
+                path: cell.hybridPath || 'CSV[' + row.rowIndex + '].' + cell.header,
+                xpath: '',
+                jsonPath: '',
+                isBase64: !!cell.base64Candidate
+              });
+              emitted += 1;
+            }
+            if (cell.embedded) walkEmbedded(cell.embedded, rowCtx + '.' + cell.header);
+            if (cell.base64Embedded) walkEmbedded(cell.base64Embedded, cell.header + ' [B64]');
+          }
         }
       }
 
@@ -348,6 +548,10 @@
           walkKvPairs(emb.pairs, 'Query', parentCtx || 'Query');
         } else if (emb.format === 'kv-list' && emb.pairs) {
           walkKvPairs(emb.pairs, 'KV (emb.)', parentCtx || 'KV');
+        } else if (emb.format === 'csv' && emb.rows) {
+          walkCsv(emb, 'CSV (emb.)');
+        } else if (emb.format === 'sql') {
+          walkSql(emb, 'SQL (emb.)');
         }
       }
 
@@ -395,6 +599,25 @@
                   isBase64: !!ex.base64Candidate
                 });
                 if (ex.base64Embedded) walkEmbedded(ex.base64Embedded, '@' + ex.name + ' [B64]');
+              }
+            }
+            if (xmlKv.extraChildFields) {
+              for (var ec = 0; ec < xmlKv.extraChildFields.length; ec++) {
+                var ef = xmlKv.extraChildFields[ec];
+                addField({
+                  key: ef.name,
+                  value: ef.value,
+                  displayValue: ef.value,
+                  valueType: inferScalarType(ef.value),
+                  source: srcTag,
+                  context: xmlKv.key,
+                  nodeId: ef.nodeId,
+                  linkedNodeIds: [ef.nodeId],
+                  path: canonPath + '/' + ef.name,
+                  xpath: ef.xpath || '',
+                  jsonPath: '',
+                  isBase64: false
+                });
               }
             }
             return;
@@ -710,6 +933,12 @@
           } else if ((n.type === 'http-header' || n.type === 'log-kv' || n.type === 'query-param' || n.type === 'kv-pair') && matchesText(n.key || n.name)) {
             matched = true;
             preview = (n.key || n.name) + ': ' + MMF.truncate(n.value, 40);
+          } else if (n.type === 'csv-cell' && matchesText(n.header)) {
+            matched = true;
+            preview = n.header + ': ' + MMF.truncate(n.value, 40);
+          } else if (n.type === 'sql-param' && matchesText('?' + n.index)) {
+            matched = true;
+            preview = '?' + n.index + ' = ' + MMF.truncate(n.value, 40);
           }
         } else if (mode === 'value') {
           if (n.type === 'json-string' || n.type === 'json-number' || n.type === 'json-boolean' || n.type === 'json-null') {
@@ -727,6 +956,12 @@
               matched = true;
               preview = (n.name || n.key) + ' = ' + n.value;
             }
+          } else if (n.type === 'csv-cell' && matchesText(n.value)) {
+            matched = true;
+            preview = n.header + ' = ' + n.value;
+          } else if (n.type === 'sql-param' && matchesText(n.value)) {
+            matched = true;
+            preview = '?' + n.index + ' = ' + n.value;
           }
         } else {
           // mode === 'text' or 'regex' across keys, tags, values, logs
@@ -759,6 +994,18 @@
           } else if ((n.type === 'log-kv' || n.type === 'query-param' || n.type === 'kv-pair') && (matchesText(n.key) || matchesText(n.value))) {
             matched = true;
             preview = n.key + '=' + n.value;
+          } else if (n.type === 'csv-cell' && !n.isHeader && (matchesText(n.header) || matchesText(n.value))) {
+            matched = true;
+            preview = n.header + ': ' + n.value;
+          } else if (n.type === 'sql-block' && matchesText(n.rawSql)) {
+            matched = true;
+            preview = MMF.truncate(n.rawSql, 60);
+          } else if (n.type === 'sql-param' && (matchesText(n.value) || matchesText(n.sqlType))) {
+            matched = true;
+            preview = '?' + n.index + ' [' + n.sqlType + '] = ' + n.value;
+          } else if ((n.type === 'stack-section' || n.type === 'stack-frame') && matchesText(n.headerLine || n.text)) {
+            matched = true;
+            preview = n.headerLine || n.text;
           }
         }
 
@@ -818,14 +1065,45 @@
     return hasNested;
   }
 
-  function extractJsonDataset(arrNode, datasets) {
-    if (!arrNode || !arrNode.items || arrNode.items.length < 1) return;
-    var objItems = [];
-    for (var i = 0; i < arrNode.items.length; i++) {
-      if (arrNode.items[i].type === 'json-object') objItems.push(arrNode.items[i]);
-    }
-    if (objItems.length === 0 || objItems.length < arrNode.items.length * 0.6) return;
+  function extractCsvDataset(csvNode, datasets) {
+    if (!csvNode || !csvNode.headers || !csvNode.rows || csvNode.rows.length === 0) return;
+    var cols = csvNode.headers.slice();
+    var rows = [];
+    var rowMeta = [];
+    var emptyValuesCount = 0;
 
+    for (var r = 0; r < csvNode.rows.length; r++) {
+      var rowObj = csvNode.rows[r];
+      var rowRec = {};
+      var cells = rowObj.cells || [];
+      for (var c = 0; c < cols.length; c++) {
+        var val = cells[c] ? cells[c].value : '';
+        if (val === '') emptyValuesCount += 1;
+        rowRec[cols[c]] = val;
+      }
+      rows.push(rowRec);
+      rowMeta.push({ nodeId: rowObj.id, isDuplicate: false, duplicateCount: 1, isEmpty: false });
+    }
+
+    var label = csvNode.delimiter === '\t' ? 'TSV' : 'CSV';
+    datasets.push({
+      id: 'ds_' + csvNode.id,
+      title: label + ' (' + rows.length + (rows.length === 1 ? ' fila × ' : ' filas × ') + cols.length + ' cols)',
+      sourcePath: csvNode.hybridPath || 'CSV',
+      nodeId: csvNode.id,
+      isKeyValue: false,
+      isCsv: true,
+      delimiter: csvNode.delimiter || ',',
+      columns: cols,
+      rows: rows,
+      rowMeta: rowMeta,
+      duplicateKeysCount: 0,
+      emptyValuesCount: emptyValuesCount
+    });
+  }
+
+  function buildJsonObjectDataset(objItems, rowNodeIds, meta, datasets) {
+    if (!objItems || objItems.length === 0) return;
     var colSet = {};
     var columns = [];
     var rows = [];
@@ -836,9 +1114,10 @@
     var hasNestedObjects = false;
 
     for (var r = 0; r < objItems.length; r++) {
+      var objNode = objItems[r];
       var row = {};
       var flatRow = {};
-      var entries = objItems[r].entries || [];
+      var entries = (objNode && objNode.entries) || [];
       for (var e = 0; e < entries.length; e++) {
         var k = entries[e].key;
         var vn = entries[e].valueNode;
@@ -851,19 +1130,20 @@
           hasNestedObjects = true;
         }
       }
-      flattenJsonObjectEntries(objItems[r], '', 0, flatRow, flatColSet, flatColumns);
+      flattenJsonObjectEntries(objNode, '', 0, flatRow, flatColSet, flatColumns);
       rows.push(row);
       flatRows.push(flatRow);
-      rowMeta.push({ nodeId: objItems[r].id, isDuplicate: false, duplicateCount: 1, isEmpty: false });
+      rowMeta.push({ nodeId: rowNodeIds[r], isDuplicate: false, duplicateCount: 1, isEmpty: false });
     }
     if (columns.length === 0) return;
 
     datasets.push({
-      id: 'ds_' + arrNode.id,
-      title: 'JSON ' + (arrNode.jsonPath || '$') + ' (' + rows.length + ' filas)',
-      sourcePath: arrNode.hybridPath || arrNode.jsonPath || '$',
-      nodeId: arrNode.id,
+      id: meta.id,
+      title: meta.titlePrefix + ' (' + rows.length + (meta.unitLabel || ' filas') + ')',
+      sourcePath: meta.sourcePath,
+      nodeId: meta.nodeId,
       isKeyValue: false,
+      isNdjson: !!meta.isNdjson,
       hasNestedObjects: hasNestedObjects,
       columns: columns,
       rows: rows,
@@ -873,6 +1153,55 @@
       duplicateKeysCount: 0,
       emptyValuesCount: 0
     });
+  }
+
+  function extractNdjsonDataset(jsonSegments, datasets) {
+    if (!jsonSegments || jsonSegments.length < 2) return;
+    var objItems = [];
+    var rowNodeIds = [];
+    for (var i = 0; i < jsonSegments.length; i++) {
+      objItems.push(jsonSegments[i].ast);
+      rowNodeIds.push(jsonSegments[i].id);
+    }
+    buildJsonObjectDataset(
+      objItems,
+      rowNodeIds,
+      {
+        id: 'ds_ndjson_' + jsonSegments[0].id,
+        titlePrefix: 'NDJSON',
+        unitLabel: ' eventos',
+        sourcePath: 'NDJSON',
+        nodeId: jsonSegments[0].id,
+        isNdjson: true
+      },
+      datasets
+    );
+  }
+
+  function extractJsonDataset(arrNode, datasets) {
+    if (!arrNode || !arrNode.items || arrNode.items.length < 1) return;
+    var objItems = [];
+    var rowNodeIds = [];
+    for (var i = 0; i < arrNode.items.length; i++) {
+      if (arrNode.items[i].type === 'json-object') {
+        objItems.push(arrNode.items[i]);
+        rowNodeIds.push(arrNode.items[i].id);
+      }
+    }
+    if (objItems.length === 0 || objItems.length < arrNode.items.length * 0.6) return;
+    buildJsonObjectDataset(
+      objItems,
+      rowNodeIds,
+      {
+        id: 'ds_' + arrNode.id,
+        titlePrefix: 'JSON ' + (arrNode.jsonPath || '$'),
+        unitLabel: ' filas',
+        sourcePath: arrNode.hybridPath || arrNode.jsonPath || '$',
+        nodeId: arrNode.id,
+        isNdjson: false
+      },
+      datasets
+    );
   }
 
   function flattenJsonScalar(vNode) {
@@ -887,12 +1216,40 @@
     return '';
   }
 
+  function extractXmlDeepText(elNode) {
+    if (!elNode) return '';
+    var children = elNode.children || [];
+    var childEls = [];
+    for (var i = 0; i < children.length; i++) {
+      if (children[i].type === 'xml-element') childEls.push(children[i]);
+    }
+    if (childEls.length === 0) {
+      return extractXmlPlainText(elNode);
+    }
+    var parts = [];
+    for (var j = 0; j < childEls.length; j++) {
+      var subTxt = extractXmlDeepText(childEls[j]);
+      if (subTxt !== '') parts.push(subTxt);
+    }
+    return parts.join(', ');
+  }
+
+  function hasXmlEmbeddedDescendant(elNode) {
+    if (!elNode || !elNode.children) return false;
+    for (var i = 0; i < elNode.children.length; i++) {
+      var ch = elNode.children[i];
+      if (ch.embedded) return true;
+      if (ch.type === 'xml-element' && hasXmlEmbeddedDescendant(ch)) return true;
+    }
+    return false;
+  }
+
   var XML_KV_KEY_ATTR_RE = /^(name|key|clave|param|field|campo)$/i;
   var XML_KV_CODE_ATTR_RE = /^(name|key|clave|codigo|code|id|param|field|campo)$/i;
   var XML_KV_VAL_ATTR_RE = /^(value|val|valor)$/i;
   var XML_KV_ENTRY_TAG_RE = /^(string|param|property|prop|setting|config|entry|campo|dato|field|var|meta)$/i;
-  var XML_KV_CHILD_KEY_RE = /^(name|key|clave|codigo|code)$/i;
-  var XML_KV_CHILD_VAL_RE = /^(value|val|valor)$/i;
+  var XML_KV_CHILD_KEY_RE = /^(name|key|clave|codigo|code|nam_var|var_name|nom_var|nombre_var|nom_campo|key_name)$/i;
+  var XML_KV_CHILD_VAL_RE = /^(value|val|valor|value_var|var_value|area_value_var|val_var|valor_var|area_val(?:or)?_var)$/i;
 
   function xmlKvCanonicalPath(elNode, key) {
     var basePath = String((elNode && elNode.hybridPath) || '/' + ((elNode && elNode.tag) || 'entry')).replace(/\[\d+\]$/, '');
@@ -919,28 +1276,54 @@
     }
 
     // Form 3: <entry><key>Key</key><value>Some Value</value></entry>
-    if (childEls.length === 2 && attrs.length === 0) {
+    // or <AREA_VAR_BPM><NAM_VAR>...</NAM_VAR><AREA_VALUE_VAR><VALUE_VAR>...</VALUE_VAR></AREA_VALUE_VAR><IND_LST>true</IND_LST></AREA_VAR_BPM>
+    if (childEls.length >= 2 && childEls.length <= 5 && attrs.length === 0) {
       var keyEl = null;
       var valEl = null;
-      for (var ce = 0; ce < 2; ce++) {
+      var otherEls = [];
+      for (var ce = 0; ce < childEls.length; ce++) {
         var sub = childEls[ce];
-        var subHasChildren = (sub.children || []).some(function (sc) { return sc.type === 'xml-element' || sc.embedded; });
-        if (subHasChildren) return null;
-        if (!keyEl && XML_KV_CHILD_KEY_RE.test(sub.tag)) keyEl = sub;
-        else if (!valEl && XML_KV_CHILD_VAL_RE.test(sub.tag)) valEl = sub;
+        if (!keyEl && XML_KV_CHILD_KEY_RE.test(sub.tag)) {
+          var keyHasNested = (sub.children || []).some(function (sc) { return sc.type === 'xml-element' || sc.embedded; });
+          if (keyHasNested) return null;
+          keyEl = sub;
+        } else if (!valEl && XML_KV_CHILD_VAL_RE.test(sub.tag)) {
+          if (hasXmlEmbeddedDescendant(sub)) return null;
+          valEl = sub;
+        } else {
+          var otherHasNested = (sub.children || []).some(function (sc) { return sc.type === 'xml-element' || sc.embedded; });
+          if (otherHasNested) return null;
+          otherEls.push(sub);
+        }
       }
       if (keyEl && valEl) {
         var ck = extractXmlPlainText(keyEl);
         if (ck) {
-          var cv = extractXmlPlainText(valEl);
+          var cv = extractXmlDeepText(valEl);
+          var linkedIds = [elNode.id, keyEl.id, valEl.id];
+          var valKids = valEl.children || [];
+          for (var vk = 0; vk < valKids.length; vk++) {
+            if (valKids[vk].id) linkedIds.push(valKids[vk].id);
+          }
+          var extraChildFields = otherEls.map(function (oe) {
+            return {
+              name: oe.tag,
+              value: extractXmlPlainText(oe),
+              nodeId: oe.id,
+              path: oe.hybridPath || '',
+              xpath: oe.xpath || ''
+            };
+          });
           return {
             mode: 'child-kv',
             key: ck,
             value: cv,
+            valElId: valEl.id,
             keyAttr: null,
             valAttr: null,
             extraAttrs: [],
-            linkedNodeIds: [elNode.id, keyEl.id, valEl.id],
+            extraChildFields: extraChildFields,
+            linkedNodeIds: linkedIds,
             base64Candidate: null,
             base64Embedded: null
           };
@@ -1062,6 +1445,16 @@
             }
             kvRow[colName] = exAttr.value;
           }
+          if (km1.extraChildFields) {
+            for (var ec = 0; ec < km1.extraChildFields.length; ec++) {
+              var ef = km1.extraChildFields[ec];
+              if (!kvColSet[ef.name]) {
+                kvColSet[ef.name] = true;
+                kvCols.push(ef.name);
+              }
+              kvRow[ef.name] = ef.value;
+            }
+          }
           var cnt = keyCounts[km1.key] || 1;
           var isDup = cnt > 1;
           var isEmpty = km1.value === '';
@@ -1127,7 +1520,7 @@
                 colSet[ck] = true;
                 columns.push(ck);
               }
-              row[ck] = extractXmlPlainText(sub);
+              row[ck] = extractXmlDeepText(sub);
             }
           }
         }
@@ -1156,6 +1549,57 @@
           rowMeta: genericMeta,
           duplicateKeysCount: 0,
           emptyValuesCount: 0
+        });
+      }
+    }
+
+    // Detect homogeneous FIELD/copybook leaf containers (distinct tag names sharing type="FIELD" or schema attrs)
+    var directEls = [];
+    for (var d = 0; d < elNode.children.length; d++) {
+      if (elNode.children[d].type === 'xml-element') directEls.push(elNode.children[d]);
+    }
+    if (directEls.length >= 2 && tags.length >= 2) {
+      var fieldRows = [];
+      var fieldMeta = [];
+      var fieldSchemaCount = 0;
+      var fieldEmptyCount = 0;
+
+      for (var fi = 0; fi < directEls.length; fi++) {
+        var fEl = directEls[fi];
+        var fHasChildEl = (fEl.children || []).some(function (c) { return c.type === 'xml-element'; });
+        if (fHasChildEl) continue;
+        var fAttrs = fEl.attributes || [];
+        var isTypeField = false;
+        var schemaAttrHits = 0;
+        for (var fa = 0; fa < fAttrs.length; fa++) {
+          var aName = (fAttrs[fa].name || '').toLowerCase();
+          var aVal = (fAttrs[fa].value || '').toUpperCase();
+          if (aName === 'type' && aVal === 'FIELD') isTypeField = true;
+          if (aName === 'dec' || aName === 'dim' || aName === 'length' || aName === 'type') {
+            schemaAttrHits += 1;
+          }
+        }
+        if (isTypeField || schemaAttrHits >= 2) {
+          fieldSchemaCount += 1;
+        }
+        var fTxt = extractXmlPlainText(fEl);
+        if (fTxt === '') fieldEmptyCount += 1;
+        fieldRows.push({ Clave: fEl.tag, Valor: fTxt });
+        fieldMeta.push({ nodeId: fEl.id, isDuplicate: false, duplicateCount: 1, isEmpty: fTxt === '' });
+      }
+
+      if (fieldSchemaCount >= 2 && fieldSchemaCount >= directEls.length * 0.75) {
+        datasets.push({
+          id: 'ds_' + elNode.id + '_fields',
+          title: 'XML <' + elNode.tag + '> · Campos (' + fieldRows.length + ')',
+          sourcePath: elNode.hybridPath,
+          nodeId: elNode.id,
+          isKeyValue: true,
+          columns: ['Clave', 'Valor'],
+          rows: fieldRows,
+          rowMeta: fieldMeta,
+          duplicateKeysCount: 0,
+          emptyValuesCount: fieldEmptyCount
         });
       }
     }

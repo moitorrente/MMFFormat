@@ -6,10 +6,208 @@
   /**
    * Command Palette (Ctrl+K) and Keyboard Shortcuts Guide (?)
    */
+  var GUIDE_CAT_LABELS = {
+    formatos: 'Formatos',
+    entrada: 'Entrada',
+    visor: 'Visor',
+    analisis: 'Análisis',
+    herramientas: 'Herramientas',
+    atajos: 'Atajos'
+  };
+
+  var GUIDE_ITEMS = [
+    {
+      category: 'formatos',
+      title: 'XML, Copybook y BPM',
+      desc: 'Parser XML tolerante para trazas mal cerradas, comentarios, CDATA, etiquetas Copybook con atributos (type="FIELD") y variables BPM (AREA_VAR_BPM).',
+      steps: [
+        'Pega XML puro o mezclado con logs y cabeceras HTTP.',
+        'Pulsa <strong>Sin @</strong> en el visor o en <strong>Campos</strong> para ocultar atributos y quedarte solo con etiquetas y valores.',
+        'Los bloques <code>AREA_VAR_BPM</code> o repetitivos generan automáticamente una tabla en el <strong>Extractor</strong>.'
+      ],
+      keywords: 'xml copybook bpm atributos cdata etiquetas'
+    },
+    {
+      category: 'formatos',
+      title: 'JSON, Embebidos, Base64 y JWT',
+      desc: 'Formatea objetos y arrays JSON e identifica cadenas escapadas, XML dentro de JSON, Query Strings y payloads Base64 o tokens JWT.',
+      steps: [
+        'Los bloques embebidos se muestran en cajas diferenciadas con botón <strong>Raw</strong> / <strong>Formateado</strong> y <strong>Copiar</strong>.',
+        'En cadenas Base64 válidas aparece el botón <strong>Decodificar Base64</strong> en la misma línea.',
+        'Si la traza combina XML, JSON y texto, usa las píldoras superiores (<code>Todo</code>, <code>XML</code>, <code>JSON</code>) para aislar cada tipo.'
+      ],
+      keywords: 'json embebido base64 jwt query string'
+    },
+    {
+      category: 'formatos',
+      title: 'NDJSON / JSON Lines',
+      desc: 'Detecta líneas JSON consecutivas como flujo NDJSON de microservicios o eventos estructurados.',
+      steps: [
+        'Al colapsar cada evento, la cabecera resume automáticamente <code>level</code>, <code>service</code> o <code>message</code>.',
+        'Abre <strong>Extractor → Vista tabular</strong> para ver todos los eventos en una única tabla.',
+        'Activa <strong>Aplanar</strong> en la tabla para convertir propiedades anidadas en columnas.'
+      ],
+      keywords: 'ndjson jsonl logs eventos tabla aplanar'
+    },
+    {
+      category: 'formatos',
+      title: 'CSV, TSV y PSV (Rainbow CSV)',
+      desc: 'Reconoce tablas delimitadas por <code>,</code>, <code>;</code>, tabulador o <code>|</code> con coloreado por columna y comillas RFC-4180.',
+      steps: [
+        'Cambia entre <strong>Alinear</strong> (columnas en vertical con scroll horizontal) y <strong>Compacto</strong> desde la cabecera del bloque.',
+        'Usa el botón <strong>Copiar</strong> de la cabecera CSV para copiar el bloque limpio.',
+        'Consulta filas ordenables y exportables en <strong>Extractor → Vista tabular</strong>.'
+      ],
+      keywords: 'csv tsv psv rainbow alinear compacto columnas'
+    },
+    {
+      category: 'formatos',
+      title: 'SQL + Reconstrucción de parámetros',
+      desc: 'Resalta sentencias SQL y enlaza automáticamente parámetros de Hibernate (<code>binding parameter</code>), MyBatis (<code>Parameters:</code>) o <code>params=[...]</code>.',
+      steps: [
+        'Pega la query con placeholders <code>?</code> seguida de las líneas de binding del log.',
+        'Pulsa <strong>SQL ejecutable</strong> en la cabecera del bloque para copiar la consulta con los valores ya sustituidos.'
+      ],
+      keywords: 'sql hibernate mybatis parametros binding query'
+    },
+    {
+      category: 'formatos',
+      title: 'Stack Traces (Java, .NET, Node, Python)',
+      desc: 'Formatea trazas de error multi-causa resaltando la excepción raíz (<code>Caused by:</code>) y el archivo/línea de cada frame.',
+      steps: [
+        'Pulsa <strong>Solo app</strong> en la cabecera del bloque para atenuar u ocultar frames internos de frameworks/JVM.',
+        'Las excepciones y causas raíz aparecen también en <strong>Extractor → Errores</strong> con salto directo.'
+      ],
+      keywords: 'stack trace java dotnet node python error caused by'
+    },
+    {
+      category: 'formatos',
+      title: 'HTTP, CLAVE=VALOR y Logs',
+      desc: 'Identifica peticiones/respuestas HTTP con cabeceras y body, líneas <code>CLAVE=VALOR</code> (en una o varias líneas) y logs con timestamp/nivel.',
+      steps: [
+        'Las cabeceras HTTP y pares <code>CLAVE=VALOR</code> se indexan en <strong>Campos</strong> para buscar y copiar valores.',
+        'Si hay prefijos repetidos de log, puedes limpiarlos desde <strong>Ajustar ▾ → Quitar prefijos de log</strong>.'
+      ],
+      keywords: 'http clave valor kv log cabeceras headers'
+    },
+    {
+      category: 'entrada',
+      title: 'Panel de entrada inteligente',
+      desc: 'Editor con números de línea sincronizados, conteo de líneas/bytes, posición de cursor y carga rápida de trazas.',
+      steps: [
+        'Usa <strong>Pegar</strong>, el botón de carpeta o arrastra y suelta cualquier archivo encima de la ventana.',
+        'Usa <kbd>Tab</kbd> / <kbd>Shift+Tab</kbd> para indentar líneas o <strong>Wrap</strong> en el pie del panel para alternar ajuste.',
+        'Al hacer clic en un nodo del visor o aviso, el editor sitúa el cursor en la línea exacta.'
+      ],
+      keywords: 'input entrada pegar archivo drag drop gutter cursor'
+    },
+    {
+      category: 'entrada',
+      title: 'Limpieza previa (Ajustar ▾)',
+      desc: 'Transforma el texto antes o después de pegarlo para rescatar trazas doblemente escapadas o sucias.',
+      steps: [
+        'Abre <strong>Ajustar ▾</strong>: <strong>Desescapar</strong> (<code>\\n</code>, <code>\\"</code>), <strong>Decodificar XML</strong> (<code>&amp;lt;</code>), <strong>URL</strong>, <strong>Base64</strong> o <strong>Quitar prefijos de log</strong>.',
+        'Pulsa <strong>Formatear en el input</strong> para reescribir el propio texto de entrada ya indentado.',
+        'Activa <strong>Auto-plegar al pegar</strong> para ganar espacio automáticamente en el visor. Todas las acciones incluyen <strong>Deshacer</strong> en el aviso.'
+      ],
+      keywords: 'ajustar desescapar unescape base64 url xml prefijos deshacer'
+    },
+    {
+      category: 'visor',
+      title: 'Buscador rápido (Ctrl+F)',
+      desc: 'Usa un único buscador inteligente: si la pestaña Campos está visible enfoca su buscador; si está oculta, estás en Extractor o en Modo ligero, abre la barra flotante sobre el visor.',
+      steps: [
+        'Pulsa <kbd>Ctrl+F</kbd>: nunca duplica barras de búsqueda en pantalla y mantiene sincronizados término y resaltados.',
+        'Combina <strong>Aa</strong> (mayúsculas), <strong>.*</strong> (Regex) y <strong>Solo</strong> (oculta líneas sin coincidencia).',
+        'Navega con <kbd>Enter</kbd> / <kbd>Shift+Enter</kbd> o <kbd>↑</kbd> <kbd>↓</kbd>, y cierra la barra flotante con <kbd>Esc</kbd>.'
+      ],
+      keywords: 'buscar search ctrl+f flotante regex solo coincidencias'
+    },
+    {
+      category: 'visor',
+      title: 'Trazas enormes (Modo ligero automático)',
+      desc: 'Protege la fluidez del navegador al pegar archivos de más de 1 MB o más de 15.000 líneas.',
+      steps: [
+        'Al superar el umbral, el visor muestra los primeros bloques al instante con paginación (<strong>Cargar +300</strong> / <strong>+1500</strong>) e <strong>Ir a línea</strong>.',
+        'El buscador flotante <kbd>Ctrl+F</kbd> busca en <strong>toda</strong> la traza completa y salta automáticamente a la línea coincidente.',
+        'Si necesitas nodos colapsables y extracción de campos, pulsa <strong>Analizar completo</strong>.'
+      ],
+      keywords: 'grande mb lineas rendimiento modo ligero paginacion'
+    },
+    {
+      category: 'visor',
+      title: 'Pestañas, plegado y marcadores',
+      desc: 'Trabaja con hasta 8 trazas simultáneas, navega por niveles y marca líneas clave.',
+      steps: [
+        'Crea pestañas con <strong>+</strong> o <kbd>Alt+T</kbd>; haz <strong>doble clic</strong> para renombrar y <strong>clic central</strong> para cerrar.',
+        'Usa los botones de plegado, selector de <strong>Nivel</strong>, sangría (<code>2/3/4 sp</code>, <code>Tab</code>, <code>0 sp</code>) y <strong>Wrap</strong> / <strong>A-</strong> <strong>A+</strong>.',
+        'Marca una línea con <kbd>Ctrl+F2</kbd> (o clic en el número de línea) y salta entre marcadores con <kbd>F2</kbd> / <kbd>Shift+F2</kbd>.'
+      ],
+      keywords: 'tabs pestanas marcadores bookmark f2 plegado sangria wrap'
+    },
+    {
+      category: 'visor',
+      title: 'Copiar, exportar y anonimizar',
+      desc: 'Copia el bloque activo, la salida completa o comparte trazas limpiando datos sensibles.',
+      steps: [
+        'Haz <strong>clic derecho</strong> sobre cualquier línea o usa la barra de ruta superior (breadcrumb) para copiar el bloque formateado, minificado o su ruta.',
+        'En el menú desplegable junto a <strong>Copiar</strong> puedes exportar a <code>.txt</code>, <code>.json</code>, <code>.xml</code>, <code>.csv</code> o usar <strong>Copiar anonimizado</strong>.',
+        'Cambia entre tema claro/oscuro arriba a la derecha y elige entre <strong>10 esquemas de color</strong> abajo en la barra de estado.'
+      ],
+      keywords: 'copiar exportar anonimizar tema esquema color breadcrumb'
+    },
+    {
+      category: 'analisis',
+      title: 'Pestaña Campos y chincheta (Watch)',
+      desc: 'Lista interactiva de todas las parejas clave/valor detectadas con salto bidireccional al visor.',
+      steps: [
+        'Filtra por ámbito (<strong>Todo</strong>, <strong>Claves</strong>, <strong>Valores</strong>, <strong>Ruta</strong> como <code>$.pedido.id</code> o <code>//codigo</code>).',
+        'Haz clic sobre la celda del valor para copiarlo al portapapeles al instante.',
+        'Pulsa el icono de <strong>chincheta</strong> en un campo para fijarlo siempre arriba aunque cambies de traza o pestaña.'
+      ],
+      keywords: 'campos tabla buscar ruta xpath jsonpath chincheta watch copiar'
+    },
+    {
+      category: 'analisis',
+      title: 'Extractor y Vista Tabular',
+      desc: 'Agrupa automáticamente errores, stack traces, tiempos/latencias, IDs/UUIDs, URLs/IPs/emails y tokens JWT.',
+      steps: [
+        'Haz clic en cualquier entidad detectada para saltar al nodo exacto en el visor o copiar su valor.',
+        'En <strong>Vista tabular</strong>, elige dataset, filtra filas, haz clic en encabezados para ordenar o pulsa el icono de copiar columna.',
+        'Usa <strong>Aplanar</strong> para objetos anidados, amplía a <strong>pantalla completa</strong> y exporta en <strong>JSON</strong>, <strong>CSV</strong> o <strong>KV</strong>.'
+      ],
+      keywords: 'extractor errores tiempos ids red jwt tabla csv aplanar'
+    },
+    {
+      category: 'herramientas',
+      title: 'Comparador (Diff) e Historial',
+      desc: 'Compara dos trazas o divide Request/Response automáticamente y guarda trazas localmente en el navegador.',
+      steps: [
+        'En <strong>Comparar</strong>, cambia entre vista por <strong>Líneas</strong> y <strong>Por campos</strong>, usa <strong>Auto-dividir</strong> o filtra reglas en <strong>Opciones ▾</strong> (ignorar fechas, UUIDs, ordenar claves).',
+        'Navega por los cambios con <kbd>F7</kbd> / <kbd>Shift+F7</kbd> o haciendo clic en el minimapa lateral.',
+        'En <strong>Historial</strong>, busca, filtra por formato/fijadas, renombra entradas y ábrelas en una pestaña con un clic.'
+      ],
+      keywords: 'comparador diff historial f7 autodividir normalizar'
+    },
+    {
+      category: 'atajos',
+      title: 'Paleta de comandos y Atajos',
+      desc: 'Controla toda la aplicación sin soltar el teclado mediante la paleta rápida o accesos directos.',
+      steps: [
+        '<kbd>Ctrl+K</kbd>: Paleta de comandos · <kbd>Ctrl+F</kbd>: Buscador rápido flotante · <kbd>?</kbd>: Ventana de atajos.',
+        '<kbd>Ctrl+Enter</kbd>: Formatear y guardar en historial · <kbd>Alt+T</kbd>: Nueva pestaña · <kbd>Esc</kbd>: Cerrar modal o buscador.',
+        '<kbd>Ctrl+F2</kbd> / <kbd>F2</kbd> / <kbd>Shift+F2</kbd>: Marcadores · <kbd>F7</kbd> / <kbd>Shift+F7</kbd>: Cambios en el Comparador.'
+      ],
+      keywords: 'atajos teclado shortcuts paleta ctrl+k ctrl+f f2 f7 alt+t'
+    }
+  ];
+
   MMF.commands = (function () {
     var _getCommands = null;
     var _filtered = [];
     var _activeIdx = 0;
+    var _guideCategory = 'all';
+    var _guideQuery = '';
 
     function normalizeStr(s) {
       return String(s || '')
@@ -25,6 +223,7 @@
       var inp = document.getElementById('cmd-palette-input');
       var listEl = document.getElementById('cmd-palette-list');
       var scModal = document.getElementById('modal-shortcuts');
+      var guideModal = document.getElementById('modal-guide');
       if (!modal || !inp || !listEl) return;
 
       inp.addEventListener('input', function () {
@@ -71,10 +270,143 @@
         if (closeBtn) {
           closeBtn.addEventListener('click', closeShortcuts);
         }
+        var toGuideBtn = document.getElementById('btn-shortcuts-to-guide');
+        if (toGuideBtn) {
+          toGuideBtn.addEventListener('click', function () {
+            openGuide();
+          });
+        }
         scModal.addEventListener('click', function (e) {
           if (e.target === scModal) closeShortcuts();
         });
       }
+
+      if (guideModal) {
+        var gIcon = document.getElementById('guide-search-icon');
+        if (gIcon && MMF.icons && MMF.icons.search) gIcon.innerHTML = MMF.icons.search;
+
+        var gClose = guideModal.querySelector('.js-close-modal');
+        if (gClose) gClose.addEventListener('click', closeGuide);
+
+        guideModal.addEventListener('click', function (e) {
+          if (e.target === guideModal) closeGuide();
+        });
+
+        var gInp = document.getElementById('guide-search-input');
+        var gClear = document.getElementById('btn-guide-search-clear');
+        if (gInp) {
+          gInp.addEventListener('input', function () {
+            _guideQuery = gInp.value;
+            renderGuide();
+          });
+        }
+        if (gClear) {
+          gClear.addEventListener('click', function () {
+            _guideQuery = '';
+            if (gInp) {
+              gInp.value = '';
+              gInp.focus();
+            }
+            renderGuide();
+          });
+        }
+
+        var gPills = document.getElementById('guide-category-pills');
+        if (gPills) {
+          gPills.addEventListener('click', function (e) {
+            var pill = e.target.closest('.fmt-pill');
+            if (!pill) return;
+            _guideCategory = pill.getAttribute('data-gcat') || 'all';
+            var allPills = gPills.querySelectorAll('.fmt-pill');
+            for (var i = 0; i < allPills.length; i++) {
+              allPills[i].classList.toggle('is-active', allPills[i] === pill);
+            }
+            renderGuide();
+          });
+        }
+      }
+    }
+
+    function renderGuide() {
+      var grid = document.getElementById('guide-content');
+      var countEl = document.getElementById('guide-count');
+      if (!grid) return;
+
+      var q = normalizeStr(_guideQuery).trim();
+      var tokens = q ? q.split(/\s+/) : [];
+
+      var items = GUIDE_ITEMS.filter(function (item) {
+        if (_guideCategory !== 'all' && item.category !== _guideCategory) return false;
+        if (tokens.length === 0) return true;
+        var hay = normalizeStr(
+          (GUIDE_CAT_LABELS[item.category] || '') +
+            ' ' +
+            item.title +
+            ' ' +
+            item.desc +
+            ' ' +
+            item.steps.join(' ') +
+            ' ' +
+            (item.keywords || '')
+        );
+        for (var i = 0; i < tokens.length; i++) {
+          if (hay.indexOf(tokens[i]) === -1) return false;
+        }
+        return true;
+      });
+
+      if (countEl) {
+        countEl.textContent = items.length + '/' + GUIDE_ITEMS.length;
+      }
+
+      if (items.length === 0) {
+        grid.innerHTML = '<div class="guide-empty">No hay funcionalidades que coincidan con ese filtro.</div>';
+        return;
+      }
+
+      grid.innerHTML = items
+        .map(function (item) {
+          var stepsHtml = item.steps
+            .map(function (st) {
+              return '<li>' + st + '</li>';
+            })
+            .join('');
+          return (
+            '<article class="guide-card">' +
+            '<div class="guide-card-head">' +
+            '<div class="guide-card-title">' + MMF.escapeHtml(item.title) + '</div>' +
+            '<span class="guide-cat-badge">' + MMF.escapeHtml(GUIDE_CAT_LABELS[item.category] || item.category) + '</span>' +
+            '</div>' +
+            '<div class="guide-card-desc">' + item.desc + '</div>' +
+            '<ul class="guide-steps">' + stepsHtml + '</ul>' +
+            '</article>'
+          );
+        })
+        .join('');
+    }
+
+    function openGuide(initialCategory) {
+      closePalette();
+      closeShortcuts();
+      var modal = document.getElementById('modal-guide');
+      if (!modal) return;
+      if (initialCategory) {
+        _guideCategory = initialCategory;
+        var gPills = document.getElementById('guide-category-pills');
+        if (gPills) {
+          var allPills = gPills.querySelectorAll('.fmt-pill');
+          for (var i = 0; i < allPills.length; i++) {
+            allPills[i].classList.toggle('is-active', allPills[i].getAttribute('data-gcat') === _guideCategory);
+          }
+        }
+      }
+      renderGuide();
+      modal.classList.add('is-open');
+    }
+
+    function closeGuide() {
+      var modal = document.getElementById('modal-guide');
+      if (modal) modal.classList.remove('is-open');
     }
 
     function renderList(query) {
@@ -134,6 +466,7 @@
 
     function openPalette() {
       closeShortcuts();
+      closeGuide();
       var modal = document.getElementById('modal-command-palette');
       var inp = document.getElementById('cmd-palette-input');
       if (!modal || !inp) return;
@@ -157,6 +490,7 @@
 
     function openShortcuts() {
       closePalette();
+      closeGuide();
       var scModal = document.getElementById('modal-shortcuts');
       if (scModal) scModal.classList.add('is-open');
     }
@@ -172,7 +506,9 @@
       closePalette: closePalette,
       togglePalette: togglePalette,
       openShortcuts: openShortcuts,
-      closeShortcuts: closeShortcuts
+      closeShortcuts: closeShortcuts,
+      openGuide: openGuide,
+      closeGuide: closeGuide
     };
   })();
 })(window);

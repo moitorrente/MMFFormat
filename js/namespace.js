@@ -166,10 +166,28 @@
     }, 100);
   };
 
-  MMF.csvEscape = function (value) {
+  MMF.countLines = function (str) {
+    if (!str) return 0;
+    var s = String(str);
+    var count = 1;
+    var len = s.length;
+    for (var i = 0; i < len; i++) {
+      var code = s.charCodeAt(i);
+      if (code === 10) {
+        count += 1;
+      } else if (code === 13) {
+        count += 1;
+        if (i + 1 < len && s.charCodeAt(i + 1) === 10) i += 1;
+      }
+    }
+    return count;
+  };
+
+  MMF.csvEscape = function (value, delimiter) {
     if (value === null || value === undefined) return '';
+    var delim = delimiter || ',';
     var s = typeof value === 'object' ? JSON.stringify(value) : String(value);
-    if (s.indexOf('"') !== -1 || s.indexOf(',') !== -1 || s.indexOf('\n') !== -1 || s.indexOf('\r') !== -1) {
+    if (s.indexOf('"') !== -1 || s.indexOf(delim) !== -1 || s.indexOf('\n') !== -1 || s.indexOf('\r') !== -1) {
       return '"' + s.replace(/"/g, '""') + '"';
     }
     return s;
@@ -293,6 +311,141 @@
     return created;
   };
 
+  MMF.largeTrace = (function () {
+    var DEFAULT_MAX_BYTES = 1024 * 1024;
+    var DEFAULT_MAX_LINES = 15000;
+    var CHUNK_LINES = 300;
+
+    function isLarge(text, opts) {
+      var str = typeof text === 'string' ? text : '';
+      var bytes = str.length;
+      var lines = bytes ? MMF.countLines(str) : 0;
+      var maxBytes = opts && opts.maxBytes ? opts.maxBytes : DEFAULT_MAX_BYTES;
+      var maxLines = opts && opts.maxLines ? opts.maxLines : DEFAULT_MAX_LINES;
+      var bySize = bytes > maxBytes;
+      var byLines = lines > maxLines;
+      return {
+        isLarge: bySize || byLines,
+        bytes: bytes,
+        lines: lines,
+        reason: bySize ? 'size' : byLines ? 'lines' : ''
+      };
+    }
+
+    function buildLineIndex(text) {
+      if (!text) return [];
+      var starts = [0];
+      var pos = 0;
+      while ((pos = text.indexOf('\n', pos)) !== -1) {
+        pos += 1;
+        starts.push(pos);
+      }
+      return starts;
+    }
+
+    function extractLine(text, starts, idx) {
+      var startOff = starts[idx];
+      var endOff = idx + 1 < starts.length ? starts[idx + 1] - 1 : text.length;
+      if (endOff > startOff && text.charCodeAt(endOff - 1) === 13) {
+        endOff -= 1;
+      }
+      return text.slice(startOff, endOff);
+    }
+
+    function getLineSlice(text, lineStarts, startLine1Based, count) {
+      var str = typeof text === 'string' ? text : '';
+      var starts = Array.isArray(lineStarts) && lineStarts.length > 0 ? lineStarts : buildLineIndex(str);
+      var totalLines = starts.length;
+      if (totalLines === 0) {
+        return { startLine: 1, endLine: 0, totalLines: 0, lines: [], hasPrev: false, hasMore: false };
+      }
+      var start = Math.max(1, Math.min(totalLines, parseInt(startLine1Based, 10) || 1));
+      var cnt = Math.max(1, parseInt(count, 10) || CHUNK_LINES);
+      var end = Math.min(totalLines, start + cnt - 1);
+      var lines = [];
+      for (var i = start - 1; i < end; i++) {
+        lines.push({
+          lineNum: i + 1,
+          text: extractLine(str, starts, i)
+        });
+      }
+      return {
+        startLine: start,
+        endLine: end,
+        totalLines: totalLines,
+        lines: lines,
+        hasPrev: start > 1,
+        hasMore: end < totalLines
+      };
+    }
+
+    function searchLines(text, lineStarts, query, opts) {
+      var q = String(query || '');
+      if (!q.trim() || !text) {
+        return { matches: [], truncated: false, error: null };
+      }
+      var str = String(text);
+      var starts = Array.isArray(lineStarts) && lineStarts.length > 0 ? lineStarts : buildLineIndex(str);
+      var options = opts || {};
+      var caseSensitive = !!options.caseSensitive;
+      var useRegex = !!options.useRegex;
+      var maxMatches = options.maxMatches > 0 ? options.maxMatches : 500;
+
+      var regex = null;
+      var needle = '';
+      if (useRegex) {
+        try {
+          regex = new RegExp(q, caseSensitive ? '' : 'i');
+        } catch (e) {
+          return { matches: [], truncated: false, error: 'Regex inválida: ' + e.message };
+        }
+      } else {
+        needle = caseSensitive ? q : q.toLowerCase();
+      }
+
+      var matches = [];
+      var truncated = false;
+      for (var i = 0; i < starts.length; i++) {
+        var line = extractLine(str, starts, i);
+        var col = -1;
+        var len = 0;
+        if (regex) {
+          var m = regex.exec(line);
+          if (m) {
+            col = m.index + 1;
+            len = m[0].length || 1;
+          }
+        } else {
+          var hay = caseSensitive ? line : line.toLowerCase();
+          var hit = hay.indexOf(needle);
+          if (hit !== -1) {
+            col = hit + 1;
+            len = q.length;
+          }
+        }
+        if (col !== -1) {
+          if (matches.length >= maxMatches) {
+            truncated = true;
+            break;
+          }
+          matches.push({ lineNum: i + 1, col: col, length: len });
+        }
+      }
+
+      return { matches: matches, truncated: truncated, error: null };
+    }
+
+    return {
+      DEFAULT_MAX_BYTES: DEFAULT_MAX_BYTES,
+      DEFAULT_MAX_LINES: DEFAULT_MAX_LINES,
+      CHUNK_LINES: CHUNK_LINES,
+      isLarge: isLarge,
+      buildLineIndex: buildLineIndex,
+      getLineSlice: getLineSlice,
+      searchLines: searchLines
+    };
+  })();
+
   MMF.icons = {
     chevron: '<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M6 4l5 4-5 4V4z"/></svg>',
     copy: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="5" width="8" height="9" rx="1.5"/><path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11"/></svg>',
@@ -318,6 +471,9 @@
     star: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2l1.8 3.7 4.1.6-3 2.9.7 4.1L8 11.4 4.4 13.3l.7-4.1-3-2.9 4.1-.6L8 2z"/></svg>',
     starFilled: '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" stroke="currentColor" stroke-width="1"><path d="M8 2l1.8 3.7 4.1.6-3 2.9.7 4.1L8 11.4 4.4 13.3l.7-4.1-3-2.9 4.1-.6L8 2z"/></svg>',
     pin: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5l4 4-1 1-.8-.8-2.5 2.5.8 1.6-1.4 1.4-2-2L2.4 13.6l3.4-4.2-2-2L5.2 6l1.6.8 2.5-2.5-.8-.8 1-1z"/></svg>',
-    pinFilled: '<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5l4 4-1 1-.8-.8-2.5 2.5.8 1.6-1.4 1.4-2-2L2.4 13.6l3.4-4.2-2-2L5.2 6l1.6.8 2.5-2.5-.8-.8 1-1z"/></svg>'
+    pinFilled: '<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5l4 4-1 1-.8-.8-2.5 2.5.8 1.6-1.4 1.4-2-2L2.4 13.6l3.4-4.2-2-2L5.2 6l1.6.8 2.5-2.5-.8-.8 1-1z"/></svg>',
+    folderOpen: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2 4.5A1.2 1.2 0 0 1 3.2 3.3h3l1.3 1.4h5.3A1.2 1.2 0 0 1 14 5.9v5.4a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 11.3V4.5z"/></svg>',
+    chevronLeft: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 3.5L6 8l4.5 4.5"/></svg>',
+    book: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5A1.5 1.5 0 0 1 4 2h3.5v11.5H4a1.5 1.5 0 0 1-1.5-1.5V3.5z"/><path d="M13.5 3.5A1.5 1.5 0 0 0 12 2H8.5v11.5H12a1.5 1.5 0 0 0 1.5-1.5V3.5z"/></svg>'
   };
 })(window);

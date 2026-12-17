@@ -4,47 +4,41 @@ Visor, formateador, comparador y analizador de trazas mixtas de backend en una a
 
 ## Formatos soportados
 
-- **XML**: formateo indentado, atributos, CDATA, comentarios, namespaces y validación de cierre de etiquetas.
-- **JSON**: objetos, arrays, tipos primitivos y detección automática de errores de sintaxis.
-- **Bloques embebidos**: XML dentro de JSON y JSON/XML dentro de cadenas XML, texto plano, cadenas escapadas, `CDATA`, valores `URL-encoded`, atributos y payloads Base64 decodificables bajo demanda.
-- **Listas `CLAVE=VALOR` (KV)**: pares delimitados en una o varias líneas (por ejemplo `OPERACION=ALTA,SERVICIO=PEDIDOS` o `OPERACION = ALTA\n,SERVICIO = PEDIDOS`), tanto en el nivel raíz como embebidos dentro de JSON o XML.
+- **XML (incluyendo Copybook y BPM)**: formateo indentado tolerante a cierres incompletos, atributos, CDATA, comentarios, namespaces, etiquetas Copybook (`type="FIELD"`), variables BPM (`AREA_VAR_BPM`) y botón contextual **Sin @** para ocultar atributos.
+- **JSON y NDJSON / JSON Lines**: objetos, arrays, tipos primitivos, validación automática de sintaxis y agrupación de líneas JSON consecutivas como flujo **NDJSON** con resumen de eventos y tabla unificada.
+- **CSV / TSV / PSV (Rainbow CSV)**: autodetección por `,`, `;`, tabulador o `|` (1+ líneas estructuradas o 2+ líneas), comillas RFC-4180, coloreado por columna, modos **Alinear** / **Compacto** y soporte embebido en CDATA/Base64.
+- **SQL + Parámetros**: resaltado SQL y reconstrucción de placeholders `?` con parámetros de Hibernate (`binding parameter`), MyBatis (`Parameters:`) o `params=[...]` + botón **SQL ejecutable**.
+- **Stack Traces**: formato para Java, .NET, Node.js y Python destacando la causa raíz (`Caused by:`), enlaces de archivo/línea y filtro **Solo app** para atenuar frames de framework.
+- **Bloques embebidos**: XML dentro de JSON y JSON/XML/CSV dentro de cadenas XML, texto plano, cadenas escapadas, `CDATA`, valores `URL-encoded`, atributos y payloads Base64 decodificables bajo demanda.
+- **Listas `CLAVE=VALOR` (KV)**: pares delimitados en una o varias líneas (`OPERACION=ALTA,SERVICIO=PEDIDOS` o multilínea), tanto en el nivel raíz como embebidos.
 - **HTTP y Logs**: bloques de petición/respuesta HTTP, cabeceras, Query Strings, líneas de log estructuradas y JWT decodificables en el visor.
 
 ## Funcionalidades principales
 
-### 1. Visor formateado
+### 1. Panel de entrada
+- **Editor con numeración sincronizada**: números de línea (`#input-gutter`) con alternancia independiente de **Wrap**, indicador de `Lín, Col` / selección, soporte de `Tab` / `Shift+Tab` y sincronización automática al pulsar nodos o avisos desde el visor.
+- **Carga y limpieza previa (`Ajustar ▾`)**: botones **Pegar**, abrir archivo y arrastrar/soltar, además de transformaciones rápidas (**Desescapar**, **Decodificar XML**, **URL**, **Base64**, **Quitar prefijos de log**, **Formatear en el input** y **Auto-plegar al pegar** con opción **Deshacer**).
+
+### 2. Visor formateado
 - **Resaltado sintáctico y números de línea** con guías visuales de bloque activo al pasar el ratón o seleccionar nodos.
-- **Barra de herramientas compacta del visor**:
-  - Plegado rápido (`Expandir todo`, `Colapsar todo` y selector por nivel `Niv. 1`–`Niv. 4`).
-  - Botón dividido para copiar formateado o desplegar `Copiar minificado`, **`Copiar anonimizado`** (enmascara JWT, cabeceras `Authorization`/`Cookie`, claves/etiquetas sensibles, emails, IBAN y tarjetas) y exportación a `.txt`, `.json` o `.xml`.
-  - Selector de sangría (`2 / 3 / 4 espacios`, `Tabs` o `Sin sangría`), ajuste de línea (`Wrap`) y tamaño de fuente (`A-` / `A+`).
-  - **Pestañas múltiples** en la barra superior (`Traza 1`, `Traza 2`, `+` y renombrado por doble clic).
-  - Filtro de bloques visibles (`Todo`, `XML`, `JSON`, `HTTP/Log`).
-- **Breadcrumb bajo demanda y menú contextual** (clic derecho) para copiar valores, rutas (`XPath` / `JSONPath` / híbrida) o bloques completos formateados o minificados. El breadcrumb permanece oculto hasta seleccionar un nodo.
-- **Marcadores de línea (`F2`)** para señalar líneas relevantes y saltar entre ellas.
-- **Decodificación bajo demanda** mediante botón inline en nodos con cadenas Base64 o tokens JWT.
+- **Controles contextuales**: la barra superior muestra únicamente las acciones aplicables a la traza cargada (`XML`/`JSON`/`CSV`/`HTTP/Log`, `Sin @`, plegado por nivel, sangría y extensiones de exportación).
+- **Buscador rápido inteligente (`Ctrl+F`)**: enfoca el buscador de **Campos** cuando está visible y abre la barra flotante sobre el visor cuando el panel derecho está oculto, en **Extractor** o en **Modo ligero**, evitando barras duplicadas.
+- **Protección para trazas grandes (`Modo ligero`)**: al superar `1 MB` o `15.000 líneas`, carga bloques paginados (`+300` / `+1500` líneas, `Ir a línea`) sin congelar el navegador, con búsqueda `Ctrl+F` sobre toda la traza y botón **Analizar completo** bajo demanda.
+- **Exportación y utilidades**: copiar formateado/minificado/**anonimizado** (enmascara JWT, cabeceras sensibles, emails, IBAN y tarjetas), exportación a `.txt`/`.json`/`.xml`/`.csv`, **pestañas múltiples** (`Alt+T`), **marcadores (`F2`)**, **breadcrumb** contextual, clic derecho y **Guía interactiva de funcionalidades (`Guía`)**.
 
-### 2. Panel de análisis
-- **Campos**: tabla sincronizada bidireccionalmente con el visor que extrae todos los pares clave/etiqueta y valor (`JSON`, `XML`, `KV`, `HTTP`, `Query`, `Log`).
-  - **Campos fijados ("Watch")**: botón chincheta en cada fila para fijar campos clave (p. ej. `orderId`, `status`, `errorCode`) arriba del todo en cualquier traza nueva, con filtro rápido de fijados.
-  - Búsqueda con resaltado exacto `<mark>`, soporte **Regex** y consultas **XPath / JSONPath**.
-  - Clic sobre una fila para revelar el nodo en el visor; clic sobre un nodo en el visor para marcar su fila; copia rápida con clic en valor o ruta.
-  - Desglose desplegable de avisos de sintaxis desde la barra de estado.
+### 3. Panel de análisis
+- **Campos**: tabla sincronizada bidireccionalmente con el visor (`JSON`, `XML`, `CSV`, `SQL`, `Stack`, `KV`, `HTTP`, `Query`, `Log`).
+  - **Campos fijados ("Watch")**: botón chincheta para fijar campos clave arriba del todo en cualquier traza o pestaña.
+  - Búsqueda por **Todo / Claves / Valores / Ruta** (`XPath` / `JSONPath`) y **Regex**, con clic directo en el valor para copiar.
+  - Filtro contextual **Sin @** y desglose desplegable de avisos de sintaxis desde la barra de estado.
 - **Extractor**:
-  - Agrupación automática y colapsable de **errores**, **timestamps / latencias**, **IDs / UUIDs**, **red / URLs** y **tokens / JWT** (con heurísticas ES/EN como `estado`, `duracionMs`, `pedidoId`, `reservaId`, `autorizacion`), barra resumen para plegar/desplegar grupos de un clic y copia directa de cada entidad.
-  - Detección de colecciones tabulares JSON/XML (incluyendo normalización semántica de diccionarios XML `Clave/Valor` como `<string name="K">V</string>`, `<string name="K" value="V"/>` o `<entry><key>K</key><value>V</value></entry>`), botón **Aplanar** para expandir sub-objetos en columnas (`objeto.campo`), auditoría de claves duplicadas o vacías, contador de filas, copia rápida por columna o doble clic en celda, modal a pantalla completa y exportación a **JSON**, **KV (`CLAVE=VALOR`)** y **CSV**.
+  - Agrupación colapsable de **errores / stack traces**, **timestamps / latencias**, **IDs / UUIDs**, **red / URLs** y **tokens / JWT**, con copia directa por entidad.
+  - **Vista tabular**: detección automática de colecciones JSON, NDJSON, CSV y XML repetitivo (incluidas variantes `AREA_VAR_BPM` y diccionarios Clave/Valor), con **Aplanar**, ordenación y filtro de filas, copia de columna/celda, pantalla completa y exportación a **JSON**, **CSV** y **KV**.
 
-### 3. Comparador (Diff)
-- Identificación directa de las pestañas o trazas seleccionadas (`Traza A · <nombre>`, `Traza B · <nombre>`) tanto en las tarjetas como en las cabeceras de tabla.
-- **Vista `Líneas`** lado a lado con bloques iguales colapsables, celdas de relleno y resaltado fino a nivel de carácter dentro de líneas modificadas.
-- **Vista `Por campos`** con comparación semántica clave-valor (incluidas variantes equivalentes de diccionarios XML).
-- **Opciones de normalización y filtrado**: formateo previo, ordenación alfabética (`Ordenar A-Z`), ignorar fechas/timestamps, UUIDs, espacios extra, mayúsculas/minúsculas o lista personalizada de campos.
-- **Herramientas adicionales**: `Auto-dividir` (para trazas con Request + Response), intercambio `A ↔ B`, `Solo diferencias`, búsqueda interna, navegación entre cambios (`F7` / `Shift+F7`), minimapa vertical, modo pantalla completa y copia de cambios.
-
-### 4. Historial local y persistencia
-- Guardado automático en `localStorage` al pegar o formatear trazas (máximo 40 entradas).
-- Modal maestro-detalle con búsqueda instantánea y resaltado `<mark>` en vista previa, filtros (`Todo`, `★`, `XML`, `JSON`, `KV`), fijado de favoritos (`★`), nombre de pestaña sincronizado, renombrado inline y carga en pestaña nueva (o enfoque automático si ya está abierta) además de envío a `Traza A` / `Traza B` del comparador.
-- Soporte para **tema oscuro y claro**, **10 esquemas de color de sintaxis** independientes seleccionables desde la barra de estado inferior (`Default`, `Estudio`, `Neón`, `Nocturno`, `Clásico`, `Pizarra`, `Ártico`, `Solar`, `Tierra` y `Alto contraste`), **paleta rápida de comandos (`Ctrl+K`)**, **guía de atajos (`?`)**, carga de archivos por **arrastrar y soltar** y paneles redimensionables y plegables.
+### 4. Comparador (Diff), Historial y Personalización
+- **Comparador (`Diff`)**: vistas `Líneas` y `Por campos` (con normalización semántica XML KV), `Auto-dividir`, `A ↔ B`, `Opciones ▾` (ordenar claves A-Z, ignorar fechas/UUIDs/espacios/mayúsculas/campos), navegación `F7` / `Shift+F7`, minimapa y pantalla completa.
+- **Historial local**: guardado automático en `localStorage` (máximo 40 entradas), filtros por formato/fijadas (`★`), vista previa con `<mark>`, renombrado inline y apertura directa en pestaña nueva.
+- **Apariencia y accesibilidad**: tema oscuro/claro, **10 esquemas de color de sintaxis**, paleta rápida de comandos (`Ctrl+K`), guía de funcionalidades (`Guía`) y atajos (`?`).
 
 ## Atajos de teclado
 
@@ -54,11 +48,11 @@ Visor, formateador, comparador y analizador de trazas mixtas de backend en una a
 | `?` | Abrir guía de atajos de teclado |
 | `Alt+T` | Crear nueva pestaña de traza |
 | `Ctrl+Enter` / `Cmd+Enter` | Formatear y guardar en historial |
-| `Ctrl+F` / `Cmd+F` | Enfocar buscador (`Campos` o `Comparador` si está abierto) |
+| `Ctrl+F` / `Cmd+F` | Buscador rápido (`Campos`, barra flotante del visor o `Comparador`) |
 | `Ctrl+F2` / `Cmd+F2` | Añadir o quitar marcador en la línea seleccionada |
 | `F2` / `Shift+F2` | Saltar al marcador siguiente / anterior |
 | `F7` / `Shift+F7` | Saltar al cambio siguiente / anterior en el comparador |
-| `Escape` | Cerrar modales y menús abiertos |
+| `Escape` | Cerrar modales, buscador flotante y menús abiertos |
 
 ## Uso y pruebas
 
@@ -93,8 +87,9 @@ MMFFormat/
 │   ├── storage.js         # Preferencias e historial en localStorage
 │   ├── renderer.js        # Renderizado DOM del visor, colapsado y marcadores
 │   ├── panels.js          # Pestañas Campos y Extractor
-│   ├── commands.js        # Paleta rápida de comandos (Ctrl+K) y guía de atajos (?)
-│   └── app.js             # Controlador principal, pestañas, historial, diff y atajos
+│   ├── commands.js        # Paleta rápida (Ctrl+K), guía de uso y atajos (?)
+│   ├── app.js             # Controlador principal, pestañas, historial, diff y atajos
+│   └── examples-dev.js    # Ejemplos integrados solo para desarrollo (no viaja a dist)
 └── tests/
     └── test-runner.html   # Suite de pruebas unitarias en navegador
 ```

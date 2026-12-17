@@ -38,18 +38,47 @@
     <main id="workspace" class="workspace">
       <section id="pane-left" class="pane pane-left">
         <div class="pane-header">
-          <span>Entrada de Traza</span>
+          <span>Entrada</span>
           <span class="pane-header-right">
-            <span id="input-meta" class="pane-header-meta">0 líneas · 0 B</span>
-            <button type="button" id="btn-clear" class="btn btn-xs" title="Limpiar entrada">Limpiar</button>
+            <button type="button" id="btn-input-paste" class="btn btn-xs" title="Pegar del portapapeles">Pegar</button>
+            <button type="button" id="btn-input-open" class="btn btn-xs btn-icon" title="Abrir archivo (.txt, .log, .xml, .json, .csv)" aria-label="Abrir archivo"></button>
+            <input type="file" id="input-file-picker" hidden accept=".txt,.log,.xml,.json,.ndjson,.jsonl,.csv,.tsv,.sql,.cpy,.fd,*/*">
+            <div class="dropdown-wrap" id="input-transform-dropdown">
+              <button type="button" id="btn-input-transform" class="btn btn-xs" aria-haspopup="true" aria-expanded="false" title="Limpiar, decodificar o formatear la entrada">Ajustar <span class="dropdown-caret">▾</span></button>
+              <div id="input-transform-menu" class="dropdown-menu dropdown-menu-right" role="menu">
+                <button type="button" class="dropdown-item js-input-transform" data-transform="unescape" role="menuitem"><span class="dropdown-item-title">Desescapar \n, \t, \"</span></button>
+                <button type="button" class="dropdown-item js-input-transform" data-transform="xml-unescape" role="menuitem"><span class="dropdown-item-title">Decodificar XML (&amp;lt;, &amp;quot;)</span></button>
+                <button type="button" class="dropdown-item js-input-transform" data-transform="url-decode" role="menuitem"><span class="dropdown-item-title">Decodificar URL (%7B%22...)</span></button>
+                <button type="button" class="dropdown-item js-input-transform" data-transform="base64-decode" role="menuitem"><span class="dropdown-item-title">Decodificar Base64</span></button>
+                <button type="button" class="dropdown-item js-input-transform" data-transform="strip-log" role="menuitem"><span class="dropdown-item-title">Quitar prefijos de log</span></button>
+                <button type="button" class="dropdown-item js-input-transform" data-transform="format-in-place" role="menuitem"><span class="dropdown-item-title">Formatear en el input</span></button>
+                <div class="dropdown-sep"></div>
+                <label class="dropdown-check-item" title="Oculta automáticamente este panel al pegar una traza">
+                  <input type="checkbox" id="chk-auto-collapse-paste">
+                  <span>Auto-plegar al pegar</span>
+                </label>
+              </div>
+            </div>
+            <button type="button" id="btn-clear" class="btn btn-xs btn-icon" title="Limpiar entrada" aria-label="Limpiar entrada"></button>
+            <button type="button" id="btn-input-collapse" class="btn btn-xs btn-icon" title="Plegar panel de entrada" aria-label="Plegar panel de entrada"></button>
           </span>
         </div>
-        <textarea
-          id="trace-input"
-          class="trace-textarea"
-          spellcheck="false"
-          placeholder="Pega una traza (XML, JSON, KV, logs) o arrastra un archivo..."
-        ></textarea>
+        <div id="input-editor-wrap" class="input-editor-wrap">
+          <div id="input-gutter" class="input-gutter" aria-hidden="true">1</div>
+          <textarea
+            id="trace-input"
+            class="trace-textarea"
+            spellcheck="false"
+            wrap="off"
+            placeholder="Pega una traza (XML, JSON, CSV, SQL, logs) o arrastra un archivo..."
+          ></textarea>
+        </div>
+        <div class="input-footer">
+          <span id="input-meta" class="input-footer-meta">0 líneas · 0 B</span>
+          <span id="input-cursor" class="input-footer-meta">Lín 1, Col 1</span>
+          <span class="toolbar-spacer"></span>
+          <button type="button" id="btn-input-wrap" class="viewer-tool-btn" title="Ajuste de línea en la entrada">Wrap</button>
+        </div>
       </section>
 
       <div id="splitter-left" class="splitter" title="Arrastra para redimensionar"></div>
@@ -60,6 +89,7 @@
             <button type="button" class="fmt-pill is-active" data-filter="all">Todo</button>
             <button type="button" class="fmt-pill" data-filter="xml">XML <span class="fmt-pill-count"></span></button>
             <button type="button" class="fmt-pill" data-filter="json">JSON <span class="fmt-pill-count"></span></button>
+            <button type="button" class="fmt-pill" data-filter="csv">CSV <span class="fmt-pill-count"></span></button>
             <button type="button" class="fmt-pill" data-filter="http-log">HTTP/Log <span class="fmt-pill-count"></span></button>
           </div>
           <span class="toolbar-spacer"></span>
@@ -76,9 +106,12 @@
               </select>
             </div>
             <div class="dropdown-wrap viewer-split-btn" id="export-dropdown">
-              <button type="button" id="btn-copy-formatted" class="btn btn-icon viewer-split-main" title="Copiar salida formateada" aria-label="Copiar salida formateada"></button>
-              <button type="button" id="btn-export-menu" class="btn viewer-split-caret" aria-haspopup="true" aria-expanded="false" title="Minificar o exportar"><span class="dropdown-caret">▾</span></button>
+              <button type="button" id="btn-copy-formatted" class="btn viewer-split-main" title="Copiar texto formateado" aria-label="Copiar texto formateado"></button>
+              <button type="button" id="btn-export-menu" class="btn viewer-split-caret" aria-haspopup="true" aria-expanded="false" title="Opciones de copia y exportación"><span class="dropdown-caret">▾</span></button>
               <div id="export-menu" class="dropdown-menu dropdown-menu-right dropdown-menu-compact" role="menu">
+                <button type="button" id="btn-copy-formatted-menu" class="dropdown-item" role="menuitem">
+                  <span class="dropdown-item-title">Copiar formateado</span>
+                </button>
                 <button type="button" id="btn-copy-minified" class="dropdown-item" role="menuitem">
                   <span class="dropdown-item-title">Copiar minificado</span>
                 </button>
@@ -89,6 +122,7 @@
                 <button type="button" class="dropdown-item js-export-ext" data-ext="txt" role="menuitem"><span class="dropdown-item-title">Descargar .txt</span></button>
                 <button type="button" class="dropdown-item js-export-ext" data-ext="json" role="menuitem"><span class="dropdown-item-title">Descargar .json</span></button>
                 <button type="button" class="dropdown-item js-export-ext" data-ext="xml" role="menuitem"><span class="dropdown-item-title">Descargar .xml</span></button>
+                <button type="button" class="dropdown-item js-export-ext" data-ext="csv" role="menuitem"><span class="dropdown-item-title">Descargar .csv</span></button>
               </div>
             </div>
             <div class="viewer-display-tools" role="group" aria-label="Ajustes de lectura">
@@ -99,6 +133,8 @@
                 <option value="tab">Tab</option>
                 <option value="0">0 sp</option>
               </select>
+              <button type="button" id="btn-viewer-find" class="viewer-tool-btn" title="Buscar en el visor (Ctrl+F)" aria-label="Buscar en el visor"></button>
+              <button type="button" id="btn-hide-xml-attrs" class="viewer-tool-btn" title="Ocultar o mostrar atributos XML en el visor">Sin @</button>
               <button type="button" id="btn-word-wrap" class="viewer-tool-btn is-active" title="Ajuste de línea (Word Wrap)">Wrap</button>
               <button type="button" id="btn-font-dec" class="viewer-tool-btn" title="Reducir tamaño de fuente">A-</button>
               <button type="button" id="btn-font-inc" class="viewer-tool-btn" title="Aumentar tamaño de fuente">A+</button>
@@ -106,7 +142,23 @@
           </div>
         </div>
         <div id="viewer-breadcrumb" class="viewer-breadcrumb" hidden></div>
-        <div id="viewer-content" class="viewer-scroll"></div>
+        <div class="viewer-stage">
+          <div id="viewer-find-bar" class="viewer-find-bar" hidden role="search" aria-label="Buscar en el visor">
+            <div class="viewer-find-row">
+              <span id="viewer-find-icon" class="search-box-icon" aria-hidden="true"></span>
+              <input type="text" id="viewer-find-input" class="viewer-find-input" placeholder="Buscar en el visor..." autocomplete="off" spellcheck="false">
+              <span id="viewer-find-count" class="search-inline-count"></span>
+              <button type="button" id="viewer-find-case" class="search-icon-btn" title="Distinguir mayúsculas/minúsculas">Aa</button>
+              <button type="button" id="viewer-find-regex" class="search-icon-btn" title="Expresión regular (Regex)">.*</button>
+              <button type="button" id="viewer-find-filter" class="only-matches-btn" title="Ocultar líneas sin coincidencias">Solo</button>
+              <button type="button" id="viewer-find-prev" class="search-icon-btn" title="Coincidencia anterior (Shift+Enter)">↑</button>
+              <button type="button" id="viewer-find-next" class="search-icon-btn" title="Siguiente coincidencia (Enter)">↓</button>
+              <button type="button" id="viewer-find-close" class="search-icon-btn" title="Cerrar buscador (Esc)">✕</button>
+            </div>
+            <div id="viewer-find-error" class="viewer-find-error" hidden></div>
+          </div>
+          <div id="viewer-content" class="viewer-scroll"></div>
+        </div>
       </section>
 
       <div id="splitter-right" class="splitter" title="Arrastra para redimensionar"></div>
@@ -148,6 +200,8 @@
         <option value="contraste">Alto contraste</option>
       </select>
       <div class="status-shortcuts">
+        <button type="button" id="btn-open-guide" class="status-link" title="Todas las funcionalidades y cómo se usan">Guía</button>
+        <span aria-hidden="true">·</span>
         <button type="button" id="btn-open-palette" class="status-link" title="Paleta de comandos (Ctrl+K)">Ctrl+K comandos</button>
         <span aria-hidden="true">·</span>
         <button type="button" id="btn-open-shortcuts" class="status-link" title="Guía de atajos (?)">? atajos</button>
@@ -301,7 +355,10 @@
     <div class="mmf-modal-card mmf-modal-shortcuts">
       <div class="mmf-modal-header">
         <span>Atajos de teclado</span>
-        <button type="button" class="btn btn-sm js-close-modal">Cerrar</button>
+        <div style="display:flex;gap:6px;">
+          <button type="button" id="btn-shortcuts-to-guide" class="btn btn-sm">Guía completa</button>
+          <button type="button" class="btn btn-sm js-close-modal">Cerrar</button>
+        </div>
       </div>
       <div class="mmf-modal-body shortcuts-body">
         <div class="shortcuts-grid">
@@ -310,7 +367,7 @@
             <div class="shortcut-row"><span>Paleta rápida de comandos</span><kbd>Ctrl+K</kbd></div>
             <div class="shortcut-row"><span>Guía de atajos</span><kbd>?</kbd></div>
             <div class="shortcut-row"><span>Formatear y guardar en historial</span><kbd>Ctrl+Enter</kbd></div>
-            <div class="shortcut-row"><span>Enfocar buscador (Campos o Diff)</span><kbd>Ctrl+F</kbd></div>
+            <div class="shortcut-row"><span>Buscador rápido flotante (Visor o Diff)</span><kbd>Ctrl+F</kbd></div>
             <div class="shortcut-row"><span>Cerrar modal o menú</span><kbd>Esc</kbd></div>
           </div>
           <div class="shortcut-group">
@@ -328,6 +385,36 @@
             <div class="shortcut-row"><span>Menú contextual del bloque</span><kbd>Clic derecho</kbd></div>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Features & Usage Guide Modal -->
+  <div id="modal-guide" class="mmf-modal" role="dialog" aria-modal="true" aria-label="Guía de funcionalidades">
+    <div class="mmf-modal-card mmf-modal-guide">
+      <div class="mmf-modal-header">
+        <span class="guide-modal-title">Guía de funcionalidades y uso</span>
+        <button type="button" class="btn btn-sm js-close-modal">Cerrar</button>
+      </div>
+      <div class="mmf-modal-body guide-modal-body">
+        <div class="guide-toolbar">
+          <div class="diff-search-box guide-search-box">
+            <span id="guide-search-icon" class="search-box-icon" aria-hidden="true"></span>
+            <input type="text" id="guide-search-input" class="search-box-input" placeholder="Filtrar funcionalidades, formatos o atajos..." autocomplete="off" spellcheck="false">
+            <span id="guide-count" class="search-inline-count"></span>
+            <button type="button" id="btn-guide-search-clear" class="search-icon-btn" title="Limpiar filtro">✕</button>
+          </div>
+          <div id="guide-category-pills" class="viewer-format-filter guide-category-pills" role="group" aria-label="Categorías de la guía">
+            <button type="button" class="fmt-pill is-active" data-gcat="all">Todo</button>
+            <button type="button" class="fmt-pill" data-gcat="formatos">Formatos</button>
+            <button type="button" class="fmt-pill" data-gcat="entrada">Entrada</button>
+            <button type="button" class="fmt-pill" data-gcat="visor">Visor</button>
+            <button type="button" class="fmt-pill" data-gcat="analisis">Análisis</button>
+            <button type="button" class="fmt-pill" data-gcat="herramientas">Herramientas</button>
+            <button type="button" class="fmt-pill" data-gcat="atajos">Atajos</button>
+          </div>
+        </div>
+        <div id="guide-content" class="guide-grid"></div>
       </div>
     </div>
   </div>
@@ -360,5 +447,6 @@
   <script src="js/panels.js"></script>
   <script src="js/commands.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/examples-dev.js" data-dev-only></script>
 </body>
 </html>

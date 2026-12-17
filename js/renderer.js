@@ -26,6 +26,8 @@
     };
     var _rawEmbeddedIds = new Set();
     var _decodedB64NodeIds = new Set();
+    var _compactCsvIds = new Set();
+    var _stackOnlyAppIds = new Set();
     var _bookmarkedKeys = new Set();
     var _selectedNodeId = null;
     var _lastSearch = null;
@@ -64,7 +66,7 @@
 
       var html = renderFilteredSegments(traceAst, _options.viewFilter);
       if (html.length === 0) {
-        var filterLabel = _options.viewFilter === 'xml' ? 'XML' : _options.viewFilter === 'json' ? 'JSON' : 'HTTP/Log';
+        var filterLabel = _options.viewFilter === 'xml' ? 'XML' : _options.viewFilter === 'json' ? 'JSON' : _options.viewFilter === 'csv' ? 'CSV' : 'HTTP/Log';
         container.innerHTML =
           '<div class="viewer-empty">' +
           '<div class="viewer-empty-title">Sin bloques ' + filterLabel + '</div>' +
@@ -102,19 +104,21 @@
       if (vf === 'http-log') {
         for (var h = 0; h < traceAst.segments.length; h++) {
           var segH = traceAst.segments[h];
-          if (segH.type === 'http-block' || segH.type === 'log-line' || segH.type === 'kv-block') {
+          if (segH.type === 'http-block' || segH.type === 'log-line' || segH.type === 'kv-block' || segH.type === 'sql-block' || segH.type === 'stacktrace-block') {
             html.push(renderSegment(segH, 0));
           }
         }
         return html;
       }
 
-      // 'xml' or 'json': render matching top-level segments AND extract matching embedded blocks
+      // 'xml', 'json' or 'csv': render matching top-level segments AND extract matching embedded blocks
       for (var s = 0; s < traceAst.segments.length; s++) {
         var seg = traceAst.segments[s];
         if (vf === 'xml' && seg.type === 'xml-block') {
           html.push(renderSegment(seg, 0));
         } else if (vf === 'json' && seg.type === 'json-block') {
+          html.push(renderSegment(seg, 0));
+        } else if (vf === 'csv' && seg.type === 'csv-block') {
           html.push(renderSegment(seg, 0));
         }
       }
@@ -151,6 +155,8 @@
             return renderXmlNode(n, 0);
           })
           .join('');
+      } else if (emb.format === 'csv' && emb.rows) {
+        bodyHtml = renderCsvRows(emb, 0, _compactCsvIds.has(emb.id));
       }
       if (!bodyHtml) return '';
 
@@ -289,6 +295,15 @@
       if (seg.type === 'kv-block') {
         return renderKvBlockSegment(seg, depth);
       }
+      if (seg.type === 'csv-block') {
+        return renderCsvBlockSegment(seg, depth);
+      }
+      if (seg.type === 'sql-block') {
+        return renderSqlBlockSegment(seg, depth);
+      }
+      if (seg.type === 'stacktrace-block') {
+        return renderStackTraceSegment(seg, depth);
+      }
       if (seg.type === 'log-line') {
         return renderLogLine(seg, depth);
       }
@@ -325,6 +340,121 @@
         (hasPairs ? '<div class="mmf-children" style="--scope-ch:' + indentCh(depth) + 'ch">' + bodyHtml + '</div>' : '') +
         '</div>'
       );
+    }
+
+    function csvDelimLabel(delim) {
+      if (delim === '\t') return 'Tab';
+      if (delim === ';') return 'sep. ";"';
+      if (delim === '|') return 'sep. "|"';
+      return 'sep. ","';
+    }
+
+    function renderCsvBlockSegment(seg, depth) {
+      var rows = seg.rows || [];
+      var hasBody = rows.length > 0 || !!seg.headerRow;
+      var cls = 'mmf-segment mmf-seg-csv mmf-node' + (hasBody ? ' is-collapsible' : '');
+      var toggleHtml = hasBody
+        ? '<button type="button" class="mmf-toggle" title="Colapsar/Expandir bloque CSV">' + MMF.icons.chevron + '</button>'
+        : '<span class="mmf-toggle-spacer"></span>';
+      var badgeText = seg.delimiter === '\t' ? 'TSV' : 'CSV';
+      var isCompact = _compactCsvIds.has(seg.id);
+      var colCount = (seg.headers && seg.headers.length) || 0;
+
+      var headerLine = makeLine(
+        'mmf-selectable',
+        'data-node-id="' + seg.id + '"',
+        depth,
+        toggleHtml +
+        '<span class="mmf-inline-badge badge-fmt-csv">' + badgeText + '</span>' +
+        ' <span class="tok-punct">· ' + rows.length + '×' + colCount + ' · ' + csvDelimLabel(seg.delimiter) + '</span>' +
+        '<span class="mmf-csv-hdr-actions">' +
+        '<button type="button" class="mmf-mini-btn js-toggle-csv-align" data-csv-id="' + seg.id + '" title="Alternar alineación de columnas">' + (isCompact ? 'Alinear' : 'Compacto') + '</button>' +
+        '<button type="button" class="mmf-mini-btn js-copy-block" data-block-id="' + seg.id + '" title="Copiar CSV formateado">Copiar</button>' +
+        '</span>' +
+        (hasBody ? '<span class="mmf-summary"> (' + rows.length + ' filas colapsadas)</span>' : '')
+      );
+
+      var bodyHtml = hasBody ? renderCsvRows(seg, depth + 1, isCompact) : '';
+      return (
+        '<div class="' + cls + '" data-node-id="' + seg.id + '" data-depth="' + depth + '">' +
+        headerLine +
+        (hasBody ? '<div class="mmf-children" style="--scope-ch:' + indentCh(depth) + 'ch">' + bodyHtml + '</div>' : '') +
+        '</div>'
+      );
+    }
+
+    function renderCsvRows(csvObj, depth, isCompact) {
+      var delim = csvObj.delimiter || ',';
+      var allRows = [];
+      if (csvObj.headerRow) allRows.push(csvObj.headerRow);
+      var dataRows = csvObj.rows || [];
+      for (var r = 0; r < dataRows.length; r++) allRows.push(dataRows[r]);
+      if (allRows.length === 0) return '';
+
+      var colCount = allRows[0].cells ? allRows[0].cells.length : 0;
+      var widths = [];
+      var dispGrid = new Array(allRows.length);
+      for (var c = 0; c < colCount; c++) widths.push(0);
+      for (var r2 = 0; r2 < allRows.length; r2++) {
+        var cells2 = allRows[r2].cells || [];
+        var dispRow = new Array(cells2.length);
+        for (var c2 = 0; c2 < cells2.length; c2++) {
+          var tokStr = MMF.csvEscape(cells2[c2].value, delim);
+          dispRow[c2] = tokStr;
+          if (!isCompact && tokStr.length > widths[c2]) {
+            widths[c2] = Math.min(40, tokStr.length);
+          }
+        }
+        dispGrid[r2] = dispRow;
+      }
+
+      var delimVisual = delim === '\t' ? ' ⇥ ' : delim;
+      return allRows
+        .map(function (row, rIdx) {
+          var cells = row.cells || [];
+          var rowTokens = dispGrid[rIdx];
+          var cellsHtml = cells
+            .map(function (cell, idx) {
+              var disp = rowTokens[idx];
+              var colorCls = 'tok-csv-c' + (idx % 6);
+              var titleTxt = (cell.isHeader ? 'Columna ' + (idx + 1) + ': ' : cell.header + ': ') + cell.value;
+              var span =
+                '<span class="mmf-csv-cell mmf-selectable ' + colorCls + '" data-node-id="' + cell.id + '" title="' + MMF.escapeHtml(titleTxt) + '">' +
+                MMF.escapeHtml(disp) +
+                '</span>';
+              if (idx < cells.length - 1) {
+                span += '<span class="tok-csv-delim">' + MMF.escapeHtml(delimVisual) + '</span>';
+                if (!isCompact) {
+                  var padCount = Math.max(0, widths[idx] - disp.length) + 1;
+                  span += '<span class="tok-csv-pad">' + new Array(padCount + 1).join(' ') + '</span>';
+                }
+              }
+              return span;
+            })
+            .join('');
+
+          var enhancements = '';
+          if (!row.isHeader) {
+            for (var ce = 0; ce < cells.length; ce++) {
+              if (cells[ce].embedded || cells[ce].base64Candidate) {
+                enhancements += renderValueEnhancements(cells[ce], cells[ce].value, depth + 1);
+              }
+            }
+          }
+
+          return (
+            '<div class="mmf-node" data-node-id="' + row.id + '" data-depth="' + depth + '">' +
+            makeLine(
+              'mmf-selectable' + (row.isHeader ? ' mmf-csv-header-line' : ''),
+              'data-node-id="' + row.id + '" data-depth="' + depth + '"',
+              depth,
+              '<span class="mmf-toggle-spacer"></span>' + cellsHtml
+            ) +
+            enhancements +
+            '</div>'
+          );
+        })
+        .join('');
     }
 
     function renderHttpSegment(seg, depth) {
@@ -400,6 +530,201 @@
           '<span class="mmf-toggle-spacer"></span>' + highlighted
         ) +
         kvEnhancements +
+        '</div>'
+      );
+    }
+
+    function highlightSqlLineHtml(line) {
+      var s = String(line || '');
+      var out = [];
+      var i = 0;
+      var n = s.length;
+      var kwRe = /^(?:SELECT|DISTINCT|FROM|WHERE|AND|OR|ON|AS|INNER|LEFT|RIGHT|FULL|CROSS|OUTER|JOIN|GROUP|BY|HAVING|ORDER|ASC|DESC|UNION|ALL|INSERT|INTO|VALUES|UPDATE|SET|DELETE|MERGE|USING|WHEN|MATCHED|THEN|LIMIT|OFFSET|FETCH|FIRST|ROWS|ONLY|CASE|END|ELSE|NOT|IN|IS|NULL|EXISTS|BETWEEN|LIKE|ILIKE|TRUE|FALSE)$/i;
+      var fnRe = /^(?:COUNT|SUM|AVG|MIN|MAX|COALESCE|LOWER|UPPER|TRIM|SUBSTR|SUBSTRING|NOW|CURRENT_TIMESTAMP|CAST|NVL|DECODE)$/i;
+
+      while (i < n) {
+        var c = s.charAt(i);
+        if (c === '-' && i + 1 < n && s.charAt(i + 1) === '-') {
+          out.push('<span class="tok-sql-comment">' + MMF.escapeHtml(s.slice(i)) + '</span>');
+          break;
+        }
+        if (c === "'") {
+          var stStart = i;
+          i += 1;
+          while (i < n) {
+            if (s.charAt(i) === "'") {
+              if (i + 1 < n && s.charAt(i + 1) === "'") { i += 2; continue; }
+              i += 1;
+              break;
+            }
+            i += 1;
+          }
+          out.push('<span class="tok-sql-str">' + MMF.escapeHtml(s.slice(stStart, i)) + '</span>');
+          continue;
+        }
+        if (c === '?' || (c === '$' && i + 1 < n && /[0-9]/.test(s.charAt(i + 1)))) {
+          var pStart = i;
+          i += 1;
+          if (c === '$') { while (i < n && /[0-9]/.test(s.charAt(i))) i++; }
+          out.push('<span class="tok-sql-param">' + MMF.escapeHtml(s.slice(pStart, i)) + '</span>');
+          continue;
+        }
+        if (/[A-Za-z_]/.test(c)) {
+          var wStart = i;
+          i += 1;
+          while (i < n && /[A-Za-z0-9_$]/.test(s.charAt(i))) i++;
+          var word = s.slice(wStart, i);
+          if (kwRe.test(word)) out.push('<span class="tok-sql-kw">' + MMF.escapeHtml(word) + '</span>');
+          else if (fnRe.test(word)) out.push('<span class="tok-sql-fn">' + MMF.escapeHtml(word) + '</span>');
+          else out.push(MMF.escapeHtml(word));
+          continue;
+        }
+        if (/[0-9]/.test(c)) {
+          var nuStart = i;
+          i += 1;
+          while (i < n && /[0-9.]/.test(s.charAt(i))) i++;
+          out.push('<span class="tok-sql-num">' + MMF.escapeHtml(s.slice(nuStart, i)) + '</span>');
+          continue;
+        }
+        if (/[(),;*=<>.]/.test(c)) {
+          out.push('<span class="tok-punct">' + MMF.escapeHtml(c) + '</span>');
+        } else {
+          out.push(MMF.escapeHtml(c));
+        }
+        i += 1;
+      }
+      return out.join('');
+    }
+
+    function renderSqlLines(sqlObj, depth) {
+      var rawSql = sqlObj.rawSql || sqlObj.decodedText || '';
+      var formatted = MMF.formatter.formatSql ? MMF.formatter.formatSql(rawSql, _options.indent, false) : rawSql;
+      var lines = formatted.split('\n');
+      var html = lines
+        .map(function (ln) {
+          return makeLine('', '', depth, '<span class="mmf-toggle-spacer"></span>' + highlightSqlLineHtml(ln));
+        })
+        .join('');
+
+      var params = sqlObj.params || [];
+      if (params.length > 0) {
+        html += '<div class="mmf-sql-params-sep">' + params
+          .map(function (p) {
+            return makeLine(
+              'mmf-selectable',
+              'data-node-id="' + p.id + '" data-depth="' + depth + '"',
+              depth,
+              '<span class="mmf-toggle-spacer"></span>' +
+              '<span class="tok-sql-param">?' + p.index + '</span>' +
+              ' <span class="tok-punct">[' + MMF.escapeHtml(p.sqlType) + '] = </span>' +
+              '<span class="' + (p.sqlType === 'NULL' ? 'tok-json-null' : 'tok-sql-str') + '">' + MMF.escapeHtml(p.value) + '</span>'
+            );
+          })
+          .join('') + '</div>';
+      }
+      return html;
+    }
+
+    function renderSqlBlockSegment(seg, depth) {
+      var tables = seg.tables || [];
+      var params = seg.params || [];
+      var tblSummary = tables.length > 0 ? ' · ' + MMF.escapeHtml(tables.slice(0, 3).join(', ')) : '';
+      var parSummary = params.length > 0 ? ' · ' + params.length + (params.length === 1 ? ' param' : ' params') : '';
+      var headerLine = makeLine(
+        'mmf-selectable',
+        'data-node-id="' + seg.id + '"',
+        depth,
+        '<button type="button" class="mmf-toggle" title="Colapsar/Expandir consulta SQL">' + MMF.icons.chevron + '</button>' +
+        '<span class="mmf-inline-badge badge-fmt-sql">SQL · ' + MMF.escapeHtml(seg.operation || 'QUERY') + '</span>' +
+        '<span class="tok-punct">' + tblSummary + parSummary + '</span>' +
+        '<span class="mmf-csv-hdr-actions">' +
+        (params.length > 0
+          ? '<button type="button" class="mmf-mini-btn js-copy-sql-exec" data-sql-id="' + seg.id + '" title="Copiar SQL con parámetros sustituidos">SQL ejecutable</button>'
+          : '') +
+        '<button type="button" class="mmf-mini-btn js-copy-block" data-block-id="' + seg.id + '" title="Copiar SQL formateado">Copiar</button>' +
+        '</span>' +
+        '<span class="mmf-summary"> (SQL colapsado)</span>'
+      );
+
+      return (
+        '<div class="mmf-segment mmf-seg-sql mmf-node is-collapsible" data-node-id="' + seg.id + '" data-depth="' + depth + '">' +
+        headerLine +
+        '<div class="mmf-children" style="--scope-ch:' + indentCh(depth) + 'ch">' +
+        renderSqlLines(seg, depth + 1) +
+        '</div>' +
+        '</div>'
+      );
+    }
+
+    function formatStackFrameHtml(frame) {
+      var txt = frame.text || '';
+      if (frame.location) {
+        var idx = txt.indexOf(frame.location);
+        if (idx !== -1) {
+          return (
+            MMF.escapeHtml(txt.slice(0, idx)) +
+            '<span class="mmf-stack-loc">' + MMF.escapeHtml(frame.location) + '</span>' +
+            MMF.escapeHtml(txt.slice(idx + frame.location.length))
+          );
+        }
+      }
+      return MMF.escapeHtml(txt);
+    }
+
+    function renderStackTraceSegment(seg, depth) {
+      var onlyApp = _stackOnlyAppIds.has(seg.id);
+      var hasFw = (seg.frameworkFrameCount || 0) > 0;
+      var cls = 'mmf-segment mmf-seg-stack mmf-node is-collapsible' + (onlyApp ? ' mmf-stack-only-app' : '');
+
+      var headerLine = makeLine(
+        'mmf-selectable',
+        'data-node-id="' + seg.id + '"',
+        depth,
+        '<button type="button" class="mmf-toggle" title="Colapsar/Expandir Stack Trace">' + MMF.icons.chevron + '</button>' +
+        '<span class="mmf-inline-badge badge-fmt-stack">Stack · ' + MMF.escapeHtml(seg.runtime || 'Error') + '</span>' +
+        ' <span class="mmf-stack-exc">' + MMF.escapeHtml(MMF.truncate(seg.rootCause || seg.exceptionType || '', 64)) + '</span>' +
+        '<span class="mmf-csv-hdr-actions">' +
+        (hasFw
+          ? '<button type="button" class="mmf-mini-btn js-toggle-stack-fw" data-stack-id="' + seg.id + '" title="Ocultar o mostrar frames de librerías/framework">' +
+            (onlyApp ? 'Todos (' + seg.totalFrames + ')' : 'Solo app (' + seg.appFrameCount + ')') +
+            '</button>'
+          : '') +
+        '<button type="button" class="mmf-mini-btn js-copy-block" data-block-id="' + seg.id + '" title="Copiar Stack Trace">Copiar</button>' +
+        '</span>' +
+        '<span class="mmf-summary"> (' + (seg.totalFrames || 0) + ' frames)</span>'
+      );
+
+      var secHtml = (seg.sections || [])
+        .map(function (sec) {
+          var headCls = sec.isCause ? 'mmf-stack-cause' : 'mmf-stack-exc';
+          var headLine = makeLine(
+            'mmf-selectable',
+            'data-node-id="' + sec.id + '" data-depth="' + (depth + 1) + '"',
+            depth + 1,
+            '<span class="mmf-toggle-spacer"></span>' +
+            '<span class="' + headCls + '">' + MMF.escapeHtml(sec.headerLine) + '</span>'
+          );
+          var framesHtml = (sec.frames || [])
+            .map(function (fr) {
+              var fwLineCls = fr.isFramework ? ' mmf-line-fw' : '';
+              var fwSpanCls = fr.isFramework ? 'mmf-stack-frame-fw' : 'mmf-stack-frame-app';
+              return makeLine(
+                'mmf-selectable' + fwLineCls,
+                'data-node-id="' + fr.id + '" data-depth="' + (depth + 2) + '"',
+                depth + 2,
+                '<span class="mmf-toggle-spacer"></span>' +
+                '<span class="' + fwSpanCls + '">' + formatStackFrameHtml(fr) + '</span>'
+              );
+            })
+            .join('');
+          return '<div class="mmf-node" data-node-id="' + sec.id + '">' + headLine + framesHtml + '</div>';
+        })
+        .join('');
+
+      return (
+        '<div class="' + cls + '" data-node-id="' + seg.id + '" data-depth="' + depth + '">' +
+        headerLine +
+        '<div class="mmf-children" style="--scope-ch:' + indentCh(depth) + 'ch">' + secHtml + '</div>' +
         '</div>'
       );
     }
@@ -595,6 +920,7 @@
           children[0].text.indexOf('\n') === -1
         ) {
           var tNode = children[0];
+          var valCls = 'tok-xml-text' + (attrsHtml ? ' tok-xml-leaf-val' : '') + ' mmf-selectable';
           return makeLine(
             'mmf-selectable',
             'data-node-id="' + node.id + '" data-depth="' + depth + '"',
@@ -603,7 +929,7 @@
             '<span class="tok-punct">&lt;</span><span class="tok-xml-tag">' + MMF.escapeHtml(node.tag) + '</span>' +
             attrsHtml +
             '<span class="tok-punct">&gt;</span>' +
-            '<span class="tok-xml-text mmf-selectable" data-node-id="' + tNode.id + '">' + MMF.escapeHtml(tNode.text.trim()) + '</span>' +
+            '<span class="' + valCls + '" data-node-id="' + tNode.id + '">' + MMF.escapeHtml(tNode.text.trim()) + '</span>' +
             '<span class="tok-punct">&lt;/</span><span class="tok-xml-tag">' + MMF.escapeHtml(node.tag) + '</span><span class="tok-punct">&gt;</span>' +
             repairedBadge
           );
@@ -657,7 +983,13 @@
 
     function renderXmlAttributes(attrs) {
       if (!attrs || attrs.length === 0) return '';
-      return attrs
+      var tip = attrs
+        .map(function (a) {
+          var q = a.quote || '"';
+          return a.name + '=' + q + a.value + q;
+        })
+        .join(' ');
+      var inner = attrs
         .map(function (a) {
           var q = a.quote || '"';
           var jwtBadge = MMF.decoders.tryDecodeJwt(a.value) ? ' <span class="mmf-inline-badge badge-jwt">JWT</span>' : '';
@@ -671,6 +1003,12 @@
           );
         })
         .join('');
+      return (
+        '<span class="mmf-xml-attrs-wrap" title="' + MMF.escapeHtml(tip) + '">' +
+        '<span class="mmf-xml-attrs-list">' + inner + '</span>' +
+        '<span class="mmf-xml-attrs-dot" aria-hidden="true"></span>' +
+        '</span>'
+      );
     }
 
     function renderXmlAttrEmbeddedBoxes(attrs, depth) {
@@ -727,6 +1065,16 @@
           })
           .join('');
 
+        var eventHints = [];
+        for (var eh = 0; eh < entries.length && eventHints.length < 3; eh++) {
+          var eKey = entries[eh].key;
+          var eValNode = entries[eh].valueNode;
+          if (/^(?:level|severity|estado|status|service|servicio|message|msg|event|error)$/i.test(eKey) && eValNode && eValNode.value !== undefined && eValNode.value !== null) {
+            eventHints.push(MMF.escapeHtml(MMF.truncate(String(eValNode.value), 26)));
+          }
+        }
+        var hintSuffix = eventHints.length > 0 ? ' · ' + eventHints.join(' · ') : '';
+
         var openObjLine = makeLine(
           'mmf-selectable',
           'data-node-id="' + node.id + '"',
@@ -735,7 +1083,7 @@
           (keyHtmlPrefix || '') +
           '<span class="tok-punct">{</span>' +
           repairedBadge +
-          '<span class="mmf-summary"> ' + entries.length + (entries.length === 1 ? ' clave' : ' claves') + ' <span class="tok-punct">}</span>' + commaHtml + '</span>'
+          '<span class="mmf-summary"> ' + entries.length + (entries.length === 1 ? ' clave' : ' claves') + hintSuffix + ' <span class="tok-punct">}</span>' + commaHtml + '</span>'
         );
         var closeObjLine = makeLine(
           'mmf-close-line',
@@ -881,7 +1229,7 @@
         'url-encoded': 'URL-encoded',
         'xml-attr': 'atributo',
         'base64': 'Base64',
-        'delimited': !emb.delimiter || emb.delimiter === '\n' ? 'líneas' : 'sep. "' + emb.delimiter + '"',
+        'delimited': !emb.delimiter || emb.delimiter === '\n' ? 'líneas' : csvDelimLabel(emb.delimiter),
         'plain': 'plano'
       };
       var fmtLabel =
@@ -893,7 +1241,11 @@
               ? 'Query String'
               : emb.format === 'kv-list'
                 ? 'Clave=Valor'
-                : 'Contenido embebido';
+                : emb.format === 'csv'
+                  ? (emb.delimiter === '\t' ? 'TSV embebido' : 'CSV embebido')
+                  : emb.format === 'sql'
+                    ? 'SQL embebido · ' + (emb.operation || 'QUERY')
+                    : 'Contenido embebido';
       var encLabel = encMap[emb.encoding] || emb.encoding;
 
       var bodyHtml = '';
@@ -912,6 +1264,10 @@
         bodyHtml = renderQueryStringPairs(emb);
       } else if (emb.format === 'kv-list' && emb.pairs) {
         bodyHtml = renderKvPairs(emb.pairs, 0);
+      } else if (emb.format === 'csv' && emb.rows) {
+        bodyHtml = renderCsvRows(emb, 0, _compactCsvIds.has(emb.id));
+      } else if (emb.format === 'sql') {
+        bodyHtml = renderSqlLines(emb, 0);
       } else {
         bodyHtml = '<pre class="mmf-embed-raw">' + MMF.escapeHtml(emb.decodedText) + '</pre>';
       }
@@ -923,6 +1279,9 @@
         '<span class="mmf-embed-badge badge-fmt-' + emb.format + '">' + fmtLabel + ' · ' + encLabel + '</span>' +
         '<span class="mmf-summary"> (bloque colapsado)</span>' +
         '<span class="mmf-embed-actions">' +
+        (emb.format === 'csv' && !isRaw
+          ? '<button type="button" class="mmf-mini-btn js-toggle-csv-align" data-csv-id="' + emb.id + '" title="Alternar alineación de columnas">' + (_compactCsvIds.has(emb.id) ? 'Alinear' : 'Compacto') + '</button>'
+          : '') +
         '<button type="button" class="mmf-mini-btn js-toggle-raw" data-emb-id="' + emb.id + '">' + (isRaw ? 'Formateado' : 'Raw') + '</button>' +
         '<button type="button" class="mmf-mini-btn js-copy-emb" data-emb-id="' + emb.id + '" title="Copiar bloque formateado">Copiar</button>' +
         '<button type="button" class="mmf-mini-btn js-min-block" data-block-id="' + emb.id + '" title="Copiar bloque minificado">Min</button>' +
@@ -970,7 +1329,7 @@
     function renderBase64Widget(hostNode, depth) {
       var info = hostNode.base64Candidate;
       var isDecoded = _decodedB64NodeIds.has(hostNode.id);
-      var kindLabel = info.decodedKind === 'json' ? 'JSON' : info.decodedKind === 'xml' ? 'XML' : 'Texto';
+      var kindLabel = info.decodedKind === 'json' ? 'JSON' : info.decodedKind === 'xml' ? 'XML' : info.decodedKind === 'csv' ? 'CSV' : 'Texto';
 
       var contentHtml = '';
       if (isDecoded) {
@@ -984,6 +1343,8 @@
                 return renderXmlNode(n, 0);
               })
               .join('');
+          } else if (sub.format === 'csv' && sub.rows) {
+            contentHtml = renderCsvRows(sub, 0, _compactCsvIds.has(sub.id));
           }
         } else {
           contentHtml = '<pre class="mmf-embed-raw">' + MMF.escapeHtml(info.decodedText) + '</pre>';
@@ -1063,6 +1424,40 @@
           e.stopPropagation();
           var nodeEl = toggleBtn.closest('.mmf-node.is-collapsible');
           if (nodeEl) nodeEl.classList.toggle('is-collapsed');
+          return;
+        }
+
+        var csvAlignBtn = e.target.closest('.js-toggle-csv-align');
+        if (csvAlignBtn) {
+          e.stopPropagation();
+          var csvId = csvAlignBtn.getAttribute('data-csv-id');
+          if (_compactCsvIds.has(csvId)) _compactCsvIds.delete(csvId);
+          else _compactCsvIds.add(csvId);
+          preserveScrollRerender();
+          return;
+        }
+
+        var sqlExecBtn = e.target.closest('.js-copy-sql-exec');
+        if (sqlExecBtn) {
+          e.stopPropagation();
+          var sqlId = sqlExecBtn.getAttribute('data-sql-id');
+          var sqlNode = _traceAst && _traceAst.nodeMap[sqlId];
+          if (sqlNode && MMF.formatter.buildExecutableSql) {
+            var execTxt = MMF.formatter.buildExecutableSql(sqlNode, { indent: _options.indent });
+            MMF.copyToClipboard(execTxt).then(function () {
+              if (_options.onToast) _options.onToast('SQL ejecutable copiado');
+            });
+          }
+          return;
+        }
+
+        var stkFwBtn = e.target.closest('.js-toggle-stack-fw');
+        if (stkFwBtn) {
+          e.stopPropagation();
+          var stkId = stkFwBtn.getAttribute('data-stack-id');
+          if (_stackOnlyAppIds.has(stkId)) _stackOnlyAppIds.delete(stkId);
+          else _stackOnlyAppIds.add(stkId);
+          preserveScrollRerender();
           return;
         }
 
@@ -1422,6 +1817,14 @@
         else if (cur.type === 'embedded-block') label = (cur.format === 'kv-list' ? 'KV' : cur.format.toUpperCase()) + ' emb.';
         else if (cur.type === 'http-block') label = 'HTTP';
         else if (cur.type === 'kv-block') label = 'Clave=Valor';
+        else if (cur.type === 'csv-block') label = cur.delimiter === '\t' ? 'TSV' : 'CSV';
+        else if (cur.type === 'csv-row') label = cur.isHeader ? 'Cabecera' : 'Fila ' + cur.rowIndex;
+        else if (cur.type === 'csv-cell') label = cur.header;
+        else if (cur.type === 'sql-block') label = 'SQL · ' + (cur.operation || 'QUERY');
+        else if (cur.type === 'sql-param') label = '?' + cur.index + ' (' + cur.sqlType + ')';
+        else if (cur.type === 'stacktrace-block') label = 'Stack · ' + (cur.runtime || 'Error');
+        else if (cur.type === 'stack-section') label = cur.exceptionType || 'Excepción';
+        else if (cur.type === 'stack-frame') label = cur.location || 'Frame';
         else if (cur.type === 'http-header') label = cur.name;
         else if (cur.type === 'log-line') label = 'Log L' + cur.line;
         else if (cur.type === 'log-kv' || cur.type === 'query-param' || cur.type === 'kv-pair') label = cur.key;
@@ -1453,6 +1856,9 @@
           cur.type === 'json-array' ||
           cur.type === 'http-block' ||
           cur.type === 'kv-block' ||
+          cur.type === 'csv-block' ||
+          cur.type === 'sql-block' ||
+          cur.type === 'stacktrace-block' ||
           cur.type === 'xml-block' ||
           cur.type === 'json-block'
         ) {
@@ -1561,6 +1967,8 @@
     function resetState() {
       _rawEmbeddedIds.clear();
       _decodedB64NodeIds.clear();
+      _compactCsvIds.clear();
+      _stackOnlyAppIds.clear();
       _bookmarkedKeys.clear();
       _selectedNodeId = null;
       _lastSearch = null;
@@ -1571,8 +1979,157 @@
       notifyBookmarksChange();
     }
 
+    function renderLargeTrace(container, state, callbacks) {
+      _container = container;
+      _traceAst = null;
+      _hoverBlockEl = null;
+      if (!container || !state || !MMF.largeTrace) return;
+
+      var cb = callbacks || {};
+      var slice = MMF.largeTrace.getLineSlice(state.raw, state.lineStarts, state.startLine, state.chunkCount);
+      var infoMeta =
+        MMF.formatBytes(state.bytes || 0) +
+        ' · ' +
+        slice.totalLines +
+        ' líneas · Mostrando ' +
+        slice.startLine +
+        '–' +
+        slice.endLine;
+
+      var linesHtml = new Array(slice.lines.length);
+      for (var i = 0; i < slice.lines.length; i++) {
+        var ln = slice.lines[i];
+        linesHtml[i] =
+          '<div class="mmf-line mmf-lt-line" data-line-num="' + ln.lineNum + '">' +
+          '<span class="mmf-ln">' + ln.lineNum + '</span>' +
+          '<span class="mmf-code">' + MMF.escapeHtml(ln.text) + '</span>' +
+          '</div>';
+      }
+
+      var prevBtns = slice.hasPrev
+        ? '<button type="button" class="btn btn-xs js-lt-top" title="Volver a la línea 1">Inicio</button>' +
+          '<button type="button" class="btn btn-xs js-lt-prev" title="Cargar bloque anterior">-300</button>'
+        : '';
+      var moreBtn = slice.hasMore
+        ? '<button type="button" class="btn btn-xs js-lt-more" title="Cargar 300 líneas más">Cargar +300</button>'
+        : '';
+
+      var footerHtml = slice.hasMore
+        ? '<div class="large-trace-footer">' +
+          '<button type="button" class="btn btn-sm js-lt-more">Cargar +300 líneas</button>' +
+          '<button type="button" class="btn btn-sm js-lt-more-big">Cargar +1500 líneas</button>' +
+          (slice.hasPrev ? '<button type="button" class="btn btn-sm js-lt-top">Ir al inicio</button>' : '') +
+          '</div>'
+        : '';
+
+      container.innerHTML =
+        '<div class="large-trace-banner">' +
+        '<div class="large-trace-info">' +
+        '<span class="large-trace-title">Traza grande · Modo ligero activo</span>' +
+        '<span class="large-trace-meta">' + MMF.escapeHtml(infoMeta) + '</span>' +
+        '</div>' +
+        '<div class="large-trace-actions">' +
+        prevBtns +
+        moreBtn +
+        '<span class="large-trace-goto-wrap">' +
+        '<input type="number" class="input large-trace-goto js-lt-goto-input" min="1" max="' + slice.totalLines + '" placeholder="Línea..." aria-label="Ir a línea">' +
+        '<button type="button" class="btn btn-xs js-lt-goto-btn">Ir</button>' +
+        '</span>' +
+        '<button type="button" class="btn btn-xs btn-primary js-lt-force-full" title="Parsear y colorear toda la traza (puede tardar en trazas muy grandes)">Analizar completo</button>' +
+        '</div>' +
+        '</div>' +
+        '<div class="mmf-lt-lines">' + linesHtml.join('') + '</div>' +
+        footerHtml;
+
+      var topBtns = container.querySelectorAll('.js-lt-top');
+      for (var t = 0; t < topBtns.length; t++) {
+        topBtns[t].addEventListener('click', function () {
+          if (typeof cb.onGoToTop === 'function') cb.onGoToTop();
+        });
+      }
+      var prevEls = container.querySelectorAll('.js-lt-prev');
+      for (var p = 0; p < prevEls.length; p++) {
+        prevEls[p].addEventListener('click', function () {
+          if (typeof cb.onLoadPrev === 'function') cb.onLoadPrev();
+        });
+      }
+      var moreEls = container.querySelectorAll('.js-lt-more');
+      for (var m = 0; m < moreEls.length; m++) {
+        moreEls[m].addEventListener('click', function () {
+          if (typeof cb.onLoadMore === 'function') cb.onLoadMore(300);
+        });
+      }
+      var bigEls = container.querySelectorAll('.js-lt-more-big');
+      for (var b = 0; b < bigEls.length; b++) {
+        bigEls[b].addEventListener('click', function () {
+          if (typeof cb.onLoadMore === 'function') cb.onLoadMore(1500);
+        });
+      }
+      var gotoInp = container.querySelector('.js-lt-goto-input');
+      var gotoBtn = container.querySelector('.js-lt-goto-btn');
+      function triggerGoto() {
+        if (!gotoInp || typeof cb.onGotoLine !== 'function') return;
+        var num = parseInt(gotoInp.value, 10);
+        if (!isNaN(num) && num >= 1) cb.onGotoLine(num);
+      }
+      if (gotoBtn) gotoBtn.addEventListener('click', triggerGoto);
+      if (gotoInp) {
+        gotoInp.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            triggerGoto();
+          }
+        });
+      }
+      var fullBtn = container.querySelector('.js-lt-force-full');
+      if (fullBtn) {
+        fullBtn.addEventListener('click', function () {
+          if (typeof cb.onForceFull === 'function') cb.onForceFull();
+        });
+      }
+      notifyBookmarksChange();
+    }
+
+    function highlightLargeTraceSearch(container, query, opts, activeLineNum) {
+      if (!container) return;
+      MMF.clearDomMarks(container);
+      var prev = container.querySelectorAll('.mmf-lt-line.is-search-match, .mmf-lt-line.is-search-active');
+      for (var i = 0; i < prev.length; i++) {
+        prev[i].classList.remove('is-search-match', 'is-search-active');
+      }
+
+      var q = String(query || '').trim();
+      var regex = q ? MMF.buildHighlightRegex(q, opts || {}) : null;
+      var lines = container.querySelectorAll('.mmf-lt-line');
+      var activeEl = null;
+
+      for (var j = 0; j < lines.length; j++) {
+        var lineEl = lines[j];
+        var num = parseInt(lineEl.getAttribute('data-line-num') || '0', 10);
+        var codeEl = lineEl.querySelector('.mmf-code');
+        if (regex && codeEl) {
+          regex.lastIndex = 0;
+          if (regex.test(codeEl.textContent || '')) {
+            lineEl.classList.add('is-search-match');
+            regex.lastIndex = 0;
+            MMF.applyDomMarks(codeEl, regex);
+          }
+        }
+        if (activeLineNum && num === activeLineNum) {
+          lineEl.classList.add('is-search-active');
+          activeEl = lineEl;
+        }
+      }
+
+      if (activeEl) {
+        activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+
     return {
       render: render,
+      renderLargeTrace: renderLargeTrace,
+      highlightLargeTraceSearch: highlightLargeTraceSearch,
       expandAll: expandAll,
       collapseAll: collapseAll,
       collapseToLevel: collapseToLevel,

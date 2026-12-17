@@ -245,7 +245,308 @@
     if (emb.format === 'kv-list' && emb.pairs) {
       return formatKvPairList(emb.pairs, emb.delimiter, indentStr, minify, expandEmbedded, expandBase64, sortKeys);
     }
+    if (emb.format === 'csv' && emb.rows) {
+      return formatCsvTable(emb, minify);
+    }
+    if (emb.format === 'sql') {
+      return formatSqlText(emb.rawSql || emb.decodedText || '', indentStr, minify);
+    }
     return emb.decodedText || null;
+  }
+
+  var SQL_UPPER_KW = {
+    SELECT: 1, DISTINCT: 1, FROM: 1, WHERE: 1, AND: 1, OR: 1, ON: 1, AS: 1,
+    INNER: 1, LEFT: 1, RIGHT: 1, FULL: 1, CROSS: 1, OUTER: 1, JOIN: 1,
+    GROUP: 1, BY: 1, HAVING: 1, ORDER: 1, ASC: 1, DESC: 1, UNION: 1, ALL: 1,
+    INSERT: 1, INTO: 1, VALUES: 1, UPDATE: 1, SET: 1, DELETE: 1, MERGE: 1, USING: 1,
+    WHEN: 1, MATCHED: 1, THEN: 1, LIMIT: 1, OFFSET: 1, FETCH: 1, FIRST: 1, ROWS: 1, ONLY: 1,
+    CASE: 1, END: 1, ELSE: 1, NOT: 1, IN: 1, IS: 1, NULL: 1, EXISTS: 1, BETWEEN: 1,
+    LIKE: 1, ILIKE: 1, COUNT: 1, SUM: 1, AVG: 1, MIN: 1, MAX: 1, COALESCE: 1, TRUE: 1, FALSE: 1
+  };
+
+  function tokenizeSql(sql) {
+    var tokens = [];
+    var i = 0;
+    var n = sql.length;
+    while (i < n) {
+      var c = sql.charAt(i);
+      if (/\s/.test(c)) {
+        var wsStart = i;
+        while (i < n && /\s/.test(sql.charAt(i))) i++;
+        tokens.push({ kind: 'ws', text: sql.slice(wsStart, i) });
+        continue;
+      }
+      if (c === '-' && i + 1 < n && sql.charAt(i + 1) === '-') {
+        var cStart = i;
+        while (i < n && sql.charAt(i) !== '\n') i++;
+        tokens.push({ kind: 'comment', text: sql.slice(cStart, i) });
+        continue;
+      }
+      if (c === '/' && i + 1 < n && sql.charAt(i + 1) === '*') {
+        var bcEnd = sql.indexOf('*/', i + 2);
+        var nextBc = bcEnd === -1 ? n : bcEnd + 2;
+        tokens.push({ kind: 'comment', text: sql.slice(i, nextBc) });
+        i = nextBc;
+        continue;
+      }
+      if (c === "'") {
+        var sStart = i;
+        i += 1;
+        while (i < n) {
+          if (sql.charAt(i) === "'") {
+            if (i + 1 < n && sql.charAt(i + 1) === "'") {
+              i += 2;
+              continue;
+            }
+            i += 1;
+            break;
+          }
+          i += 1;
+        }
+        tokens.push({ kind: 'str', text: sql.slice(sStart, i) });
+        continue;
+      }
+      if (c === '"' || c === '`') {
+        var q = c;
+        var qStart = i;
+        i += 1;
+        while (i < n) {
+          if (sql.charAt(i) === q) {
+            i += 1;
+            break;
+          }
+          i += 1;
+        }
+        tokens.push({ kind: 'ident', text: sql.slice(qStart, i) });
+        continue;
+      }
+      if (/[A-Za-z_$]/.test(c)) {
+        var wStart = i;
+        i += 1;
+        while (i < n && /[A-Za-z0-9_$]/.test(sql.charAt(i))) i++;
+        tokens.push({ kind: 'word', text: sql.slice(wStart, i) });
+        continue;
+      }
+      if (/[0-9]/.test(c)) {
+        var nStart = i;
+        i += 1;
+        while (i < n && /[0-9.]/.test(sql.charAt(i))) i++;
+        tokens.push({ kind: 'num', text: sql.slice(nStart, i) });
+        continue;
+      }
+      tokens.push({ kind: 'punct', text: c });
+      i += 1;
+    }
+    return tokens;
+  }
+
+  function formatSqlText(rawSql, indentStr, minify) {
+    var sql = String(rawSql || '').trim();
+    if (!sql) return '';
+    var toks = tokenizeSql(sql).filter(function (t) {
+      return t.kind !== 'ws';
+    });
+    if (toks.length === 0) return '';
+
+    if (minify) {
+      var minOut = '';
+      var prevT = null;
+      for (var m = 0; m < toks.length; m++) {
+        var tk = toks[m];
+        var tTxt = tk.kind === 'word' && SQL_UPPER_KW[tk.text.toUpperCase()] ? tk.text.toUpperCase() : tk.text;
+        if (prevT) {
+          var noSpace =
+            prevT.text === '(' ||
+            prevT.text === '.' ||
+            tk.text === ')' ||
+            tk.text === ',' ||
+            tk.text === ';' ||
+            tk.text === '.';
+          if (!noSpace) minOut += ' ';
+        }
+        minOut += tTxt;
+        prevT = { kind: tk.kind, text: tTxt };
+      }
+      return minOut;
+    }
+
+    var ind = typeof indentStr === 'string' && indentStr ? indentStr : '  ';
+    var out = '';
+    var parenDepth = 0;
+    var prev = null;
+
+    function prevWordUpper(idx) {
+      for (var k = idx - 1; k >= 0; k--) {
+        if (toks[k].kind === 'word') return toks[k].text.toUpperCase();
+        break;
+      }
+      return '';
+    }
+
+    for (var i = 0; i < toks.length; i++) {
+      var tok = toks[i];
+      var up = tok.kind === 'word' ? tok.text.toUpperCase() : '';
+      var txt = tok.kind === 'word' && SQL_UPPER_KW[up] ? up : tok.text;
+
+      if (tok.text === '(') {
+        if (prev && prev.kind === 'word' && !SQL_UPPER_KW[prev.text.toUpperCase()]) {
+          // Function call like COUNT( -> no space before '('
+        } else if (prev && prev.text !== '(' && prev.text !== '.') {
+          out += ' ';
+        }
+        out += '(';
+        parenDepth += 1;
+        prev = tok;
+        continue;
+      }
+      if (tok.text === ')') {
+        if (parenDepth > 0) parenDepth -= 1;
+        out += ')';
+        prev = tok;
+        continue;
+      }
+
+      var newlineLevel = -1;
+      if (tok.kind === 'word' && parenDepth === 0 && i > 0) {
+        var pw = prevWordUpper(i);
+        var nextW = i + 1 < toks.length && toks[i + 1].kind === 'word' ? toks[i + 1].text.toUpperCase() : '';
+        if (up === 'FROM' || up === 'WHERE' || up === 'HAVING' || up === 'VALUES' || up === 'SET' || up === 'LIMIT' || up === 'OFFSET' || up === 'USING') {
+          newlineLevel = 0;
+        } else if ((up === 'GROUP' || up === 'ORDER') && nextW === 'BY') {
+          newlineLevel = 0;
+        } else if (up === 'FETCH' && nextW === 'FIRST') {
+          newlineLevel = 0;
+        } else if (up === 'UNION') {
+          newlineLevel = 0;
+        } else if (up === 'INNER' || up === 'LEFT' || up === 'RIGHT' || up === 'FULL' || up === 'CROSS') {
+          newlineLevel = 0;
+        } else if (up === 'JOIN' && pw !== 'INNER' && pw !== 'LEFT' && pw !== 'RIGHT' && pw !== 'FULL' && pw !== 'CROSS' && pw !== 'OUTER') {
+          newlineLevel = 0;
+        } else if (up === 'AND' || up === 'OR' || up === 'ON') {
+          newlineLevel = 1;
+        }
+      }
+
+      if (newlineLevel >= 0) {
+        out += '\n' + (newlineLevel > 0 ? ind : '');
+      } else if (prev) {
+        var glue =
+          prev.text === '(' ||
+          prev.text === '.' ||
+          tok.text === ',' ||
+          tok.text === ';' ||
+          tok.text === '.';
+        if (!glue) out += ' ';
+      }
+      out += txt;
+      prev = { kind: tok.kind, text: txt };
+    }
+
+    return out;
+  }
+
+  function formatSqlParamLiteral(p) {
+    if (!p) return 'NULL';
+    var val = p.value !== undefined && p.value !== null ? String(p.value) : '';
+    var t = String(p.sqlType || '').toUpperCase();
+    if (t === 'NULL' || /^null$/i.test(val.trim())) return 'NULL';
+    if (/^(?:INTEGER|INT|BIGINT|SMALLINT|TINYINT|DECIMAL|NUMERIC|DOUBLE|FLOAT|REAL|NUMBER)$/.test(t) && /^-?\d+(?:\.\d+)?$/.test(val.trim())) {
+      return val.trim();
+    }
+    if (/^(?:BOOLEAN|BOOL|BIT)$/.test(t) && /^(?:true|false|0|1)$/i.test(val.trim())) {
+      var low = val.trim().toLowerCase();
+      return low === 'true' ? 'TRUE' : low === 'false' ? 'FALSE' : low;
+    }
+    return "'" + val.replace(/'/g, "''") + "'";
+  }
+
+  function buildExecutableSql(sqlNode, options) {
+    if (!sqlNode) return '';
+    var opts = options || {};
+    var indentStr = typeof opts.indent === 'string' ? opts.indent : '  ';
+    var formatted = formatSqlText(sqlNode.rawSql || sqlNode.decodedText || '', indentStr, !!opts.minify);
+    var params = sqlNode.params || [];
+    if (params.length === 0) return formatted;
+
+    var byIndex = {};
+    for (var p = 0; p < params.length; p++) {
+      if (params[p].index) byIndex[params[p].index] = params[p];
+    }
+
+    var toks = tokenizeSql(formatted);
+    var qCursor = 0;
+    var hasQMarks = false;
+    for (var i = 0; i < toks.length; i++) {
+      if (toks[i].kind === 'punct' && toks[i].text === '?') {
+        hasQMarks = true;
+        qCursor += 1;
+        var param = byIndex[qCursor] || params[qCursor - 1];
+        if (param) toks[i].text = formatSqlParamLiteral(param);
+      }
+    }
+
+    if (!hasQMarks) {
+      for (var j = 0; j < toks.length; j++) {
+        if (toks[j].kind === 'word' && /^\$\d+$/.test(toks[j].text)) {
+          var pIdx = parseInt(toks[j].text.slice(1), 10);
+          var dParam = byIndex[pIdx] || params[pIdx - 1];
+          if (dParam) toks[j].text = formatSqlParamLiteral(dParam);
+        }
+      }
+    }
+
+    return toks.map(function (tk) { return tk.text; }).join('');
+  }
+
+  function formatCsvTable(csvObj, minify) {
+    if (!csvObj) return '';
+    var delim = csvObj.delimiter || ',';
+    var allRows = [];
+    if (csvObj.headerRow) allRows.push(csvObj.headerRow);
+    var dataRows = csvObj.rows || [];
+    for (var i = 0; i < dataRows.length; i++) allRows.push(dataRows[i]);
+    if (allRows.length === 0) return csvObj.rawText || '';
+
+    var colCount = allRows[0].cells ? allRows[0].cells.length : 0;
+    var formattedGrid = allRows.map(function (r) {
+      return (r.cells || []).map(function (cell) {
+        return MMF.csvEscape(cell.value, delim);
+      });
+    });
+
+    if (minify) {
+      return formattedGrid
+        .map(function (rowArr) {
+          return rowArr.join(delim);
+        })
+        .join('\n');
+    }
+
+    var widths = [];
+    for (var c = 0; c < colCount; c++) widths.push(0);
+    for (var r = 0; r < formattedGrid.length; r++) {
+      for (var c2 = 0; c2 < formattedGrid[r].length; c2++) {
+        var len = formattedGrid[r][c2].length;
+        if (len > widths[c2]) widths[c2] = Math.min(40, len);
+      }
+    }
+
+    var sepSuffix = delim === '\t' ? '  ' : delim + ' ';
+    return formattedGrid
+      .map(function (rowArr) {
+        var line = '';
+        for (var idx = 0; idx < rowArr.length; idx++) {
+          var tok = rowArr[idx];
+          if (idx === rowArr.length - 1) {
+            line += tok;
+          } else {
+            var padLen = Math.max(0, widths[idx] - tok.length);
+            line += tok + sepSuffix + rep(' ', padLen);
+          }
+        }
+        return line;
+      })
+      .join('\n');
   }
 
   function formatKvPairList(pairs, delimiter, indentStr, minify, expandEmbedded, expandBase64, sortKeys) {
@@ -294,6 +595,21 @@
     }
     if (seg.type === 'kv-block' && seg.pairs) {
       return formatKvPairList(seg.pairs, seg.delimiter, indentStr, minify, expandEmbedded, expandBase64, sortKeys);
+    }
+    if (seg.type === 'csv-block') {
+      return formatCsvTable(seg, minify);
+    }
+    if (seg.type === 'sql-block') {
+      var sqlOut = formatSqlText(seg.rawSql || '', indentStr, minify);
+      if (!minify && seg.params && seg.params.length > 0) {
+        sqlOut += '\n' + seg.params.map(function (p) {
+          return '-- ?' + p.index + ' (' + p.sqlType + ') = ' + p.value;
+        }).join('\n');
+      }
+      return sqlOut;
+    }
+    if (seg.type === 'stacktrace-block') {
+      return seg.rawText || '';
     }
     return '';
   }
@@ -354,8 +670,26 @@
       var expandBase64 = !!opts.expandBase64;
       var sortKeys = !!opts.sortKeys;
 
-      if (node.type === 'json-block' || node.type === 'xml-block' || node.type === 'http-block' || node.type === 'log-line' || node.type === 'kv-block') {
+      if (node.type === 'json-block' || node.type === 'xml-block' || node.type === 'http-block' || node.type === 'log-line' || node.type === 'kv-block' || node.type === 'csv-block' || node.type === 'sql-block' || node.type === 'stacktrace-block') {
         return formatSegment(node, indentStr, minify, expandEmbedded, expandBase64, sortKeys);
+      }
+      if (node.type === 'sql-param') {
+        return '?' + node.index + ' (' + node.sqlType + ') = ' + node.value;
+      }
+      if (node.type === 'stack-section') {
+        return [node.headerLine].concat((node.frames || []).map(function (f) { return f.raw; })).join('\n');
+      }
+      if (node.type === 'stack-frame') {
+        return node.raw || node.text || '';
+      }
+      if (node.type === 'csv-row' && node.cells) {
+        var rowDelim = node.delimiter || ',';
+        return node.cells
+          .map(function (c) { return MMF.csvEscape(c.value, rowDelim); })
+          .join(rowDelim);
+      }
+      if (node.type === 'csv-cell') {
+        return node.value !== undefined ? String(node.value) : '';
       }
       if (node.type === 'embedded-block') {
         return formatEmbeddedBlock(node, indentStr, 0, minify, expandEmbedded, expandBase64, sortKeys) || '';
@@ -407,6 +741,76 @@
       return out;
     },
 
-    formatEmbedded: formatEmbeddedBlock
+    formatEmbedded: formatEmbeddedBlock,
+    formatSql: formatSqlText,
+    buildExecutableSql: buildExecutableSql
+  };
+
+  MMF.transforms = {
+    unescapeText: function (rawStr) {
+      var s = String(rawStr || '');
+      if (!s) return s;
+      var trimmed = s.trim();
+      if (trimmed.length >= 2 && trimmed.charAt(0) === '"' && trimmed.slice(-1) === '"') {
+        try {
+          var parsed = JSON.parse(trimmed);
+          if (typeof parsed === 'string') return parsed;
+        } catch (e) {
+          s = trimmed.slice(1, -1);
+        }
+      }
+      return s
+        .replace(/\\r\\n/g, '\n')
+        .replace(/\\n/g, '\n')
+        .replace(/\\r/g, '\r')
+        .replace(/\\t/g, '\t')
+        .replace(/\\"/g, '"')
+        .replace(/\\'/g, "'")
+        .replace(/\\\\/g, '\\');
+    },
+
+    decodeXmlEntities: function (rawStr) {
+      return MMF.unescapeXmlEntities(String(rawStr || ''));
+    },
+
+    decodeUrlText: function (rawStr) {
+      var s = String(rawStr || '');
+      if (!s) return s;
+      try {
+        return decodeURIComponent(s.replace(/\+/g, ' '));
+      } catch (e) {
+        return s.replace(/%[0-9A-Fa-f]{2}(?:%[0-9A-Fa-f]{2})*/g, function (m) {
+          try {
+            return decodeURIComponent(m);
+          } catch (err2) {
+            return m;
+          }
+        });
+      }
+    },
+
+    decodeBase64Text: function (rawStr) {
+      var compact = String(rawStr || '').replace(/\s+/g, '');
+      if (!compact) return { ok: false, error: 'Entrada vacía' };
+      if (compact.length % 4 === 1) return { ok: false, error: 'Base64 inválido' };
+      if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(compact)) {
+        return { ok: false, error: 'Caracteres no válidos para Base64' };
+      }
+      var decoded = MMF.decoders && MMF.decoders.decodeUtf8FromBase64 ? MMF.decoders.decodeUtf8FromBase64(compact) : null;
+      if (decoded === null) return { ok: false, error: 'Error al decodificar Base64' };
+      return { ok: true, text: decoded };
+    },
+
+    stripLogPrefixes: function (rawStr) {
+      var s = String(rawStr || '');
+      if (!s) return s;
+      var linePrefixRe = /^(?:\d{4}[-/]\d{2}[-/]\d{2}(?:[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?\s+(?:\[[^\]]{1,48}\]\s+)?(?:\[?(?:TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL)\]?\s+)?|\[(?:TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL)\]\s+)(?:\[[^\]]{1,48}\]\s+)?(?:[A-Za-z0-9_.$]{2,64}\s*(?:-\s+|:\s+))?/;
+      return s
+        .split(/\r\n|\r|\n/)
+        .map(function (line) {
+          return line.replace(linePrefixRe, '');
+        })
+        .join('\n');
+    }
   };
 })(window);

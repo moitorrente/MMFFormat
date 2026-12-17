@@ -78,7 +78,23 @@
   --embed-qs: #06b6d4;
   --embed-b64: #a855f7;
   --embed-kv: #f59e0b;
+  --embed-csv: #14b8a6;
+  --embed-sql: #818cf8;
+  --embed-stack: #f87171;
   --embed-bg: rgba(15, 23, 42, 0.55);
+
+  --tok-sql-kw: #818cf8;
+  --tok-sql-fn: #38bdf8;
+  --tok-sql-str: #86efac;
+  --tok-sql-num: #fbbf24;
+  --tok-sql-param: #f472b6;
+
+  --tok-csv-0: #60a5fa;
+  --tok-csv-1: #34d399;
+  --tok-csv-2: #fbbf24;
+  --tok-csv-3: #c084fc;
+  --tok-csv-4: #f472b6;
+  --tok-csv-5: #2dd4bf;
 
   --ok: #22c55e;
   --warn: #f59e0b;
@@ -165,7 +181,23 @@
   --embed-qs: #0891b2;
   --embed-b64: #9333ea;
   --embed-kv: #d97706;
+  --embed-csv: #0d9488;
+  --embed-sql: #4f46e5;
+  --embed-stack: #dc2626;
   --embed-bg: rgba(241, 245, 249, 0.8);
+
+  --tok-sql-kw: #4338ca;
+  --tok-sql-fn: #0284c7;
+  --tok-sql-str: #15803d;
+  --tok-sql-num: #b45309;
+  --tok-sql-param: #be185d;
+
+  --tok-csv-0: #1d4ed8;
+  --tok-csv-1: #047857;
+  --tok-csv-2: #b45309;
+  --tok-csv-3: #7e22ce;
+  --tok-csv-4: #be185d;
+  --tok-csv-5: #0f766e;
 
   --ok: #16a34a;
   --warn: #d97706;

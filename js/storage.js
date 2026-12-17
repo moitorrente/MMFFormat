@@ -18,7 +18,10 @@
     rightWidth: 380,
     leftCollapsed: false,
     rightCollapsed: false,
+    hideXmlAttrs: false,
     wordWrap: true,
+    inputWrap: false,
+    autoCollapseOnPaste: false,
     fontSize: 13,
     watchedFields: []
   };

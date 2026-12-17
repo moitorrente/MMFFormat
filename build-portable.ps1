@@ -354,6 +354,8 @@ public static class MmfMinifier
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $indexPath = Join-Path $RootDir 'index.html'
 $indexHtml = [System.IO.File]::ReadAllText($indexPath, [System.Text.Encoding]::UTF8)
+$indexHtml = [regex]::Replace($indexHtml, '<!--\s*dev-only:start\s*-->[\s\S]*?<!--\s*dev-only:end\s*-->', '', 'IgnoreCase')
+$indexHtml = [regex]::Replace($indexHtml, '[ \t]*<script\b[^>]*\bdata-dev-only\b[^>]*>\s*</script>[ \t]*\r?\n?', '', 'IgnoreCase')
 
 $cssMatches = [regex]::Matches($indexHtml, '<link\s+rel=["'']stylesheet["'']\s+href=["'']([^"'']+)["'']\s*/?>', 'IgnoreCase')
 $jsMatches  = [regex]::Matches($indexHtml, '<script\s+src=["'']([^"'']+)["'']\s*></script>', 'IgnoreCase')

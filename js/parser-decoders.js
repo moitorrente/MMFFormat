@@ -211,6 +211,12 @@
       if (xmlRes) {
         kind = 'xml';
         parsed = xmlRes;
+      } else if (trimmedDec.indexOf('\n') !== -1 || trimmedDec.indexOf('\r') !== -1) {
+        var csvRes = tryParseCsv(trimmedDec, { minRows: 2, strictEmbedded: true });
+        if (csvRes) {
+          kind = 'csv';
+          parsed = csvRes;
+        }
       }
     }
 
@@ -369,6 +375,42 @@
         delimiter: kvList.delimiter,
         decodedText: trimmed,
         pairs: kvList.pairs,
+        warnings: []
+      };
+    }
+
+    // 5c. Delimited CSV / TSV / PSV table inside strings or CDATA (2+ lines or structured 1-line)
+    var srcType = contextInfo && contextInfo.sourceType;
+    if (trimmed.indexOf('\n') !== -1 || trimmed.indexOf('\r') !== -1 || (/[;\t|]/.test(trimmed) && srcType !== 'http-header')) {
+      var csvEmb = tryParseCsv(trimmed, { minRows: 1, strictEmbedded: true, sourceType: srcType });
+      if (csvEmb) {
+        return {
+          kind: 'embedded',
+          format: 'csv',
+          encoding: (contextInfo && contextInfo.encoding) || 'delimited',
+          delimiter: csvEmb.delimiter,
+          hasHeader: csvEmb.hasHeader,
+          headers: csvEmb.headers,
+          headerRow: csvEmb.headerRow,
+          rows: csvEmb.rows,
+          decodedText: trimmed,
+          warnings: []
+        };
+      }
+    }
+
+    // 5d. Embedded SQL query inside JSON string / XML text / CDATA
+    var sqlEmb = tryParseSql(trimmed, { strictEmbedded: true });
+    if (sqlEmb) {
+      return {
+        kind: 'embedded',
+        format: 'sql',
+        encoding: (contextInfo && contextInfo.encoding) || 'plain',
+        operation: sqlEmb.operation,
+        tables: sqlEmb.tables,
+        placeholderCount: sqlEmb.placeholderCount,
+        params: [],
+        decodedText: sqlEmb.rawSql,
         warnings: []
       };
     }
@@ -773,6 +815,718 @@
     return tokens;
   }
 
+  /**
+   * Parses RFC-4180 CSV/TSV/PSV text with a single delimiter character.
+   * Returns array of records (each an array of `{ value, rawValue }`) or null if quotes are unclosed.
+   */
+  function parseCsvRecords(text, delimiter) {
+    if (typeof text !== 'string' || !text) return null;
+    var records = [];
+    var row = [];
+    var val = '';
+    var raw = '';
+    var inQuotes = false;
+    var atFieldStart = true;
+    var len = text.length;
+
+    for (var i = 0; i < len; i++) {
+      var ch = text.charAt(i);
+      if (inQuotes) {
+        raw += ch;
+        if (ch === '"') {
+          if (i + 1 < len && text.charAt(i + 1) === '"') {
+            val += '"';
+            raw += '"';
+            i += 1;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          val += ch;
+        }
+        continue;
+      }
+
+      if (atFieldStart && ch === '"') {
+        inQuotes = true;
+        atFieldStart = false;
+        raw += ch;
+      } else if (ch === delimiter) {
+        row.push({ value: val, rawValue: raw });
+        val = '';
+        raw = '';
+        atFieldStart = true;
+      } else if (ch === '\r' || ch === '\n') {
+        if (ch === '\r' && i + 1 < len && text.charAt(i + 1) === '\n') {
+          i += 1;
+        }
+        row.push({ value: val, rawValue: raw });
+        if (!(row.length === 1 && row[0].rawValue.trim() === '')) {
+          records.push(row);
+        }
+        row = [];
+        val = '';
+        raw = '';
+        atFieldStart = true;
+      } else {
+        if (atFieldStart && (ch === ' ' || ch === '\t') && delimiter !== '\t') {
+          raw += ch;
+          val += ch;
+        } else {
+          atFieldStart = false;
+          val += ch;
+          raw += ch;
+        }
+      }
+    }
+
+    if (inQuotes) return null;
+
+    if (raw.length > 0 || row.length > 0) {
+      row.push({ value: val, rawValue: raw });
+      if (!(row.length === 1 && row[0].rawValue.trim() === '')) {
+        records.push(row);
+      }
+    }
+    return records;
+  }
+
+  function isScalarCsvValue(v) {
+    var s = String(v || '').trim();
+    if (!s) return true;
+    if (/^-?\d+(?:[.,]\d+)?$/.test(s)) return true;
+    if (/^(true|false|si|sí|no|null|n\/a)$/i.test(s)) return true;
+    if (/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}|$)/.test(s)) return true;
+    if (/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(s)) return true;
+    if (/^https?:\/\//i.test(s)) return true;
+    if (/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(s)) return true;
+    return false;
+  }
+
+  function detectCsvHeaderRow(records) {
+    if (!records || records.length < 2) return false;
+    var row0 = records[0];
+    var seen = {};
+    var identScore = 0;
+
+    for (var c = 0; c < row0.length; c++) {
+      var h = String(row0[c].value || '').trim();
+      if (!h || h.length > 60 || /[\r\n]/.test(h)) return false;
+      if (isScalarCsvValue(h)) return false;
+      if (/[.?!](?:\s|$)/.test(h)) return false;
+      var low = h.toLowerCase();
+      if (seen[low]) return false;
+      seen[low] = true;
+      if (/^[A-Za-z_áéíóúÁÉÍÓÚñÑ@][A-Za-z0-9_:#/-]{0,35}(?:\s+[A-Za-z0-9_:#/-]{1,20})?$/.test(h)) {
+        identScore += 1;
+      }
+    }
+
+    var bodyHasTypedValues = false;
+    var checkRows = Math.min(records.length, 6);
+    for (var r = 1; r < checkRows; r++) {
+      for (var c2 = 0; c2 < records[r].length; c2++) {
+        if (isScalarCsvValue(records[r][c2].value)) {
+          bodyHasTypedValues = true;
+          break;
+        }
+      }
+      if (bodyHasTypedValues) break;
+    }
+
+    if (bodyHasTypedValues) return true;
+    return identScore === row0.length;
+  }
+
+  /**
+   * Attempts strict detection and parsing of CSV/TSV/PSV data.
+   */
+  function tryParseCsv(text, options) {
+    if (typeof text !== 'string') return null;
+    var opts = options || {};
+    var minRows = opts.minRows || 1;
+    var strictEmbedded = !!opts.strictEmbedded;
+    var trimmed = text.replace(/^\uFEFF/, '').trim();
+    if (!trimmed) return null;
+    var isSingleLine = trimmed.indexOf('\n') === -1 && trimmed.indexOf('\r') === -1;
+    if (isSingleLine && minRows > 1) return null;
+
+    if (looksLikeXmlStart(trimmed) || looksLikeJsonStart(trimmed)) return null;
+    var firstLineTrimmed = trimmed.split(/\r?\n/, 1)[0].trim();
+    if (/^(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+\S+(?:\s+HTTP\/\d(?:\.\d)?)?$/i.test(firstLineTrimmed)) {
+      return null;
+    }
+    if (/^HTTP\/\d(?:\.\d)?\s+\d{3}/i.test(firstLineTrimmed)) {
+      return null;
+    }
+    if (isSingleLine) {
+      if (strictEmbedded && opts.sourceType === 'http-header') return null;
+      if (/^(?:[A-Za-z0-9-]+:\s+\S|Mozilla\/|\[?(?:INFO|WARN(?:ING)?|ERROR|DEBUG|TRACE|FATAL)\]?[:\s])/i.test(trimmed)) {
+        return null;
+      }
+      if (/[{}]|=>/.test(trimmed)) return null;
+    }
+
+    var candidates = opts.delimiter ? [opts.delimiter] : [';', '\t', '|', ','];
+    var best = null;
+    var kvCellRe = /^[A-Za-z_][A-Za-z0-9_.:-]*\s*=\s*\S/;
+
+    for (var dIdx = 0; dIdx < candidates.length; dIdx++) {
+      var delim = candidates[dIdx];
+      if (trimmed.indexOf(delim) === -1) continue;
+
+      var records = parseCsvRecords(trimmed, delim);
+      if (!records || records.length < minRows) continue;
+
+      var colCount = records[0].length;
+      if (colCount < 2 || colCount > 200) continue;
+
+      var consistent = true;
+      var hasBadRow = false;
+      var kvCells = 0;
+      var totalSampleCells = 0;
+      var cellLenSum = 0;
+      var proseHits = 0;
+      var scalarHits = 0;
+      var parenHits = 0;
+
+      for (var r = 0; r < records.length; r++) {
+        if (records[r].length !== colCount) {
+          consistent = false;
+          break;
+        }
+        var firstCell = String(records[r][0].value || '').trim();
+        if (r === 0 && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}.*\b(INFO|WARN|ERROR|DEBUG|TRACE|FATAL)\b/.test(firstCell)) {
+          hasBadRow = true;
+          break;
+        }
+        if (looksLikeXmlStart(firstCell) || looksLikeJsonStart(firstCell)) {
+          hasBadRow = true;
+          break;
+        }
+        if (r < 6) {
+          for (var c = 0; c < colCount; c++) {
+            var cv = String(records[r][c].value || '').trim();
+            cellLenSum += cv.length;
+            if (/[.?!]\s+\S/.test(cv) || (delim === ',' && /[.?!]$/.test(cv))) proseHits += 1;
+            if (/[()]/.test(cv)) parenHits += 1;
+            if (cv) {
+              totalSampleCells += 1;
+              if (kvCellRe.test(cv)) kvCells += 1;
+              if (isScalarCsvValue(cv)) scalarHits += 1;
+            }
+          }
+        }
+      }
+
+      if (!consistent || hasBadRow) continue;
+      if (totalSampleCells > 0 && kvCells / totalSampleCells >= 0.5) continue;
+
+      if (records.length === 1) {
+        if (proseHits > 0) continue;
+        if (colCount > 0 && cellLenSum / colCount > 40) continue;
+        if (parenHits > 0) continue;
+        if (delim === ',') {
+          if (strictEmbedded || colCount < 4 || scalarHits < 2) continue;
+        } else {
+          if (colCount < 3) continue;
+          if (strictEmbedded && scalarHits < 1) continue;
+        }
+      }
+
+      var hasHeader = records.length >= 2 ? detectCsvHeaderRow(records) : false;
+      if (delim === ',' && records.length >= 2) {
+        if (proseHits > 0 && (!hasHeader || records.length <= 3)) continue;
+        var sampleCellCount = Math.min(records.length, 6) * colCount;
+        if (!hasHeader && sampleCellCount > 0 && cellLenSum / sampleCellCount > 45) continue;
+      }
+
+      var score = colCount * records.length + (hasHeader ? 25 : 0) + (delim !== ',' ? 5 : 0);
+      if (!best || score > best.score) {
+        best = {
+          delimiter: delim,
+          records: records,
+          colCount: colCount,
+          hasHeader: hasHeader,
+          score: score
+        };
+      }
+    }
+
+    if (!best) return null;
+
+    var recs = best.records;
+    var headers = [];
+    var headerRow = null;
+
+    if (best.hasHeader) {
+      var hCells = [];
+      for (var hc = 0; hc < best.colCount; hc++) {
+        var hVal = String(recs[0][hc].value || '').trim();
+        headers.push(hVal);
+        hCells.push({
+          id: MMF.uid('csvc'),
+          type: 'csv-cell',
+          isHeader: true,
+          rowIndex: 0,
+          colIndex: hc,
+          header: hVal,
+          value: hVal,
+          rawValue: recs[0][hc].rawValue
+        });
+      }
+      headerRow = {
+        id: MMF.uid('csvr'),
+        type: 'csv-row',
+        isHeader: true,
+        rowIndex: 0,
+        delimiter: best.delimiter,
+        cells: hCells
+      };
+    } else {
+      for (var gc = 0; gc < best.colCount; gc++) {
+        headers.push('Col ' + (gc + 1));
+      }
+    }
+
+    var startDataIdx = best.hasHeader ? 1 : 0;
+    var rows = [];
+    for (var dr = startDataIdx; dr < recs.length; dr++) {
+      var rowIdxNum = rows.length + 1;
+      var rowCells = [];
+      for (var dc = 0; dc < best.colCount; dc++) {
+        var cellVal = String(recs[dr][dc].value || '').trim();
+        rowCells.push({
+          id: MMF.uid('csvc'),
+          type: 'csv-cell',
+          isHeader: false,
+          rowIndex: rowIdxNum,
+          colIndex: dc,
+          header: headers[dc],
+          value: cellVal,
+          rawValue: recs[dr][dc].rawValue
+        });
+      }
+      rows.push({
+        id: MMF.uid('csvr'),
+        type: 'csv-row',
+        isHeader: false,
+        rowIndex: rowIdxNum,
+        delimiter: best.delimiter,
+        cells: rowCells
+      });
+    }
+
+    return {
+      delimiter: best.delimiter,
+      hasHeader: best.hasHeader,
+      headers: headers,
+      headerRow: headerRow,
+      rows: rows,
+      colCount: best.colCount
+    };
+  }
+
+  function stripSqlCommentsAndStrings(sql) {
+    var out = '';
+    var i = 0;
+    var n = sql.length;
+    while (i < n) {
+      var c = sql.charAt(i);
+      if (c === '-' && i + 1 < n && sql.charAt(i + 1) === '-') {
+        while (i < n && sql.charAt(i) !== '\n') i++;
+        out += ' ';
+        continue;
+      }
+      if (c === '/' && i + 1 < n && sql.charAt(i + 1) === '*') {
+        var endC = sql.indexOf('*/', i + 2);
+        i = endC === -1 ? n : endC + 2;
+        out += ' ';
+        continue;
+      }
+      if (c === "'") {
+        out += "''";
+        i += 1;
+        while (i < n) {
+          if (sql.charAt(i) === "'") {
+            if (i + 1 < n && sql.charAt(i + 1) === "'") {
+              i += 2;
+              continue;
+            }
+            i += 1;
+            break;
+          }
+          i += 1;
+        }
+        continue;
+      }
+      if (c === '"') {
+        out += sql.charAt(i);
+        i += 1;
+        while (i < n) {
+          out += sql.charAt(i);
+          if (sql.charAt(i) === '"') {
+            i += 1;
+            break;
+          }
+          i += 1;
+        }
+        continue;
+      }
+      out += c;
+      i += 1;
+    }
+    return out;
+  }
+
+  function stripLeadingSqlComments(sql) {
+    var i = 0;
+    var n = sql.length;
+    while (i < n) {
+      while (i < n && /\s/.test(sql.charAt(i))) i++;
+      if (sql.charAt(i) === '-' && i + 1 < n && sql.charAt(i + 1) === '-') {
+        while (i < n && sql.charAt(i) !== '\n') i++;
+        continue;
+      }
+      if (sql.charAt(i) === '/' && i + 1 < n && sql.charAt(i + 1) === '*') {
+        var endC = sql.indexOf('*/', i + 2);
+        i = endC === -1 ? n : endC + 2;
+        continue;
+      }
+      break;
+    }
+    return sql.slice(i);
+  }
+
+  function tryParseSql(text, options) {
+    if (typeof text !== 'string') return null;
+    var trimmed = text.trim();
+    if (!trimmed || trimmed.length < 12) return null;
+    if (looksLikeXmlStart(trimmed) || looksLikeJsonStart(trimmed)) return null;
+    var body = stripLeadingSqlComments(trimmed);
+    if (!body) return null;
+
+    var headM = /^(SELECT|WITH|INSERT|UPDATE|DELETE|MERGE)\b/i.exec(body);
+    if (!headM) return null;
+    var op = headM[1].toUpperCase();
+
+    var codeOnly = stripSqlCommentsAndStrings(trimmed);
+    var hasSqlStructure = false;
+
+    if (op === 'SELECT') {
+      if (!/\bSELECT\b[\s\S]+\bFROM\b/i.test(codeOnly)) return null;
+      var hasClauseOrOp =
+        /\b(?:WHERE|INNER\s+JOIN|LEFT\s+JOIN|RIGHT\s+JOIN|FULL\s+JOIN|CROSS\s+JOIN|JOIN|GROUP\s+BY|ORDER\s+BY|HAVING|LIMIT|OFFSET|FETCH\s+FIRST|UNION|DISTINCT)\b/i.test(codeOnly) ||
+        /SELECT\s+(?:\*|COUNT\s*\(|SUM\s*\(|AVG\s*\(|MIN\s*\(|MAX\s*\(|[\w."`]+\s*,)/i.test(codeOnly) ||
+        /[=<>!?]/.test(codeOnly);
+      var proseFrom = /\bFROM\s+(?:the|a|an|your|our|this|that|my|el|la|los|las|un|una)\b/i.test(codeOnly);
+      if (proseFrom && !hasClauseOrOp) return null;
+      hasSqlStructure = hasClauseOrOp || /\bFROM\s+[A-Za-z_"`\[][A-Za-z0-9_."`\[\]]*(?:\s+(?:AS\s+)?[A-Za-z_][A-Za-z0-9_]*)?\s*;?\s*$/i.test(codeOnly);
+    } else if (op === 'WITH') {
+      hasSqlStructure = /\bWITH\b[\s\S]+\bAS\s*\([\s\S]+\bSELECT\b/i.test(codeOnly);
+    } else if (op === 'INSERT') {
+      hasSqlStructure = /\bINSERT\s+(?:IGNORE\s+|OR\s+\w+\s+)?INTO\s+[A-Za-z_"`\[][\w."`\[\]]*[\s\S]*\b(?:VALUES|SELECT)\b/i.test(codeOnly);
+    } else if (op === 'UPDATE') {
+      hasSqlStructure = /\bUPDATE\s+[A-Za-z_"`\[][\w."`\[\]]*[\s\S]+\bSET\s+[A-Za-z_"`\[][\w."`\[\]]*\s*=/i.test(codeOnly);
+    } else if (op === 'DELETE') {
+      hasSqlStructure = /\bDELETE\s+(?:FROM\s+|\w+\s+FROM\s+)[A-Za-z_"`\[][\w."`\[\]]*/i.test(codeOnly);
+    } else if (op === 'MERGE') {
+      hasSqlStructure = /\bMERGE\s+INTO\s+[A-Za-z_"`\[][\w."`\[\]]*[\s\S]+\bUSING\b/i.test(codeOnly);
+    }
+
+    if (!hasSqlStructure) return null;
+
+    // Extract referenced table names (best-effort)
+    var tableSet = {};
+    var tables = [];
+    var tblRe = /\b(?:FROM|JOIN|INTO|UPDATE)\s+([A-Za-z_"`\[][A-Za-z0-9_.$"`\[\]]*)/gi;
+    var tm;
+    var skipTbl = /^(SELECT|VALUES|SET|WHERE|ON|AS|LATERAL|UNNEST|DUAL)$/i;
+    while ((tm = tblRe.exec(codeOnly)) !== null) {
+      var tbl = tm[1].replace(/["`\[\]]/g, '');
+      if (!skipTbl.test(tbl) && !tableSet[tbl]) {
+        tableSet[tbl] = true;
+        tables.push(tbl);
+      }
+    }
+
+    var qMarks = codeOnly.match(/\?/g);
+    var dollarParams = codeOnly.match(/\$\d+\b/g);
+    var placeholderCount = qMarks ? qMarks.length : dollarParams ? dollarParams.length : 0;
+
+    return {
+      operation: op,
+      tables: tables,
+      placeholderCount: placeholderCount,
+      rawSql: trimmed
+    };
+  }
+
+  function parseSqlParamLines(lines) {
+    var params = [];
+    if (!lines || lines.length === 0) return params;
+
+    for (var i = 0; i < lines.length; i++) {
+      var line = String(lines[i] || '').trim();
+      if (!line) continue;
+
+      // 1. Hibernate / JDBC: binding parameter [1] as [VARCHAR] - [ANA]
+      var hibM = /binding parameter\s+\[(\d+)\]\s+as\s+\[([^\]]+)\]\s*-\s*\[([\s\S]*)\]$/i.exec(line);
+      if (hibM) {
+        var hibRaw = hibM[3];
+        var hibIsNull = /^null$/i.test(hibRaw.trim());
+        params.push({
+          id: MMF.uid('sqlp'),
+          type: 'sql-param',
+          index: parseInt(hibM[1], 10),
+          sqlType: hibM[2].trim(),
+          value: hibIsNull ? 'null' : hibRaw,
+          rawValue: hibRaw
+        });
+        continue;
+      }
+
+      // 2. MyBatis: ==> Parameters: 123(Integer), ANA(String), true(Boolean), null
+      var mbM = /^(?:==>)?\s*Parameters\s*:\s*(.+)$/i.exec(line);
+      if (mbM && mbM[1].trim().charAt(0) !== '[') {
+        var mbParts = splitSqlParamCsv(mbM[1]);
+        for (var m = 0; m < mbParts.length; m++) {
+          var part = mbParts[m].trim();
+          if (!part) continue;
+          var typedM = /^([\s\S]*?)\(([A-Za-z_][A-Za-z0-9_]*)\)$/.exec(part);
+          if (typedM) {
+            params.push({
+              id: MMF.uid('sqlp'),
+              type: 'sql-param',
+              index: params.length + 1,
+              sqlType: typedM[2],
+              value: typedM[1],
+              rawValue: part
+            });
+          } else {
+            params.push({
+              id: MMF.uid('sqlp'),
+              type: 'sql-param',
+              index: params.length + 1,
+              sqlType: /^null$/i.test(part) ? 'NULL' : /^-?\d+(?:\.\d+)?$/.test(part) ? 'NUMBER' : 'VARCHAR',
+              value: part,
+              rawValue: part
+            });
+          }
+        }
+        continue;
+      }
+
+      // 3. Generic: params=[123, 'ANA', true] or parameters: [123, 'ANA']
+      var genM = /^(?:params|parameters)\s*[:=]\s*\[([\s\S]*)\]$/i.exec(line);
+      if (genM) {
+        var genParts = splitSqlParamCsv(genM[1]);
+        for (var g = 0; g < genParts.length; g++) {
+          var gp = genParts[g].trim();
+          if (!gp) continue;
+          var unq = gp;
+          var gType = 'VARCHAR';
+          if (/^null$/i.test(gp)) gType = 'NULL';
+          else if (/^(?:true|false)$/i.test(gp)) gType = 'BOOLEAN';
+          else if (/^-?\d+(?:\.\d+)?$/.test(gp)) gType = 'NUMBER';
+          else if ((gp.charAt(0) === "'" && gp.slice(-1) === "'") || (gp.charAt(0) === '"' && gp.slice(-1) === '"')) {
+            unq = gp.slice(1, -1);
+          }
+          params.push({
+            id: MMF.uid('sqlp'),
+            type: 'sql-param',
+            index: params.length + 1,
+            sqlType: gType,
+            value: unq,
+            rawValue: gp
+          });
+        }
+      }
+    }
+    return params;
+  }
+
+  function splitSqlParamCsv(str) {
+    var out = [];
+    var quote = null;
+    var paren = 0;
+    var start = 0;
+    for (var i = 0; i < str.length; i++) {
+      var c = str.charAt(i);
+      if (quote) {
+        if (c === '\\') {
+          i += 1;
+          continue;
+        }
+        if (c === quote) quote = null;
+        continue;
+      }
+      if (c === "'" || c === '"') quote = c;
+      else if (c === '(') paren += 1;
+      else if (c === ')') { if (paren > 0) paren -= 1; }
+      else if (c === ',' && paren === 0) {
+        out.push(str.slice(start, i));
+        start = i + 1;
+      }
+    }
+    out.push(str.slice(start));
+    return out;
+  }
+
+  var STACK_FW_RE = /\b(?:java\.|javax\.|jakarta\.|sun\.|jdk\.|com\.sun\.|org\.springframework\.|org\.hibernate\.|org\.apache\.|org\.jboss\.|io\.netty\.|reactor\.core\.|org\.junit\.|System\.|Microsoft\.|node:internal|internal\/|node_modules[\\/]|site-packages[\\/]|\/usr\/lib\/python)/;
+
+  function isFrameworkFrame(line) {
+    return STACK_FW_RE.test(String(line || ''));
+  }
+
+  function isStackFrameLine(line) {
+    var s = String(line || '');
+    if (!s.trim()) return false;
+    // Java / .NET / Node indented frame: "    at pkg.Class.method(File.java:42)" or "   at Namespace.Class.Method() in C:\...\File.cs:line 10"
+    if (/^\s+at\s+\S+(?:\s|\(|$)/.test(s) && (/[\w.$<>]+\([^)]*\)/.test(s) || /:\d+/.test(s) || /\bin\s+\S+.*:\s*line\s+\d+/i.test(s))) {
+      return true;
+    }
+    // Python frame: '  File "/app/main.py", line 42, in handle'
+    if (/^\s*File\s+"[^"]+",\s+line\s+\d+/.test(s)) {
+      return true;
+    }
+    // Java continuation: "    ... 42 more" or "    ... 18 common frames omitted"
+    if (/^\s+\.\.\.\s+\d+\s+(?:more|common frames omitted)\s*$/.test(s)) {
+      return true;
+    }
+    return false;
+  }
+
+  function parseStackHeaderLine(line) {
+    var t = String(line || '').trim();
+    if (!t) return null;
+    if (/^Traceback\s+\(most recent call last\):$/i.test(t)) {
+      return { runtime: 'Python', isCause: false, exceptionType: 'Traceback', message: '', raw: t };
+    }
+    var causedM = /^(?:Caused by|Suppressed):\s*(.+)$/i.exec(t);
+    var isCause = !!causedM;
+    var rest = causedM ? causedM[1].trim() : t;
+    var excM = /^([A-Za-z_][A-Za-z0-9_.$-]*(?:Exception|Error|Throwable|Fault|Failure))(?::\s*(.*))?$/.exec(rest);
+    if (!excM) return null;
+    var eType = excM[1];
+    var eMsg = excM[2] ? excM[2].trim() : '';
+    var rt = eType.indexOf('System.') === 0 ? '.NET' : eType.indexOf('.') !== -1 ? 'Java' : 'Node/JS';
+    return {
+      runtime: rt,
+      isCause: isCause,
+      exceptionType: eType,
+      message: eMsg,
+      raw: t
+    };
+  }
+
+  function tryParseStackTrace(text) {
+    if (typeof text !== 'string' || !text.trim()) return null;
+    var lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    while (lines.length > 0 && !lines[lines.length - 1].trim()) lines.pop();
+    if (lines.length < 2) return null;
+
+    var headInfo = parseStackHeaderLine(lines[0]);
+    if (!headInfo) return null;
+
+    var isPython = headInfo.runtime === 'Python';
+    var sections = [];
+    var curSection = {
+      id: MMF.uid('stks'),
+      type: 'stack-section',
+      isCause: false,
+      headerLine: lines[0].trim(),
+      exceptionType: headInfo.exceptionType,
+      message: headInfo.message,
+      frames: []
+    };
+    sections.push(curSection);
+
+    var totalFrames = 0;
+    var appFrames = 0;
+    var fwFrames = 0;
+    var detectedRuntime = headInfo.runtime;
+
+    for (var i = 1; i < lines.length; i++) {
+      var rawLine = lines[i];
+      var trimmed = rawLine.trim();
+      if (!trimmed) break;
+
+      if (isStackFrameLine(rawLine)) {
+        if (/:\s*line\s+\d+/i.test(rawLine) && /\bin\s+/.test(rawLine)) detectedRuntime = '.NET';
+        else if (/\.java:\d+\)/.test(rawLine)) detectedRuntime = 'Java';
+        else if (/File\s+"[^"]+",\s+line\s+\d+/.test(rawLine)) detectedRuntime = 'Python';
+        else if (/\.(?:js|ts|mjs|cjs):\d+:\d+\)/.test(rawLine)) detectedRuntime = 'Node/JS';
+
+        var isFw = isFrameworkFrame(rawLine);
+        var isMore = /^\s+\.\.\.\s+\d+/.test(rawLine);
+        var locM = /(\S+\.(?:java|cs|js|ts|py|kt|go):\d+(?::\d+)?)/i.exec(trimmed);
+        totalFrames += 1;
+        if (!isMore) {
+          if (isFw) fwFrames += 1;
+          else appFrames += 1;
+        }
+        curSection.frames.push({
+          id: MMF.uid('stkf'),
+          type: 'stack-frame',
+          raw: rawLine,
+          text: trimmed,
+          isFramework: isFw || isMore,
+          isMore: isMore,
+          location: locM ? locM[1] : ''
+        });
+        continue;
+      }
+
+      // Indented source code line inside Python traceback (follows File "..." line)
+      if (isPython && /^\s{4,}\S/.test(rawLine) && curSection.frames.length > 0) {
+        curSection.frames[curSection.frames.length - 1].codeLine = trimmed;
+        continue;
+      }
+
+      var nextHead = parseStackHeaderLine(rawLine);
+      if (nextHead) {
+        if (isPython && !nextHead.isCause && curSection.frames.length > 0) {
+          // Final Python exception line closes the traceback cleanly
+          curSection.exceptionType = nextHead.exceptionType;
+          curSection.message = nextHead.message;
+          curSection.headerLine = trimmed;
+          break;
+        }
+        curSection = {
+          id: MMF.uid('stks'),
+          type: 'stack-section',
+          isCause: nextHead.isCause,
+          headerLine: trimmed,
+          exceptionType: nextHead.exceptionType,
+          message: nextHead.message,
+          frames: []
+        };
+        sections.push(curSection);
+        continue;
+      }
+
+      break;
+    }
+
+    if (totalFrames === 0) return null;
+
+    var rootSec = sections[sections.length - 1];
+    var rootCause = rootSec.exceptionType + (rootSec.message ? ': ' + rootSec.message : '');
+
+    return {
+      runtime: detectedRuntime,
+      exceptionType: curSection.exceptionType && isPython ? curSection.exceptionType : headInfo.exceptionType,
+      message: curSection.message && isPython ? curSection.message : headInfo.message,
+      rootCause: rootCause,
+      sections: sections,
+      totalFrames: totalFrames,
+      appFrameCount: appFrames,
+      frameworkFrameCount: fwFrames,
+      rawText: text.trim()
+    };
+  }
+
   MMF.decoders = {
     looksLikeJsonStart: looksLikeJsonStart,
     looksLikeXmlStart: looksLikeXmlStart,
@@ -781,6 +1535,14 @@
     tryParseQueryString: tryParseQueryString,
     tryParseKeyValueList: tryParseKeyValueList,
     isKeyValueLine: isKeyValueLine,
+    parseCsvRecords: parseCsvRecords,
+    tryParseCsv: tryParseCsv,
+    tryParseSql: tryParseSql,
+    parseSqlParamLines: parseSqlParamLines,
+    isStackFrameLine: isStackFrameLine,
+    isFrameworkFrame: isFrameworkFrame,
+    tryParseStackTrace: tryParseStackTrace,
+    decodeUtf8FromBase64: decodeUtf8FromBase64,
     detectBase64: detectBase64,
     tryDecodeJwt: tryDecodeJwt,
     detectEmbeddedContent: detectEmbeddedContent,

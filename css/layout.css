@@ -32,6 +32,10 @@
   background: var(--scrollbar-track);
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -695,6 +699,60 @@ body.is-resizing {
 
 .pane-left .pane-header {
   min-height: 30px;
+  padding: 3px 6px;
+  gap: 4px;
+  position: relative;
+  z-index: 15;
+}
+
+.pane-left .pane-header-right {
+  gap: 3px;
+  min-width: 0;
+}
+
+.pane-left .pane-header .btn-xs {
+  height: 21px;
+  padding: 0 5px;
+  font-size: 11px;
+  gap: 3px;
+}
+
+.pane-left .pane-header .btn-xs.btn-icon {
+  width: 21px;
+  padding: 0;
+}
+
+#input-transform-menu {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+  min-width: 215px;
+}
+
+.dropdown-check-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 5px;
+  color: var(--text-main);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+
+.dropdown-check-item:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.dropdown-check-item input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .pane-header.viewer-toolbar {
@@ -823,10 +881,18 @@ body.is-resizing {
 }
 
 .viewer-split-btn > .btn.viewer-split-main {
-  width: 24px;
+  width: auto;
   height: 20px;
-  padding: 0;
+  padding: 0 7px;
+  gap: 4px;
+  font-weight: 500;
+  color: var(--text-main);
   justify-content: center;
+}
+
+.viewer-split-btn > .btn.viewer-split-main svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 .viewer-indent-select {
@@ -915,8 +981,34 @@ body.is-resizing {
   margin: 3px 4px;
 }
 
+.input-editor-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  background: var(--bg-input);
+}
+
+.input-gutter {
+  flex: 0 0 38px;
+  width: 38px;
+  padding: 8px 6px 8px 4px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text-dim);
+  background: var(--gutter-bg);
+  border-right: 1px solid var(--border);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  white-space: pre;
+}
+
 .trace-textarea {
   flex: 1;
+  min-width: 0;
   width: 100%;
   border: none;
   outline: none;
@@ -928,10 +1020,55 @@ body.is-resizing {
   font-size: 12.5px;
   line-height: 1.4;
   tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+}
+
+.input-editor-wrap.is-wrap .input-gutter {
+  display: none;
+}
+
+.input-editor-wrap.is-wrap .trace-textarea {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.input-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 8px;
+  background: var(--bg-header);
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.input-footer-meta {
+  white-space: nowrap;
+}
+
+.input-footer .viewer-tool-btn {
+  height: 18px;
+  padding: 0 6px;
+  font-size: 10.5px;
+  border: 1px solid var(--border);
+}
+
+.viewer-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .viewer-scroll {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: 4px 8px 8px 0;
   font-family: var(--font-mono);
@@ -1203,6 +1340,9 @@ button.status-pill.status-warn:hover {
   opacity: 0;
   transform: translateY(8px);
   pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   transition: opacity 0.18s, transform 0.18s;
   z-index: 950;
 }
@@ -1210,6 +1350,24 @@ button.status-pill.status-warn:hover {
 .mmf-toast.is-visible {
   opacity: 1;
   transform: translateY(0);
+  pointer-events: auto;
+}
+
+.toast-action-btn {
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  border-radius: 5px;
+  padding: 2px 8px;
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.toast-action-btn:hover {
+  background: var(--accent);
+  color: #ffffff;
 }
 
 @media (max-width: 960px) {
