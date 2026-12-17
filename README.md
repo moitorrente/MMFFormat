@@ -88,8 +88,7 @@ MMFFormat/
 │   ├── renderer.js        # Renderizado DOM del visor, colapsado y marcadores
 │   ├── panels.js          # Pestañas Campos y Extractor
 │   ├── commands.js        # Paleta rápida (Ctrl+K), guía de uso y atajos (?)
-│   ├── app.js             # Controlador principal, pestañas, historial, diff y atajos
-│   └── examples-dev.js    # Ejemplos integrados solo para desarrollo (no viaja a dist)
+│   └── app.js             # Controlador principal, pestañas, historial, diff y atajos
 └── tests/
     └── test-runner.html   # Suite de pruebas unitarias en navegador
 ```
