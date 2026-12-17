@@ -1980,3 +1980,188 @@ mark.mmf-mark.is-mark-active,
   font-size: 12px;
   color: var(--text-main);
 }
+
+/* Extractor Summary, Collapsible Groups & Upgraded Table UX */
+.ext-summary-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-header);
+}
+
+.ext-summary-pills {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ext-summary-toggle {
+  flex-shrink: 0;
+}
+
+.ext-group {
+  margin-bottom: 10px;
+}
+
+.ext-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 2px;
+  margin-bottom: 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ext-group-head:hover {
+  color: var(--text-main);
+}
+
+.ext-group-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s ease;
+  transform: rotate(90deg);
+}
+
+.ext-group.is-collapsed .ext-group-chevron {
+  transform: rotate(0deg);
+}
+
+.ext-group.is-collapsed .item-list {
+  display: none;
+}
+
+.ext-group-count {
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.ext-item-row {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+}
+
+.ext-item-row .list-item-btn {
+  padding-right: 32px;
+}
+
+.ext-item-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-dim);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.12s, background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.ext-item-row:hover .ext-item-copy,
+.ext-item-copy:focus-visible {
+  opacity: 1;
+}
+
+.ext-item-copy:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-main);
+}
+
+.table-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.table-filter-row .js-table-filter {
+  flex: 1;
+  min-width: 0;
+}
+
+.table-row-count {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.th-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.th-copy-col {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.12s, background 0.12s, color 0.12s;
+}
+
+.data-table th:hover .th-copy-col,
+.th-copy-col:focus-visible {
+  opacity: 0.85;
+}
+
+.th-copy-col:hover {
+  background: var(--bg-hover);
+  color: var(--text-main);
+  opacity: 1 !important;
+}
+
+.mmf-modal-card.mmf-modal-table {
+  max-width: 94vw;
+  width: 1180px;
+  height: 86vh;
+}
+
+.modal-table-body {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  overflow: hidden;
+  min-height: 0;
+}

@@ -138,19 +138,21 @@
         var vStr = valNode.type === 'json-string' ? valNode.value : valNode.value !== undefined ? String(valNode.value) : '';
         if (!vStr || vStr.trim().charAt(0) === '<') return;
 
-        if (/^(error|err|exception|fault|errorCode|errorMessage|failure)$/i.test(key) && vStr !== 'null' && vStr !== 'false' && vStr !== '0') {
+        if (/^(error|err|exception|fault|errorCode|errorMessage|failure|codigoError|mensajeError)$/i.test(key) && vStr !== 'null' && vStr !== 'false' && vStr !== '0') {
           addExt(extErrors, 'err', key, vStr, nodeId, path);
         }
-        if (/^(status|httpStatus|statusCode)$/i.test(key)) {
+        if (/^(status|httpStatus|statusCode|estado)$/i.test(key)) {
           var num = Number(vStr);
           if (!isNaN(num) && num >= 400) {
             addExt(extErrors, 'err', key + ' ' + num, vStr, nodeId, path);
+          } else if (/^(ERROR|FATAL|FAIL(?:ED)?|TIMEOUT|AVISO|WARN(?:ING)?|REJECTED|DENIED)$/i.test(vStr.trim())) {
+            addExt(extErrors, 'err', key + ' ' + vStr.trim(), vStr, nodeId, path);
           }
         }
-        if (/latency|duration|elapsed|timeMs/i.test(key)) {
+        if (/latency|duration|duracion|elapsed|timeMs|tiempoMs/i.test(key)) {
           addExt(extTimestamps, 'ts', key, vStr + (/ms$/i.test(key) && !/ms$/i.test(vStr) ? ' ms' : ''), nodeId, path);
         }
-        if (/^(traceId|requestId|correlationId|orderId|customerId|invoiceId|batchId|sku|sessionId|userId)$/i.test(key)) {
+        if (/^(traceId|requestId|correlationId|orderId|pedidoId|customerId|clienteId|invoiceId|facturaId|batchId|sku|sessionId|userId|reservaId|transaccionId|operacionId|autorizacion)$/i.test(key)) {
           addExt(extIds, 'id', key, vStr, nodeId, path);
         }
       }
@@ -569,11 +571,15 @@
       return { fields: fields, fieldByNodeId: fieldByNodeId };
     },
 
-    datasetToCsv: function (dataset) {
-      if (!dataset || !dataset.columns) return '';
-      var header = dataset.columns.map(MMF.csvEscape).join(',');
-      var rows = dataset.rows.map(function (row) {
-        return dataset.columns
+    datasetToCsv: function (dataset, useFlattened) {
+      if (!dataset) return '';
+      var useFlat = !!(useFlattened && dataset.hasNestedObjects && dataset.flatColumns && dataset.flatRows);
+      var cols = useFlat ? dataset.flatColumns : dataset.columns;
+      var list = useFlat ? dataset.flatRows : dataset.rows;
+      if (!cols || !list) return '';
+      var header = cols.map(MMF.csvEscape).join(',');
+      var rows = list.map(function (row) {
+        return cols
           .map(function (col) {
             return MMF.csvEscape(row[col]);
           })
@@ -582,13 +588,15 @@
       return '\uFEFF' + [header].concat(rows).join('\r\n');
     },
 
-    datasetToJson: function (dataset) {
+    datasetToJson: function (dataset, useFlattened) {
       if (!dataset || !dataset.rows) return '{}';
+      var useFlat = !!(useFlattened && dataset.hasNestedObjects && dataset.flatRows);
+      var list = useFlat ? dataset.flatRows : dataset.rows;
       if (dataset.isKeyValue && dataset.columns && dataset.columns.length === 2) {
         var obj = {};
-        for (var i = 0; i < dataset.rows.length; i++) {
-          var k = String(dataset.rows[i].Clave !== undefined ? dataset.rows[i].Clave : '');
-          var v = dataset.rows[i].Valor !== undefined ? dataset.rows[i].Valor : '';
+        for (var i = 0; i < list.length; i++) {
+          var k = String(list[i].Clave !== undefined ? list[i].Clave : '');
+          var v = list[i].Valor !== undefined ? list[i].Valor : '';
           if (Object.prototype.hasOwnProperty.call(obj, k)) {
             if (!Array.isArray(obj[k])) obj[k] = [obj[k]];
             obj[k].push(v);
@@ -598,21 +606,24 @@
         }
         return JSON.stringify(obj, null, 2);
       }
-      return JSON.stringify(dataset.rows, null, 2);
+      return JSON.stringify(list, null, 2);
     },
 
-    datasetToKv: function (dataset) {
+    datasetToKv: function (dataset, useFlattened) {
       if (!dataset || !dataset.rows || !dataset.columns) return '';
+      var useFlat = !!(useFlattened && dataset.hasNestedObjects && dataset.flatColumns && dataset.flatRows);
+      var cols = useFlat ? dataset.flatColumns : dataset.columns;
+      var list = useFlat ? dataset.flatRows : dataset.rows;
       if (dataset.isKeyValue) {
-        return dataset.rows
+        return list
           .map(function (r) {
             return String(r.Clave !== undefined ? r.Clave : '') + '=' + String(r.Valor !== undefined && r.Valor !== null ? r.Valor : '');
           })
           .join('\n');
       }
-      return dataset.rows
+      return list
         .map(function (r) {
-          return dataset.columns
+          return cols
             .map(function (col) {
               return col + '=' + (r[col] !== undefined && r[col] !== null ? String(r[col]) : '');
             })
@@ -786,6 +797,27 @@
     return parts.join(' ').trim();
   }
 
+  function flattenJsonObjectEntries(objNode, prefix, depth, flatRow, flatColSet, flatColumns) {
+    var entries = (objNode && objNode.entries) || [];
+    var hasNested = false;
+    for (var e = 0; e < entries.length; e++) {
+      var ent = entries[e];
+      var colKey = prefix ? prefix + '.' + ent.key : ent.key;
+      var vn = ent.valueNode;
+      if (vn && vn.type === 'json-object' && vn.entries && vn.entries.length > 0 && depth < 2) {
+        hasNested = true;
+        flattenJsonObjectEntries(vn, colKey, depth + 1, flatRow, flatColSet, flatColumns);
+      } else {
+        if (!flatColSet[colKey]) {
+          flatColSet[colKey] = true;
+          flatColumns.push(colKey);
+        }
+        flatRow[colKey] = flattenJsonScalar(vn);
+      }
+    }
+    return hasNested;
+  }
+
   function extractJsonDataset(arrNode, datasets) {
     if (!arrNode || !arrNode.items || arrNode.items.length < 1) return;
     var objItems = [];
@@ -797,18 +829,32 @@
     var colSet = {};
     var columns = [];
     var rows = [];
+    var flatColSet = {};
+    var flatColumns = [];
+    var flatRows = [];
+    var rowMeta = [];
+    var hasNestedObjects = false;
+
     for (var r = 0; r < objItems.length; r++) {
       var row = {};
+      var flatRow = {};
       var entries = objItems[r].entries || [];
       for (var e = 0; e < entries.length; e++) {
         var k = entries[e].key;
+        var vn = entries[e].valueNode;
         if (!colSet[k]) {
           colSet[k] = true;
           columns.push(k);
         }
-        row[k] = flattenJsonScalar(entries[e].valueNode);
+        row[k] = flattenJsonScalar(vn);
+        if (vn && vn.type === 'json-object' && vn.entries && vn.entries.length > 0) {
+          hasNestedObjects = true;
+        }
       }
+      flattenJsonObjectEntries(objItems[r], '', 0, flatRow, flatColSet, flatColumns);
       rows.push(row);
+      flatRows.push(flatRow);
+      rowMeta.push({ nodeId: objItems[r].id, isDuplicate: false, duplicateCount: 1, isEmpty: false });
     }
     if (columns.length === 0) return;
 
@@ -817,8 +863,15 @@
       title: 'JSON ' + (arrNode.jsonPath || '$') + ' (' + rows.length + ' filas)',
       sourcePath: arrNode.hybridPath || arrNode.jsonPath || '$',
       nodeId: arrNode.id,
+      isKeyValue: false,
+      hasNestedObjects: hasNestedObjects,
       columns: columns,
-      rows: rows
+      rows: rows,
+      flatColumns: flatColumns,
+      flatRows: flatRows,
+      rowMeta: rowMeta,
+      duplicateKeysCount: 0,
+      emptyValuesCount: 0
     });
   }
 

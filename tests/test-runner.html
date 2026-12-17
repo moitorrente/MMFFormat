@@ -816,6 +816,48 @@
         assertEq(xmlSegs.length, 1);
       });
 
+      // 55. Flattening nested objects inside JSON datasets (Aplanar)
+      test('extractJsonDataset aplana sub-objetos y permite exportar vista aplanada', function () {
+        var raw = JSON.stringify({
+          lineas: [
+            { num: 1, sku: 'ART-001', precioUnitario: { importe: 14.95, moneda: 'EUR' } },
+            { num: 2, sku: 'ART-002', precioUnitario: { importe: 30.10, moneda: 'EUR' } }
+          ]
+        });
+        var an = MMF.analyzer.analyze(MMF.parseTrace(raw));
+        assertEq(an.datasets.length, 1);
+        var ds = an.datasets[0];
+        assertEq(ds.hasNestedObjects, true);
+        assertEq(ds.rows[0].precioUnitario, '{Object(2)}');
+        assert(ds.flatColumns.indexOf('precioUnitario.importe') !== -1, 'Debe aplanar precioUnitario.importe');
+        assert(ds.flatColumns.indexOf('precioUnitario.moneda') !== -1, 'Debe aplanar precioUnitario.moneda');
+        assertEq(ds.flatRows[0]['precioUnitario.importe'], 14.95);
+        assertEq(ds.flatRows[1]['precioUnitario.moneda'], 'EUR');
+        var flatJson = JSON.parse(MMF.analyzer.datasetToJson(ds, true));
+        assertEq(flatJson[0]['precioUnitario.importe'], 14.95);
+        var flatCsv = MMF.analyzer.datasetToCsv(ds, true);
+        assert(flatCsv.indexOf('precioUnitario.importe') !== -1);
+      });
+
+      // 56. Bilingual ES/EN entity extraction in Analyzer
+      test('Extractor detecta estado ERROR/AVISO, duracionMs y IDs en español', function () {
+        var raw = JSON.stringify({
+          estado: 'AVISO',
+          codigoError: 'E012',
+          duracionMs: 3420,
+          pedidoId: 'PED-100',
+          reservaId: 'RSV-200',
+          autorizacion: 'AUTH-300'
+        });
+        var an = MMF.analyzer.analyze(MMF.parseTrace(raw));
+        assert(an.extracted.errors.some(function (x) { return x.label === 'estado AVISO'; }), 'Debe detectar estado AVISO');
+        assert(an.extracted.errors.some(function (x) { return x.label === 'codigoError' && x.value === 'E012'; }), 'Debe detectar codigoError');
+        assert(an.extracted.timestamps.some(function (x) { return x.label === 'duracionMs' && x.value.indexOf('3420') !== -1; }), 'Debe detectar duracionMs');
+        assert(an.extracted.ids.some(function (x) { return x.label === 'pedidoId' && x.value === 'PED-100'; }), 'Debe detectar pedidoId');
+        assert(an.extracted.ids.some(function (x) { return x.label === 'reservaId' && x.value === 'RSV-200'; }), 'Debe detectar reservaId');
+        assert(an.extracted.ids.some(function (x) { return x.label === 'autorizacion' && x.value === 'AUTH-300'; }), 'Debe detectar autorizacion');
+      });
+
       // Render report
       var passCount = results.filter(function (r) { return r.ok; }).length;
       var failCount = results.length - passCount;

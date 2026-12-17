@@ -49,8 +49,11 @@
       datasetIdx: 0,
       sortCol: null,
       sortAsc: true,
-      filterText: ''
+      filterText: '',
+      flatten: false
     };
+    var _collapsedGroups = {};
+    var _tableModalBound = false;
 
     function init(callbacks) {
       if (callbacks) {
@@ -714,6 +717,7 @@
       if (!_analysis || !_traceAst || _traceAst.segments.length === 0) {
         pane.innerHTML = '<div class="panel-empty">Sin datos extraídos</div>';
         updateTabBadge('extractor', '');
+        closeTableModal();
         return;
       }
 
@@ -722,13 +726,39 @@
         ext.errors.length + ext.timestamps.length + ext.ids.length + ext.network.length + ext.tokens.length;
       updateTabBadge('extractor', _analysis.datasets.length > 0 ? String(_analysis.datasets.length) + 'T' : totalExt > 0 ? String(totalExt) : '');
 
-      var html = '';
-      html += renderExtractedGroup('Errores y alertas', ext.errors, 'badge-err');
-      html += renderExtractedGroup('Timestamps y latencias', ext.timestamps, 'badge-info');
-      html += renderExtractedGroup('IDs y Correlación', ext.ids, 'badge-neutral');
-      html += renderExtractedGroup('Red (URLs / IPs / Emails)', ext.network, 'badge-fmt-query-string');
-      html += renderExtractedGroup('Tokens / JWT', ext.tokens, 'badge-jwt');
-      html += renderDatasetsSection(_analysis.datasets);
+      var groupsSpec = [
+        { key: 'errors', title: 'Errores y alertas', shortTitle: 'Errores', items: ext.errors, badgeCls: 'badge-err' },
+        { key: 'timestamps', title: 'Timestamps y latencias', shortTitle: 'Tiempos', items: ext.timestamps, badgeCls: 'badge-info' },
+        { key: 'ids', title: 'IDs y Correlación', shortTitle: 'IDs', items: ext.ids, badgeCls: 'badge-neutral' },
+        { key: 'network', title: 'Red (URLs / IPs / Emails)', shortTitle: 'Red', items: ext.network, badgeCls: 'badge-fmt-query-string' },
+        { key: 'tokens', title: 'Tokens / JWT', shortTitle: 'JWT', items: ext.tokens, badgeCls: 'badge-jwt' }
+      ];
+      var activeGroups = groupsSpec.filter(function (g) { return g.items && g.items.length > 0; });
+
+      var summaryHtml = '';
+      if (activeGroups.length >= 2 || totalExt >= 3) {
+        var allCollapsed = activeGroups.length > 0 && activeGroups.every(function (g) { return !!_collapsedGroups[g.key]; });
+        summaryHtml =
+          '<div class="ext-summary-bar">' +
+          '<div class="ext-summary-pills">' +
+          activeGroups
+            .map(function (g) {
+              return '<span class="mmf-inline-badge ' + g.badgeCls + '">' + g.shortTitle + ' ' + g.items.length + '</span>';
+            })
+            .join('') +
+          '</div>' +
+          '<button type="button" id="mmf-ext-toggle-all" class="btn btn-xs ext-summary-toggle">' +
+          (allCollapsed ? 'Desplegar' : 'Plegar grupos') +
+          '</button>' +
+          '</div>';
+      }
+
+      var html = summaryHtml;
+      for (var gi = 0; gi < groupsSpec.length; gi++) {
+        var gs = groupsSpec[gi];
+        html += renderExtractedGroup(gs.key, gs.title, gs.items, gs.badgeCls);
+      }
+      html += renderDatasetsSection(_analysis.datasets, false);
 
       if (!html) {
         html = '<div class="panel-empty">No se detectaron entidades ni tablas en esta traza.</div>';
@@ -736,22 +766,36 @@
 
       pane.innerHTML = html;
       bindJumpButtons(pane);
+      bindExtractorEvents(pane);
       bindTableEvents(pane);
+
+      var modal = document.getElementById('modal-table');
+      if (modal && modal.classList.contains('is-open')) {
+        renderTableModal();
+      }
     }
 
-    function renderExtractedGroup(title, items, badgeCls) {
+    function renderExtractedGroup(groupKey, title, items, badgeCls) {
       if (!items || items.length === 0) return '';
+      var isCol = !!_collapsedGroups[groupKey];
       return (
-        '<div class="panel-section">' +
-        '<div class="panel-section-title">' + title + ' (' + items.length + ')</div>' +
+        '<div class="panel-section ext-group' + (isCol ? ' is-collapsed' : '') + '" data-group="' + groupKey + '">' +
+        '<button type="button" class="ext-group-head js-ext-toggle" data-group="' + groupKey + '" aria-expanded="' + (!isCol ? 'true' : 'false') + '">' +
+        '<span class="ext-group-chevron" aria-hidden="true">' + MMF.icons.chevron + '</span>' +
+        '<span class="ext-group-title">' + title + '</span>' +
+        '<span class="ext-group-count">' + items.length + '</span>' +
+        '</button>' +
         '<div class="item-list">' +
         items
           .map(function (it) {
             return (
+              '<div class="ext-item-row">' +
               '<button type="button" class="list-item-btn js-jump-node" data-node-id="' + (it.nodeId || '') + '">' +
               '<div class="list-item-top"><span class="mmf-inline-badge ' + badgeCls + '">' + MMF.escapeHtml(it.label) + '</span></div>' +
               '<div class="list-item-sub mono">' + MMF.escapeHtml(it.value) + '</div>' +
-              '</button>'
+              '</button>' +
+              '<button type="button" class="ext-item-copy js-copy-ext" data-copy-val="' + MMF.escapeHtml(it.value) + '" title="Copiar valor" aria-label="Copiar valor">' + MMF.icons.copy + '</button>' +
+              '</div>'
             );
           })
           .join('') +
@@ -759,13 +803,124 @@
       );
     }
 
-    function renderDatasetsSection(datasets) {
+    function bindExtractorEvents(pane) {
+      var toggleAllBtn = pane.querySelector('#mmf-ext-toggle-all');
+      if (toggleAllBtn) {
+        toggleAllBtn.addEventListener('click', function () {
+          var heads = pane.querySelectorAll('.js-ext-toggle');
+          var anyOpen = false;
+          for (var i = 0; i < heads.length; i++) {
+            var k = heads[i].getAttribute('data-group');
+            if (!_collapsedGroups[k]) {
+              anyOpen = true;
+              break;
+            }
+          }
+          for (var j = 0; j < heads.length; j++) {
+            _collapsedGroups[heads[j].getAttribute('data-group')] = anyOpen;
+          }
+          renderExtractorPane();
+        });
+      }
+
+      var groupBtns = pane.querySelectorAll('.js-ext-toggle');
+      for (var g = 0; g < groupBtns.length; g++) {
+        groupBtns[g].addEventListener('click', function () {
+          var grp = this.getAttribute('data-group');
+          _collapsedGroups[grp] = !_collapsedGroups[grp];
+          var wrap = this.closest('.ext-group');
+          if (wrap) {
+            wrap.classList.toggle('is-collapsed', !!_collapsedGroups[grp]);
+            this.setAttribute('aria-expanded', !_collapsedGroups[grp] ? 'true' : 'false');
+          }
+          var tBtn = pane.querySelector('#mmf-ext-toggle-all');
+          if (tBtn) {
+            var allHeads = pane.querySelectorAll('.js-ext-toggle');
+            var allCol = allHeads.length > 0;
+            for (var c = 0; c < allHeads.length; c++) {
+              if (!_collapsedGroups[allHeads[c].getAttribute('data-group')]) {
+                allCol = false;
+                break;
+              }
+            }
+            tBtn.textContent = allCol ? 'Desplegar' : 'Plegar grupos';
+          }
+        });
+      }
+
+      var copyBtns = pane.querySelectorAll('.js-copy-ext');
+      for (var k = 0; k < copyBtns.length; k++) {
+        copyBtns[k].addEventListener('click', function (e) {
+          e.stopPropagation();
+          var val = this.getAttribute('data-copy-val') || '';
+          MMF.copyToClipboard(val).then(function () {
+            if (_callbacks.onToast) _callbacks.onToast('Valor copiado');
+          });
+        });
+      }
+    }
+
+    function getActiveTableShape(ds) {
+      var useFlat = !!(_tableState.flatten && ds && ds.hasNestedObjects && ds.flatColumns && ds.flatRows);
+      return {
+        useFlat: useFlat,
+        columns: ds ? (useFlat ? ds.flatColumns : ds.columns) : [],
+        rows: ds ? (useFlat ? ds.flatRows : ds.rows) : []
+      };
+    }
+
+    function getFilteredSortedEntries(ds) {
+      if (!ds) return [];
+      var shape = getActiveTableShape(ds);
+      var cols = shape.columns;
+      var entries = shape.rows.map(function (r, idx) {
+        return {
+          row: r,
+          meta: (ds.rowMeta && ds.rowMeta[idx]) || { nodeId: '', isDuplicate: false, duplicateCount: 1, isEmpty: false }
+        };
+      });
+      var filterNeedle = _tableState.filterText.trim().toLowerCase();
+      if (filterNeedle) {
+        entries = entries.filter(function (item) {
+          var r = item.row;
+          return cols.some(function (col) {
+            var v = r[col];
+            return v !== null && v !== undefined && String(v).toLowerCase().indexOf(filterNeedle) !== -1;
+          });
+        });
+      }
+      if (_tableState.sortCol && cols.indexOf(_tableState.sortCol) !== -1) {
+        var sc = _tableState.sortCol;
+        var dir = _tableState.sortAsc ? 1 : -1;
+        entries.sort(function (ea, eb) {
+          var va = ea.row[sc];
+          var vb = eb.row[sc];
+          if (va === vb) return 0;
+          if (va === null || va === undefined) return 1;
+          if (vb === null || vb === undefined) return -1;
+          if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+          return String(va).localeCompare(String(vb)) * dir;
+        });
+      }
+      return entries;
+    }
+
+    function formatTableCountLabel(visibleCount, totalCount) {
+      if (_tableState.filterText.trim()) {
+        return visibleCount + ' / ' + totalCount + (totalCount === 1 ? ' fila' : ' filas');
+      }
+      return totalCount + (totalCount === 1 ? ' fila' : ' filas');
+    }
+
+    function renderDatasetsSection(datasets, isModal) {
       if (!datasets || datasets.length === 0) return '';
       if (_tableState.datasetIdx >= datasets.length) _tableState.datasetIdx = 0;
       var ds = datasets[_tableState.datasetIdx];
+      var totalRows = ds.rows ? ds.rows.length : 0;
+      var visibleEntries = getFilteredSortedEntries(ds);
 
       var selector =
-        '<select id="mmf-ds-select" class="select select-sm">' +
+        '<select ' + (isModal ? '' : 'id="mmf-ds-select" ') + 'class="select select-sm js-ds-select">' +
         datasets
           .map(function (d, idx) {
             return '<option value="' + idx + '"' + (idx === _tableState.datasetIdx ? ' selected' : '') + '>' + MMF.escapeHtml(d.title) + '</option>';
@@ -785,62 +940,53 @@
         auditHtml += '</div>';
       }
 
-      var kvBtn = ds.isKeyValue
-        ? '<button type="button" id="mmf-copy-ds-kv" class="btn btn-sm" title="Copiar como pares CLAVE=VALOR">KV</button>'
+      var flatBtn = ds.hasNestedObjects
+        ? '<button type="button" ' + (isModal ? '' : 'id="mmf-flat-ds" ') + 'class="btn btn-sm js-flat-ds' + (_tableState.flatten ? ' is-active' : '') + '" title="Expandir sub-objetos en columnas (p. ej. objeto.campo)">Aplanar</button>'
         : '';
+      var kvBtn = ds.isKeyValue
+        ? '<button type="button" ' + (isModal ? '' : 'id="mmf-copy-ds-kv" ') + 'class="btn btn-sm js-copy-ds-kv" title="Copiar como pares CLAVE=VALOR">KV</button>'
+        : '';
+      var expandBtn = isModal
+        ? ''
+        : '<button type="button" id="mmf-expand-ds" class="btn btn-sm btn-icon" title="Ampliar tabla a pantalla completa" aria-label="Ampliar tabla">' + MMF.icons.maximize + '</button>';
 
       return (
         '<div class="panel-section panel-section-table">' +
-        '<div class="panel-section-title">Vista Tabular (' + datasets.length + (datasets.length === 1 ? ' tabla)' : ' tablas)') + '</div>' +
+        (isModal ? '' : '<div class="panel-section-title">Vista Tabular (' + datasets.length + (datasets.length === 1 ? ' tabla)' : ' tablas)') + '</div>') +
         '<div class="table-toolbar">' +
         selector +
+        flatBtn +
         kvBtn +
-        '<button type="button" id="mmf-copy-ds-json" class="btn btn-sm" title="Copiar tabla como JSON">JSON</button>' +
-        '<button type="button" id="mmf-export-csv" class="btn btn-sm" title="Descargar tabla como CSV">' + MMF.icons.download + ' CSV</button>' +
+        '<button type="button" ' + (isModal ? '' : 'id="mmf-copy-ds-json" ') + 'class="btn btn-sm js-copy-ds-json" title="Copiar tabla como JSON">JSON</button>' +
+        '<button type="button" ' + (isModal ? '' : 'id="mmf-export-csv" ') + 'class="btn btn-sm js-export-csv" title="Descargar tabla como CSV">' + MMF.icons.download + ' CSV</button>' +
+        expandBtn +
         '</div>' +
         auditHtml +
-        '<input type="text" id="mmf-table-filter" class="input input-sm" placeholder="Filtrar filas..." value="' + MMF.escapeHtml(_tableState.filterText) + '">' +
-        '<div class="data-table-wrap">' + renderDatasetTableHtml(ds) + '</div>' +
+        '<div class="table-filter-row">' +
+        '<input type="text" ' + (isModal ? '' : 'id="mmf-table-filter" ') + 'class="input input-sm js-table-filter" placeholder="Filtrar filas..." value="' + MMF.escapeHtml(_tableState.filterText) + '">' +
+        '<span class="table-row-count js-table-count">' + formatTableCountLabel(visibleEntries.length, totalRows) + '</span>' +
+        '</div>' +
+        '<div class="data-table-wrap">' + renderDatasetTableHtml(ds, visibleEntries) + '</div>' +
         '</div>'
       );
     }
 
-    function renderDatasetTableHtml(ds) {
+    function renderDatasetTableHtml(ds, precomputedEntries) {
       if (!ds) return '';
-      var entries = ds.rows.map(function (r, idx) {
-        return {
-          row: r,
-          meta: (ds.rowMeta && ds.rowMeta[idx]) || { nodeId: '', isDuplicate: false, duplicateCount: 1, isEmpty: false }
-        };
-      });
-      var filterNeedle = _tableState.filterText.trim().toLowerCase();
-      if (filterNeedle) {
-        entries = entries.filter(function (item) {
-          var r = item.row;
-          return ds.columns.some(function (col) {
-            var v = r[col];
-            return v !== null && v !== undefined && String(v).toLowerCase().indexOf(filterNeedle) !== -1;
-          });
-        });
-      }
-      if (_tableState.sortCol) {
-        var sc = _tableState.sortCol;
-        var dir = _tableState.sortAsc ? 1 : -1;
-        entries.sort(function (ea, eb) {
-          var va = ea.row[sc];
-          var vb = eb.row[sc];
-          if (va === vb) return 0;
-          if (va === null || va === undefined) return 1;
-          if (vb === null || vb === undefined) return -1;
-          if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
-          return String(va).localeCompare(String(vb)) * dir;
-        });
-      }
+      var cols = getActiveTableShape(ds).columns;
+      var entries = precomputedEntries || getFilteredSortedEntries(ds);
 
-      var ths = ds.columns
+      var ths = cols
         .map(function (col) {
           var arrow = _tableState.sortCol === col ? (_tableState.sortAsc ? ' ▲' : ' ▼') : '';
-          return '<th class="js-sort-col" data-col="' + MMF.escapeHtml(col) + '">' + MMF.escapeHtml(col) + arrow + '</th>';
+          return (
+            '<th class="js-sort-col" data-col="' + MMF.escapeHtml(col) + '" title="Clic para ordenar">' +
+            '<span class="th-inner">' +
+            '<span class="th-label">' + MMF.escapeHtml(col) + arrow + '</span>' +
+            '<button type="button" class="th-copy-col js-copy-col" data-col="' + MMF.escapeHtml(col) + '" title="Copiar columna ' + MMF.escapeHtml(col) + '" aria-label="Copiar columna">' + MMF.icons.copy + '</button>' +
+            '</span>' +
+            '</th>'
+          );
         })
         .join('');
 
@@ -848,8 +994,8 @@
         .map(function (item) {
           var r = item.row;
           var meta = item.meta;
-          var rowAttrs = meta.nodeId ? ' class="js-table-row" data-node-id="' + MMF.escapeHtml(meta.nodeId) + '" title="Clic para ir al nodo en el visor"' : '';
-          var tds = ds.columns
+          var rowAttrs = meta.nodeId ? ' class="js-table-row" data-node-id="' + MMF.escapeHtml(meta.nodeId) + '" title="Clic para ir al nodo · Doble clic en celda para copiar"' : ' title="Doble clic en celda para copiar"';
+          var tds = cols
             .map(function (col) {
               var val = r[col];
               if (val === null || val === undefined) return '<td class="td-null">null</td>';
@@ -867,16 +1013,54 @@
       return '<table class="data-table"><thead><tr>' + ths + '</tr></thead><tbody>' + trs + '</tbody></table>';
     }
 
-    function refreshDatasetTable(pane) {
-      var wrap = pane.querySelector('.data-table-wrap');
+    function refreshDatasetTable(container) {
       var ds = _analysis && _analysis.datasets && _analysis.datasets[_tableState.datasetIdx];
-      if (wrap && ds) {
-        wrap.innerHTML = renderDatasetTableHtml(ds);
+      if (!container || !ds) return;
+      var visibleEntries = getFilteredSortedEntries(ds);
+      var wrap = container.querySelector('.data-table-wrap');
+      if (wrap) {
+        wrap.innerHTML = renderDatasetTableHtml(ds, visibleEntries);
+      }
+      var countEl = container.querySelector('.js-table-count');
+      if (countEl) {
+        countEl.textContent = formatTableCountLabel(visibleEntries.length, ds.rows ? ds.rows.length : 0);
       }
     }
 
-    function bindTableEvents(pane) {
-      var dsSel = pane.querySelector('#mmf-ds-select');
+    function openTableModal() {
+      var modal = document.getElementById('modal-table');
+      if (!modal || !_analysis || !_analysis.datasets || _analysis.datasets.length === 0) return;
+      if (!_tableModalBound) {
+        _tableModalBound = true;
+        var closeBtn = modal.querySelector('.js-close-modal');
+        if (closeBtn) closeBtn.addEventListener('click', closeTableModal);
+        modal.addEventListener('click', function (e) {
+          if (e.target === modal) closeTableModal();
+        });
+      }
+      renderTableModal();
+      modal.classList.add('is-open');
+    }
+
+    function closeTableModal() {
+      var modal = document.getElementById('modal-table');
+      if (modal) modal.classList.remove('is-open');
+    }
+
+    function renderTableModal() {
+      var body = document.getElementById('modal-table-body');
+      var titleEl = document.getElementById('modal-table-title');
+      if (!body || !_analysis || !_analysis.datasets || _analysis.datasets.length === 0) return;
+      var ds = _analysis.datasets[_tableState.datasetIdx] || _analysis.datasets[0];
+      if (titleEl && ds) {
+        titleEl.textContent = 'Vista Tabular · ' + ds.title;
+      }
+      body.innerHTML = renderDatasetsSection(_analysis.datasets, true);
+      bindTableEvents(body);
+    }
+
+    function bindTableEvents(container) {
+      var dsSel = container.querySelector('.js-ds-select');
       if (dsSel) {
         dsSel.addEventListener('change', function () {
           _tableState.datasetIdx = parseInt(this.value, 10) || 0;
@@ -885,46 +1069,85 @@
           renderExtractorPane();
         });
       }
-      var csvBtn = pane.querySelector('#mmf-export-csv');
+      var flatBtn = container.querySelector('.js-flat-ds');
+      if (flatBtn) {
+        flatBtn.addEventListener('click', function () {
+          _tableState.flatten = !_tableState.flatten;
+          _tableState.sortCol = null;
+          renderExtractorPane();
+        });
+      }
+      var csvBtn = container.querySelector('.js-export-csv');
       if (csvBtn) {
         csvBtn.addEventListener('click', function () {
           var ds = _analysis.datasets[_tableState.datasetIdx];
           if (!ds) return;
-          var csv = MMF.analyzer.datasetToCsv(ds);
+          var csv = MMF.analyzer.datasetToCsv(ds, _tableState.flatten);
           MMF.downloadFile('tabla_traza.csv', csv, 'text/csv;charset=utf-8');
           if (_callbacks.onToast) _callbacks.onToast('CSV exportado');
         });
       }
-      var jsonBtn = pane.querySelector('#mmf-copy-ds-json');
+      var jsonBtn = container.querySelector('.js-copy-ds-json');
       if (jsonBtn) {
         jsonBtn.addEventListener('click', function () {
           var ds = _analysis.datasets[_tableState.datasetIdx];
           if (!ds || !MMF.analyzer.datasetToJson) return;
-          MMF.copyToClipboard(MMF.analyzer.datasetToJson(ds)).then(function () {
+          MMF.copyToClipboard(MMF.analyzer.datasetToJson(ds, _tableState.flatten)).then(function () {
             if (_callbacks.onToast) _callbacks.onToast('Tabla copiada como JSON');
           });
         });
       }
-      var kvBtn = pane.querySelector('#mmf-copy-ds-kv');
+      var kvBtn = container.querySelector('.js-copy-ds-kv');
       if (kvBtn) {
         kvBtn.addEventListener('click', function () {
           var ds = _analysis.datasets[_tableState.datasetIdx];
           if (!ds || !MMF.analyzer.datasetToKv) return;
-          MMF.copyToClipboard(MMF.analyzer.datasetToKv(ds)).then(function () {
+          MMF.copyToClipboard(MMF.analyzer.datasetToKv(ds, _tableState.flatten)).then(function () {
             if (_callbacks.onToast) _callbacks.onToast('Tabla copiada como CLAVE=VALOR');
           });
         });
       }
-      var filterInp = pane.querySelector('#mmf-table-filter');
+      var expandBtn = container.querySelector('#mmf-expand-ds');
+      if (expandBtn) {
+        expandBtn.addEventListener('click', openTableModal);
+      }
+      var filterInp = container.querySelector('.js-table-filter');
       if (filterInp) {
         filterInp.addEventListener('input', function () {
           _tableState.filterText = this.value;
-          refreshDatasetTable(pane);
+          refreshDatasetTable(container);
+          var pane = document.getElementById('pane-extractor');
+          var modal = document.getElementById('modal-table');
+          if (pane && container !== pane) {
+            var paneInp = pane.querySelector('.js-table-filter');
+            if (paneInp) paneInp.value = _tableState.filterText;
+            refreshDatasetTable(pane);
+          } else if (modal && modal.classList.contains('is-open')) {
+            var modalBody = document.getElementById('modal-table-body');
+            if (modalBody && container !== modalBody) refreshDatasetTable(modalBody);
+          }
         });
       }
-      var tableWrap = pane.querySelector('.data-table-wrap');
+      var tableWrap = container.querySelector('.data-table-wrap');
       if (tableWrap) {
         tableWrap.addEventListener('click', function (e) {
+          var copyColBtn = e.target.closest('.js-copy-col');
+          if (copyColBtn) {
+            e.stopPropagation();
+            var colName = copyColBtn.getAttribute('data-col');
+            var ds = _analysis && _analysis.datasets && _analysis.datasets[_tableState.datasetIdx];
+            if (!ds || !colName) return;
+            var entries = getFilteredSortedEntries(ds);
+            var vals = entries.map(function (item) {
+              var v = item.row[colName];
+              return v === null || v === undefined ? '' : String(v);
+            });
+            MMF.copyToClipboard(vals.join('\n')).then(function () {
+              if (_callbacks.onToast) _callbacks.onToast('Columna "' + colName + '" copiada (' + vals.length + ')');
+            });
+            return;
+          }
+
           var sortTh = e.target.closest('.js-sort-col');
           if (sortTh) {
             var col = sortTh.getAttribute('data-col');
@@ -933,14 +1156,25 @@
               _tableState.sortCol = col;
               _tableState.sortAsc = true;
             }
-            refreshDatasetTable(pane);
+            refreshDatasetTable(container);
             return;
           }
           var rowEl = e.target.closest('.js-table-row');
           if (rowEl && _callbacks.onRevealNode) {
             var nId = rowEl.getAttribute('data-node-id');
-            if (nId) _callbacks.onRevealNode(nId, { keepTab: true, fromPanel: true });
+            if (nId) {
+              _callbacks.onRevealNode(nId, { keepTab: true, fromPanel: true });
+            }
           }
+        });
+
+        tableWrap.addEventListener('dblclick', function (e) {
+          var td = e.target.closest('td');
+          if (!td) return;
+          var txt = td.textContent || '';
+          MMF.copyToClipboard(txt).then(function () {
+            if (_callbacks.onToast) _callbacks.onToast('Celda copiada');
+          });
         });
       }
     }

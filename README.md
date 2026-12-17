@@ -30,7 +30,9 @@ Visor, formateador, comparador y analizador de trazas mixtas de backend en una a
   - Búsqueda con resaltado exacto `<mark>`, soporte **Regex** y consultas **XPath / JSONPath**.
   - Clic sobre una fila para revelar el nodo en el visor; clic sobre un nodo en el visor para marcar su fila; copia rápida con clic en valor o ruta.
   - Desglose desplegable de avisos de sintaxis desde la barra de estado.
-- **Extractor**: agrupación automática de **errores**, **timestamps**, **IDs / UUIDs**, **red / URLs** y **tokens / JWT**, detección de colecciones tabulares JSON/XML (incluyendo normalización semántica de diccionarios XML `Clave/Valor` como `<string name="K">V</string>`, `<string name="K" value="V"/>` o `<entry><key>K</key><value>V</value></entry>`), auditoría de claves duplicadas o vacías y exportación rápida a **JSON**, **KV (`CLAVE=VALOR`)** y **CSV**.
+- **Extractor**:
+  - Agrupación automática y colapsable de **errores**, **timestamps / latencias**, **IDs / UUIDs**, **red / URLs** y **tokens / JWT** (con heurísticas ES/EN como `estado`, `duracionMs`, `pedidoId`, `reservaId`, `autorizacion`), barra resumen para plegar/desplegar grupos de un clic y copia directa de cada entidad.
+  - Detección de colecciones tabulares JSON/XML (incluyendo normalización semántica de diccionarios XML `Clave/Valor` como `<string name="K">V</string>`, `<string name="K" value="V"/>` o `<entry><key>K</key><value>V</value></entry>`), botón **Aplanar** para expandir sub-objetos en columnas (`objeto.campo`), auditoría de claves duplicadas o vacías, contador de filas, copia rápida por columna o doble clic en celda, modal a pantalla completa y exportación a **JSON**, **KV (`CLAVE=VALOR`)** y **CSV**.
 
 ### 3. Comparador (Diff)
 - Identificación directa de las pestañas o trazas seleccionadas (`Traza A · <nombre>`, `Traza B · <nombre>`) tanto en las tarjetas como en las cabeceras de tabla.
