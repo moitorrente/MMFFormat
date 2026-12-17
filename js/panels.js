@@ -14,7 +14,19 @@
     var _selectedNode = null;
     var _activeTab = 'fields';
     var _viewFilter = 'all';
+    var _watchOnly = false;
     var _warningsExpanded = false;
+
+    function normWatchKey(key) {
+      return String(key || '').trim().toLowerCase();
+    }
+
+    function getWatchedSet() {
+      var list = MMF.storage && MMF.storage.getWatchedFields ? MMF.storage.getWatchedFields() : [];
+      var set = {};
+      for (var i = 0; i < list.length; i++) set[list[i]] = true;
+      return set;
+    }
     var _callbacks = {
       onRevealNode: null,
       onToast: null,
@@ -142,7 +154,10 @@
         scopeBtn('value', 'Valores') +
         scopeBtn('path', 'Ruta') +
         '</div>' +
+        '<div class="search-sub-actions">' +
         '<button type="button" id="mmf-search-filter" class="only-matches-btn' + (_searchState.filterOnly ? ' is-active' : '') + '" title="Oculta en el visor las líneas que no coinciden con la búsqueda">Solo coincidencias</button>' +
+        '<button type="button" id="mmf-watch-only" class="only-matches-btn watch-filter-btn' + (_watchOnly ? ' is-active' : '') + '" title="Mostrar solo campos fijados con chincheta">' + MMF.icons.pinFilled + ' <span>0</span></button>' +
+        '</div>' +
         '</div>' +
         '<div id="mmf-search-error" class="search-error"></div>' +
         '</div>'
@@ -154,6 +169,7 @@
       var caseBtn = document.getElementById('mmf-search-case');
       var regexBtn = document.getElementById('mmf-search-regex');
       var filtBtn = document.getElementById('mmf-search-filter');
+      var watchBtn = document.getElementById('mmf-watch-only');
       var clearBtn = document.getElementById('mmf-search-clear');
       var prevBtn = document.getElementById('mmf-search-prev');
       var nextBtn = document.getElementById('mmf-search-next');
@@ -202,6 +218,14 @@
         filtBtn.classList.toggle('is-active', _searchState.filterOnly);
         applySearchToViewer();
       });
+
+      if (watchBtn) {
+        watchBtn.addEventListener('click', function () {
+          _watchOnly = !_watchOnly;
+          watchBtn.classList.toggle('is-active', _watchOnly);
+          renderFieldsList();
+        });
+      }
 
       clearBtn.addEventListener('click', function () {
         inp.value = '';
@@ -270,44 +294,63 @@
 
     function getFilteredFields() {
       var allFields = ((_analysis && _analysis.fields) || []).filter(matchesViewFilter);
+      var watchedSet = getWatchedSet();
       var q = (_searchState.query || '').trim();
-      if (!q) return allFields;
+      var filtered;
 
-      var res = _searchState.result;
-      var matchIds = res && res.matchNodeIds ? res.matchNodeIds : new Set();
-      var cs = _searchState.caseSensitive;
-      var mode = _searchState.mode;
-      var needle = cs ? q : q.toLowerCase();
-      var regex = null;
-      if (_searchState.useRegex) {
-        try {
-          regex = new RegExp(q, cs ? '' : 'i');
-        } catch (e) {
-          regex = null;
-        }
-      }
-
-      function txtMatch(s) {
-        if (s === null || s === undefined) return false;
-        var str = String(s);
-        if (regex) return regex.test(str);
-        return (cs ? str : str.toLowerCase()).indexOf(needle) !== -1;
-      }
-
-      return allFields.filter(function (f) {
-        if (f.linkedNodeIds) {
-          for (var i = 0; i < f.linkedNodeIds.length; i++) {
-            if (matchIds.has(f.linkedNodeIds[i])) return true;
+      if (!q) {
+        filtered = allFields.slice();
+      } else {
+        var res = _searchState.result;
+        var matchIds = res && res.matchNodeIds ? res.matchNodeIds : new Set();
+        var cs = _searchState.caseSensitive;
+        var mode = _searchState.mode;
+        var needle = cs ? q : q.toLowerCase();
+        var regex = null;
+        if (_searchState.useRegex) {
+          try {
+            regex = new RegExp(q, cs ? '' : 'i');
+          } catch (e) {
+            regex = null;
           }
         }
-        if (mode === 'path') {
-          if (q.charAt(0) === '$' || q.charAt(0) === '/') return false;
-          return txtMatch(f.path);
+
+        function txtMatch(s) {
+          if (s === null || s === undefined) return false;
+          var str = String(s);
+          if (regex) return regex.test(str);
+          return (cs ? str : str.toLowerCase()).indexOf(needle) !== -1;
         }
-        if (mode === 'key') return txtMatch(f.key);
-        if (mode === 'value') return txtMatch(f.displayValue);
-        return txtMatch(f.key) || txtMatch(f.displayValue) || txtMatch(f.context);
-      });
+
+        filtered = allFields.filter(function (f) {
+          if (f.linkedNodeIds) {
+            for (var i = 0; i < f.linkedNodeIds.length; i++) {
+              if (matchIds.has(f.linkedNodeIds[i])) return true;
+            }
+          }
+          if (mode === 'path') {
+            if (q.charAt(0) === '$' || q.charAt(0) === '/') return false;
+            return txtMatch(f.path);
+          }
+          if (mode === 'key') return txtMatch(f.key);
+          if (mode === 'value') return txtMatch(f.displayValue);
+          return txtMatch(f.key) || txtMatch(f.displayValue) || txtMatch(f.context);
+        });
+      }
+
+      if (_watchOnly) {
+        filtered = filtered.filter(function (f) {
+          return !!watchedSet[normWatchKey(f.key)];
+        });
+      }
+
+      var pinned = [];
+      var rest = [];
+      for (var k = 0; k < filtered.length; k++) {
+        if (watchedSet[normWatchKey(filtered[k].key)]) pinned.push(filtered[k]);
+        else rest.push(filtered[k]);
+      }
+      return pinned.concat(rest);
     }
 
     function renderFieldsList() {
@@ -321,6 +364,16 @@
 
       var baseFields = ((_analysis && _analysis.fields) || []).filter(matchesViewFilter);
       var visibleFields = getFilteredFields();
+      var watchedSet = getWatchedSet();
+      var watchedInBase = 0;
+      for (var wIdx = 0; wIdx < baseFields.length; wIdx++) {
+        if (watchedSet[normWatchKey(baseFields[wIdx].key)]) watchedInBase++;
+      }
+      var watchOnlyBtn = document.getElementById('mmf-watch-only');
+      if (watchOnlyBtn) {
+        watchOnlyBtn.innerHTML = MMF.icons.pinFilled + ' <span>' + watchedInBase + '</span>';
+        watchOnlyBtn.classList.toggle('is-active', _watchOnly);
+      }
       var matches = (res && res.matchList) || [];
 
       if (countEl) {
@@ -337,7 +390,9 @@
           '<div class="panel-empty">' +
           (baseFields.length === 0
             ? 'Sin campos'
-            : 'Sin resultados') +
+            : _watchOnly
+              ? 'Sin campos fijados'
+              : 'Sin resultados') +
           '</div>';
         return;
       }
@@ -361,8 +416,15 @@
       }
       var valQuery = q && (mode === 'text' || mode === 'value') ? _searchState.query : '';
 
+      var lastPinnedIdx = -1;
+      for (var p = 0; p < visibleFields.length; p++) {
+        if (watchedSet[normWatchKey(visibleFields[p].key)]) lastPinnedIdx = p;
+        else break;
+      }
+      var showDividerAfterLastPinned = lastPinnedIdx >= 0 && lastPinnedIdx < visibleFields.length - 1;
+
       var rowsHtml = visibleFields
-        .map(function (f) {
+        .map(function (f, idx) {
           var srcCls = sourceBadgeClass(f.source);
           var shortSrc = shortSourceLabel(f.source);
           var valCls = valueTypeClass(f.valueType);
@@ -370,11 +432,14 @@
           var titleCtx = (f.context ? f.context + ' · ' : '') + f.path;
           var keyHtml = keyQuery ? MMF.highlightTextHtml(f.key, keyQuery, hlOpts) : MMF.escapeHtml(f.key);
           var valHtml = valQuery ? MMF.highlightTextHtml(f.displayValue, valQuery, hlOpts) : MMF.escapeHtml(f.displayValue);
+          var isWatched = !!watchedSet[normWatchKey(f.key)];
+          var rowCls = 'field-row' + (isWatched ? ' is-watched' : '') + (showDividerAfterLastPinned && idx === lastPinnedIdx ? ' is-last-watched' : '');
 
           return (
-            '<tr class="field-row" data-field-id="' + f.id + '" data-node-id="' + f.nodeId + '">' +
+            '<tr class="' + rowCls + '" data-field-id="' + f.id + '" data-node-id="' + f.nodeId + '">' +
             '<td class="field-key-cell" title="' + MMF.escapeHtml(titleCtx) + '">' +
             '<div class="field-key-inline">' +
+            '<button type="button" class="field-watch-btn js-watch-field" title="' + (isWatched ? 'Desfijar campo' : 'Fijar campo arriba en todas las trazas') + '" aria-label="Fijar campo">' + (isWatched ? MMF.icons.pinFilled : MMF.icons.pin) + '</button>' +
             '<span class="field-src-tag ' + srcCls + '">' + MMF.escapeHtml(shortSrc) + '</span>' +
             '<span class="field-key-name mono">' + keyHtml + '</span>' +
             '</div>' +
@@ -423,6 +488,21 @@
       }
 
       wrap.onclick = function (e) {
+        var watchBtnEl = e.target.closest('.js-watch-field');
+        if (watchBtnEl) {
+          e.stopPropagation();
+          var wRow = watchBtnEl.closest('.field-row');
+          var wFld = wRow ? fieldById[wRow.getAttribute('data-field-id')] : null;
+          if (wFld && MMF.storage && MMF.storage.toggleWatchedField) {
+            var toggleRes = MMF.storage.toggleWatchedField(wFld.key);
+            renderFieldsList();
+            if (_callbacks.onToast) {
+              _callbacks.onToast(toggleRes.watched ? 'Campo "' + wFld.key + '" fijado' : 'Campo "' + wFld.key + '" desfijado');
+            }
+          }
+          return;
+        }
+
         var row = e.target.closest('.field-row');
         if (!row) return;
         var rFieldId = row.getAttribute('data-field-id');
@@ -693,22 +773,62 @@
           .join('') +
         '</select>';
 
-      var rows = ds.rows.slice();
-      if (_tableState.filterText.trim()) {
-        var needle = _tableState.filterText.trim().toLowerCase();
-        rows = rows.filter(function (r) {
+      var auditHtml = '';
+      if (ds.duplicateKeysCount > 0 || ds.emptyValuesCount > 0) {
+        auditHtml = '<div class="table-audit-bar">';
+        if (ds.duplicateKeysCount > 0) {
+          auditHtml += '<span class="mmf-inline-badge badge-warn">' + ds.duplicateKeysCount + (ds.duplicateKeysCount === 1 ? ' clave duplicada' : ' claves duplicadas') + '</span>';
+        }
+        if (ds.emptyValuesCount > 0) {
+          auditHtml += '<span class="mmf-inline-badge badge-neutral">' + ds.emptyValuesCount + (ds.emptyValuesCount === 1 ? ' valor vacío' : ' valores vacíos') + '</span>';
+        }
+        auditHtml += '</div>';
+      }
+
+      var kvBtn = ds.isKeyValue
+        ? '<button type="button" id="mmf-copy-ds-kv" class="btn btn-sm" title="Copiar como pares CLAVE=VALOR">KV</button>'
+        : '';
+
+      return (
+        '<div class="panel-section panel-section-table">' +
+        '<div class="panel-section-title">Vista Tabular (' + datasets.length + (datasets.length === 1 ? ' tabla)' : ' tablas)') + '</div>' +
+        '<div class="table-toolbar">' +
+        selector +
+        kvBtn +
+        '<button type="button" id="mmf-copy-ds-json" class="btn btn-sm" title="Copiar tabla como JSON">JSON</button>' +
+        '<button type="button" id="mmf-export-csv" class="btn btn-sm" title="Descargar tabla como CSV">' + MMF.icons.download + ' CSV</button>' +
+        '</div>' +
+        auditHtml +
+        '<input type="text" id="mmf-table-filter" class="input input-sm" placeholder="Filtrar filas..." value="' + MMF.escapeHtml(_tableState.filterText) + '">' +
+        '<div class="data-table-wrap">' + renderDatasetTableHtml(ds) + '</div>' +
+        '</div>'
+      );
+    }
+
+    function renderDatasetTableHtml(ds) {
+      if (!ds) return '';
+      var entries = ds.rows.map(function (r, idx) {
+        return {
+          row: r,
+          meta: (ds.rowMeta && ds.rowMeta[idx]) || { nodeId: '', isDuplicate: false, duplicateCount: 1, isEmpty: false }
+        };
+      });
+      var filterNeedle = _tableState.filterText.trim().toLowerCase();
+      if (filterNeedle) {
+        entries = entries.filter(function (item) {
+          var r = item.row;
           return ds.columns.some(function (col) {
             var v = r[col];
-            return v !== null && v !== undefined && String(v).toLowerCase().indexOf(needle) !== -1;
+            return v !== null && v !== undefined && String(v).toLowerCase().indexOf(filterNeedle) !== -1;
           });
         });
       }
       if (_tableState.sortCol) {
         var sc = _tableState.sortCol;
         var dir = _tableState.sortAsc ? 1 : -1;
-        rows.sort(function (a, b) {
-          var va = a[sc];
-          var vb = b[sc];
+        entries.sort(function (ea, eb) {
+          var va = ea.row[sc];
+          var vb = eb.row[sc];
           if (va === vb) return 0;
           if (va === null || va === undefined) return 1;
           if (vb === null || vb === undefined) return -1;
@@ -724,30 +844,35 @@
         })
         .join('');
 
-      var trs = rows
-        .map(function (r) {
+      var trs = entries
+        .map(function (item) {
+          var r = item.row;
+          var meta = item.meta;
+          var rowAttrs = meta.nodeId ? ' class="js-table-row" data-node-id="' + MMF.escapeHtml(meta.nodeId) + '" title="Clic para ir al nodo en el visor"' : '';
           var tds = ds.columns
             .map(function (col) {
               var val = r[col];
               if (val === null || val === undefined) return '<td class="td-null">null</td>';
+              if (col === 'Valor' && val === '') return '<td class="td-null">(vacío)</td>';
+              if (col === 'Clave' && meta.isDuplicate) {
+                return '<td>' + MMF.escapeHtml(String(val)) + ' <span class="mmf-inline-badge badge-warn" title="Clave duplicada">×' + meta.duplicateCount + '</span></td>';
+              }
               return '<td>' + MMF.escapeHtml(String(val)) + '</td>';
             })
             .join('');
-          return '<tr>' + tds + '</tr>';
+          return '<tr' + rowAttrs + '>' + tds + '</tr>';
         })
         .join('');
 
-      return (
-        '<div class="panel-section">' +
-        '<div class="panel-section-title">Vista Tabular (' + datasets.length + ' tablas)</div>' +
-        '<div class="table-toolbar">' +
-        selector +
-        '<button type="button" id="mmf-export-csv" class="btn btn-sm">' + MMF.icons.download + ' CSV</button>' +
-        '</div>' +
-        '<input type="text" id="mmf-table-filter" class="input input-sm" placeholder="Filtrar filas..." value="' + MMF.escapeHtml(_tableState.filterText) + '">' +
-        '<div class="data-table-wrap"><table class="data-table"><thead><tr>' + ths + '</tr></thead><tbody>' + trs + '</tbody></table></div>' +
-        '</div>'
-      );
+      return '<table class="data-table"><thead><tr>' + ths + '</tr></thead><tbody>' + trs + '</tbody></table>';
+    }
+
+    function refreshDatasetTable(pane) {
+      var wrap = pane.querySelector('.data-table-wrap');
+      var ds = _analysis && _analysis.datasets && _analysis.datasets[_tableState.datasetIdx];
+      if (wrap && ds) {
+        wrap.innerHTML = renderDatasetTableHtml(ds);
+      }
     }
 
     function bindTableEvents(pane) {
@@ -770,31 +895,52 @@
           if (_callbacks.onToast) _callbacks.onToast('CSV exportado');
         });
       }
+      var jsonBtn = pane.querySelector('#mmf-copy-ds-json');
+      if (jsonBtn) {
+        jsonBtn.addEventListener('click', function () {
+          var ds = _analysis.datasets[_tableState.datasetIdx];
+          if (!ds || !MMF.analyzer.datasetToJson) return;
+          MMF.copyToClipboard(MMF.analyzer.datasetToJson(ds)).then(function () {
+            if (_callbacks.onToast) _callbacks.onToast('Tabla copiada como JSON');
+          });
+        });
+      }
+      var kvBtn = pane.querySelector('#mmf-copy-ds-kv');
+      if (kvBtn) {
+        kvBtn.addEventListener('click', function () {
+          var ds = _analysis.datasets[_tableState.datasetIdx];
+          if (!ds || !MMF.analyzer.datasetToKv) return;
+          MMF.copyToClipboard(MMF.analyzer.datasetToKv(ds)).then(function () {
+            if (_callbacks.onToast) _callbacks.onToast('Tabla copiada como CLAVE=VALOR');
+          });
+        });
+      }
       var filterInp = pane.querySelector('#mmf-table-filter');
       if (filterInp) {
         filterInp.addEventListener('input', function () {
           _tableState.filterText = this.value;
-          var pos = this.selectionStart;
-          renderExtractorPane();
-          var newInp = document.getElementById('mmf-table-filter');
-          if (newInp) {
-            newInp.focus();
-            try {
-              newInp.setSelectionRange(pos, pos);
-            } catch (e) {}
-          }
+          refreshDatasetTable(pane);
         });
       }
-      var sortHeaders = pane.querySelectorAll('.js-sort-col');
-      for (var i = 0; i < sortHeaders.length; i++) {
-        sortHeaders[i].addEventListener('click', function () {
-          var col = this.getAttribute('data-col');
-          if (_tableState.sortCol === col) _tableState.sortAsc = !_tableState.sortAsc;
-          else {
-            _tableState.sortCol = col;
-            _tableState.sortAsc = true;
+      var tableWrap = pane.querySelector('.data-table-wrap');
+      if (tableWrap) {
+        tableWrap.addEventListener('click', function (e) {
+          var sortTh = e.target.closest('.js-sort-col');
+          if (sortTh) {
+            var col = sortTh.getAttribute('data-col');
+            if (_tableState.sortCol === col) _tableState.sortAsc = !_tableState.sortAsc;
+            else {
+              _tableState.sortCol = col;
+              _tableState.sortAsc = true;
+            }
+            refreshDatasetTable(pane);
+            return;
           }
-          renderExtractorPane();
+          var rowEl = e.target.closest('.js-table-row');
+          if (rowEl && _callbacks.onRevealNode) {
+            var nId = rowEl.getAttribute('data-node-id');
+            if (nId) _callbacks.onRevealNode(nId, { keepTab: true, fromPanel: true });
+          }
         });
       }
     }
@@ -866,6 +1012,7 @@
       setActiveTab: setActiveTab,
       setViewFilter: setViewFilter,
       updateData: updateData,
+      refreshFields: renderFieldsList,
       highlightNodeFromViewer: highlightNodeFromViewer,
       extractNodeInspectValue: extractNodeInspectValue,
       openWarnings: function () {

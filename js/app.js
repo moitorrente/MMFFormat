@@ -18,6 +18,10 @@
     var _toastTimer = null;
     var _diffCtrl = null;
     var _lastRawInput = '';
+    var _tabs = [];
+    var _activeTabId = '';
+    var _prevActiveTabId = '';
+    var _tabSeq = 1;
 
     function init() {
       if (_initialized) return;
@@ -61,12 +65,14 @@
 
       inputEl.addEventListener('input', function () {
         updateInputStats();
+        syncActiveTabContent(true);
         debouncedProcess();
       });
 
       inputEl.addEventListener('paste', function () {
         setTimeout(function () {
           updateInputStats();
+          syncActiveTabContent(true);
           processInput(true);
         }, 0);
       });
@@ -75,6 +81,7 @@
         inputEl.value = '';
         setViewFilter('all', false);
         MMF.renderer.resetState();
+        syncActiveTabContent(true);
         updateInputStats();
         processInput(false);
         inputEl.focus();
@@ -109,8 +116,7 @@
         var txt = MMF.formatter.formatTrace(_currentTraceAst, {
           indent: _prefs.indent,
           expandEmbedded: true,
-          expandBase64: false,
-          sortKeys: false
+          expandBase64: false
         });
         MMF.copyToClipboard(txt).then(function () {
           showToast('Salida formateada copiada');
@@ -122,13 +128,17 @@
         if (!_currentTraceAst || _currentTraceAst.segments.length === 0) return;
         var txt = MMF.formatter.formatTrace(_currentTraceAst, {
           minify: true,
-          expandEmbedded: false,
-          sortKeys: false
+          expandEmbedded: false
         });
         MMF.copyToClipboard(txt).then(function () {
           showToast('Salida minificada copiada');
         });
       });
+
+      var copyAnonBtn = document.getElementById('btn-copy-anonymized');
+      if (copyAnonBtn) {
+        copyAnonBtn.addEventListener('click', copyAnonymizedOutput);
+      }
 
       var exportBtns = document.querySelectorAll('.js-export-ext');
       for (var exIdx = 0; exIdx < exportBtns.length; exIdx++) {
@@ -139,8 +149,7 @@
           var out = MMF.formatter.formatTrace(_currentTraceAst, {
             indent: _prefs.indent,
             expandEmbedded: true,
-            expandBase64: false,
-            sortKeys: false
+            expandBase64: false
           });
           var mime = ext === 'json' ? 'application/json;charset=utf-8' : ext === 'xml' ? 'application/xml;charset=utf-8' : 'text/plain;charset=utf-8';
           MMF.downloadFile('traza_formateada.' + ext, out, mime);
@@ -241,14 +250,31 @@
       // Context menu close on outside click / scroll
       initContextMenuEvents();
 
-      // Modals
+      // Modals, Tabs & Command Palette
+      initTraceTabs();
       initHistoryModal();
       initDiffModal();
+      if (MMF.commands) {
+        MMF.commands.init(buildCommandList);
+      }
+      var paletteBtn = document.getElementById('btn-open-palette');
+      if (paletteBtn && MMF.commands) {
+        paletteBtn.addEventListener('click', function () { MMF.commands.openPalette(); });
+      }
+      var shortcutsBtn = document.getElementById('btn-open-shortcuts');
+      if (shortcutsBtn && MMF.commands) {
+        shortcutsBtn.addEventListener('click', function () { MMF.commands.openShortcuts(); });
+      }
       initDragAndDrop(inputEl);
       initSplitters();
       initKeyboardShortcuts();
 
-      // Start ready to paste (empty input shows prompt)
+      // Load active tab content
+      var activeTab = getActiveTab();
+      if (activeTab) {
+        inputEl.value = activeTab.content || '';
+        setViewFilter(activeTab.viewFilter || 'all', false);
+      }
       updateInputStats();
       processInput(false);
     }
@@ -316,7 +342,8 @@
       updateStatusBar();
 
       if (saveToHistory && raw.trim()) {
-        MMF.storage.saveHistoryEntry(raw, _currentTraceAst.detectedFormat);
+        var activeT = getActiveTab();
+        MMF.storage.saveHistoryEntry(raw, _currentTraceAst.detectedFormat, activeT ? activeT.title : '');
       }
     }
 
@@ -325,6 +352,11 @@
       var pills = document.querySelectorAll('#viewer-format-filter .fmt-pill');
       for (var i = 0; i < pills.length; i++) {
         pills[i].classList.toggle('is-active', pills[i].getAttribute('data-filter') === _viewFilter);
+      }
+      var actTab = getActiveTab();
+      if (actTab) {
+        actTab.viewFilter = _viewFilter;
+        persistTabsDebounced();
       }
       if (triggerRender) {
         reRenderViewer();
@@ -353,8 +385,6 @@
       var viewer = document.getElementById('viewer-content');
       MMF.renderer.render(viewer, _currentTraceAst, {
         indent: _prefs.indent,
-        autoBase64: false,
-        sortKeys: false,
         viewFilter: _viewFilter,
         onSelectNode: function (node, selectOpts) {
           MMF.panels.highlightNodeFromViewer(node, selectOpts);
@@ -420,8 +450,7 @@
           var bOut = MMF.formatter.formatNode(blockNode, {
             indent: _prefs.indent,
             expandEmbedded: true,
-            expandBase64: false,
-            sortKeys: false
+            expandBase64: false
           });
           MMF.copyToClipboard(bOut).then(function () {
             showToast('Bloque copiado formateado');
@@ -770,12 +799,44 @@
 
       function loadEntryIntoWorkspace(entry) {
         if (!entry) return;
-        document.getElementById('trace-input').value = entry.content;
-        MMF.renderer.resetState();
-        updateInputStats();
-        processInput(false);
+        syncActiveTabContent(false);
+        var existing = _tabs.find(function (t) { return t.content === entry.content; });
+        if (existing) {
+          switchTraceTab(existing.id);
+          modal.classList.remove('is-open');
+          showToast('Ya abierta en "' + existing.title + '"');
+          return;
+        }
+        var cur = getActiveTab();
+        var nextTitle = entry.title ? entry.title : 'Traza ' + (_tabs.length + 1);
+        if (cur && !cur.content.trim()) {
+          cur.content = entry.content;
+          if (entry.title) cur.title = entry.title;
+          document.getElementById('trace-input').value = entry.content;
+          MMF.renderer.resetState();
+          updateInputStats();
+          processInput(false);
+          renderTabsBar();
+          persistTabsNow();
+        } else if (_tabs.length < 8) {
+          var num = _tabs.length + 1;
+          while (_tabs.some(function (t) { return t.title === 'Traza ' + num; })) num++;
+          var finalTitle = entry.title ? entry.title : 'Traza ' + num;
+          var newId = nextTabId();
+          _tabs.push({ id: newId, title: finalTitle, content: entry.content, viewFilter: 'all' });
+          switchTraceTab(newId);
+          nextTitle = finalTitle;
+        } else {
+          if (cur && entry.title) cur.title = entry.title;
+          document.getElementById('trace-input').value = entry.content;
+          MMF.renderer.resetState();
+          updateInputStats();
+          processInput(false);
+          syncActiveTabContent(false);
+          renderTabsBar();
+        }
         modal.classList.remove('is-open');
-        showToast('Cargada');
+        showToast('Cargada en "' + nextTitle + '"');
       }
 
       function renderHistoryModal() {
@@ -816,15 +877,17 @@
             var selCls = it.id === _selectedId ? ' is-selected' : '';
             var pinCls = it.pinned ? ' is-pinned' : '';
             var rel = formatRelativeTime(it.timestamp);
+            var lineCnt = it.lines || (it.content ? it.content.split(/\r?\n/).length : 0);
+            var itemLabel = it.title || it.format || 'Sin título';
+            var shortFmt = /^Mixto\b/i.test(it.format || '') ? 'Mixto' : (it.format || 'Texto');
             return (
               '<div class="history-item' + selCls + pinCls + '" data-id="' + it.id + '">' +
               '<div class="history-item-main">' +
+              '<div class="history-item-title">' + MMF.escapeHtml(itemLabel) + '</div>' +
               '<div class="history-item-top">' +
-              '<span class="mmf-inline-badge badge-info">' + MMF.escapeHtml(it.format) + '</span>' +
-              '<span>' + MMF.escapeHtml(rel) + ' · ' + MMF.formatBytes(it.bytes) + '</span>' +
+              '<span class="mmf-inline-badge badge-info history-fmt-badge" title="' + MMF.escapeHtml(it.format || '') + '">' + MMF.escapeHtml(shortFmt) + '</span>' +
+              '<span class="history-item-meta">' + MMF.escapeHtml(rel) + ' · ' + lineCnt + ' lín. · ' + MMF.formatBytes(it.bytes) + '</span>' +
               '</div>' +
-              (it.title ? '<div class="history-item-title">' + MMF.escapeHtml(it.title) + '</div>' : '') +
-              '<div class="history-item-preview mono">' + MMF.escapeHtml(it.preview) + '</div>' +
               '</div>' +
               '<div class="history-item-actions">' +
               '<button type="button" class="btn btn-xs js-hist-to-a" data-id="' + it.id + '" title="Traza A">→ A</button>' +
@@ -1021,7 +1084,8 @@
       document.getElementById('btn-save-history').addEventListener('click', function () {
         var raw = document.getElementById('trace-input').value;
         if (!raw.trim()) return;
-        var saved = MMF.storage.saveHistoryEntry(raw, _currentTraceAst ? _currentTraceAst.detectedFormat : 'Mixto');
+        var activeT = getActiveTab();
+        var saved = MMF.storage.saveHistoryEntry(raw, _currentTraceAst ? _currentTraceAst.detectedFormat : 'Mixto', activeT ? activeT.title : '');
         if (saved) _selectedId = saved.id;
         renderHistoryModal();
         showToast('Guardada');
@@ -1105,6 +1169,15 @@
       var _lastFieldDiff = null;
       var _diffSearchMarks = [];
       var _diffSearchIdx = -1;
+      var _labelA = 'Original';
+      var _labelB = 'Nueva';
+
+      function updateDiffHeaders() {
+        var lA = document.getElementById('diff-label-a');
+        var lB = document.getElementById('diff-label-b');
+        if (lA) lA.textContent = 'Traza A · ' + (_labelA || 'Original');
+        if (lB) lB.textContent = 'Traza B · ' + (_labelB || 'Nueva');
+      }
 
       function syncPillStates() {
         var chks = [chkOnlyChanges, chkSortKeys, chkFmt, chkTs, chkUuid, chkWs, chkCase];
@@ -1140,11 +1213,22 @@
 
       function populateDiffHistorySelects() {
         var entries = MMF.storage.getHistory();
-        var optsHtml = '<option value="">Historial…</option>' +
-          entries.map(function (it) {
+        var tabsOpts = _tabs
+          .filter(function (t) { return t.content && t.content.trim(); })
+          .map(function (t) {
+            return '<option value="tab:' + MMF.escapeHtml(t.id) + '">' + MMF.escapeHtml(MMF.truncate(t.title, 34)) + '</option>';
+          })
+          .join('');
+        var histOpts = entries
+          .map(function (it) {
             var label = it.title ? it.title : '[' + it.format + '] ' + MMF.truncate(it.preview, 28);
-            return '<option value="' + it.id + '">' + MMF.escapeHtml(MMF.truncate(label, 38)) + '</option>';
-          }).join('');
+            return '<option value="hist:' + MMF.escapeHtml(it.id) + '">' + MMF.escapeHtml(MMF.truncate(label, 36)) + '</option>';
+          })
+          .join('');
+
+        var optsHtml = '<option value="">Cargar traza…</option>' +
+          (tabsOpts ? '<optgroup label="Pestañas abiertas">' + tabsOpts + '</optgroup>' : '') +
+          (histOpts ? '<optgroup label="Historial">' + histOpts + '</optgroup>' : '');
         if (histSelA) {
           histSelA.innerHTML = optsHtml;
           histSelA.value = '';
@@ -1349,7 +1433,7 @@
 
         outEl.innerHTML =
           '<table class="diff-table">' +
-          '<thead><tr><th style="width:38px;">A</th><th style="width:calc(50% - 49px);">Traza A · Original</th><th style="width:22px;"></th><th style="width:38px;">B</th><th style="width:calc(50% - 49px);">Traza B · Nueva</th></tr></thead>' +
+          '<thead><tr><th style="width:38px;">A</th><th style="width:calc(50% - 49px);">Traza A · ' + MMF.escapeHtml(_labelA) + '</th><th style="width:22px;"></th><th style="width:38px;">B</th><th style="width:calc(50% - 49px);">Traza B · ' + MMF.escapeHtml(_labelB) + '</th></tr></thead>' +
           '<tbody>' + bodyHtml + '</tbody>' +
           '</table>';
 
@@ -1410,7 +1494,7 @@
 
         outEl.innerHTML =
           '<table class="diff-table diff-field-table">' +
-          '<thead><tr><th style="width:26px;"></th><th style="width:28%;">Campo / Ruta</th><th style="width:calc(36% - 13px);">Valor A · Original</th><th style="width:calc(36% - 13px);">Valor B · Nueva</th></tr></thead>' +
+          '<thead><tr><th style="width:26px;"></th><th style="width:28%;">Campo / Ruta</th><th style="width:calc(36% - 13px);">Valor A · ' + MMF.escapeHtml(_labelA) + '</th><th style="width:calc(36% - 13px);">Valor B · ' + MMF.escapeHtml(_labelB) + '</th></tr></thead>' +
           '<tbody>' + bodyHtml + '</tbody>' +
           '</table>';
 
@@ -1556,13 +1640,30 @@
       function wireHistSelect(selEl, targetTextarea, sideLabel) {
         if (!selEl) return;
         selEl.addEventListener('change', function () {
-          var id = this.value;
-          if (!id) return;
-          var entries = MMF.storage.getHistory();
-          var found = entries.find(function (x) { return x.id === id; });
+          var val = this.value;
           this.value = '';
+          if (!val) return;
+          if (val.indexOf('tab:') === 0) {
+            var tabId = val.slice(4);
+            var tabFound = _tabs.find(function (t) { return t.id === tabId; });
+            if (tabFound) {
+              targetTextarea.value = tabFound.content;
+              if (sideLabel === 'A') _labelA = tabFound.title || 'Original';
+              else _labelB = tabFound.title || 'Nueva';
+              updateDiffHeaders();
+              runDiff(false);
+              showToast('Cargada en Traza ' + sideLabel + ': ' + MMF.truncate(tabFound.title, 28));
+            }
+            return;
+          }
+          var hId = val.indexOf('hist:') === 0 ? val.slice(5) : val;
+          var entries = MMF.storage.getHistory();
+          var found = entries.find(function (x) { return x.id === hId; });
           if (found) {
             targetTextarea.value = found.content;
+            if (sideLabel === 'A') _labelA = found.title || found.format || 'Original';
+            else _labelB = found.title || found.format || 'Nueva';
+            updateDiffHeaders();
             runDiff(false);
             showToast('Cargada en Traza ' + sideLabel + ': ' + MMF.truncate(found.title || found.format, 28));
           }
@@ -1636,15 +1737,21 @@
       document.getElementById('btn-diff').addEventListener('click', function () {
         populateDiffHistorySelects();
         var cur = document.getElementById('trace-input').value;
+        var actT = getActiveTab();
         if (!textA.value.trim() && !textB.value.trim() && cur.trim()) {
           var split = MMF.diff.autoSplitTrace(cur);
           if (split) {
             textA.value = split.left;
             textB.value = split.right;
+            _labelA = 'Request';
+            _labelB = 'Response';
           } else {
             textA.value = cur;
+            _labelA = actT ? actT.title : 'Original';
+            _labelB = 'Nueva';
           }
         }
+        updateDiffHeaders();
         runDiff(false);
         modal.classList.add('is-open');
       });
@@ -1655,6 +1762,9 @@
         if (split) {
           textA.value = split.left;
           textB.value = split.right;
+          _labelA = 'Request';
+          _labelB = 'Response';
+          updateDiffHeaders();
           runDiff(false);
           showToast('Traza dividida en A y B automáticamente');
         } else {
@@ -1666,28 +1776,45 @@
         var tmp = textA.value;
         textA.value = textB.value;
         textB.value = tmp;
+        var tmpL = _labelA;
+        _labelA = _labelB;
+        _labelB = tmpL;
+        updateDiffHeaders();
         runDiff(false);
       });
 
       document.getElementById('btn-diff-clear-all').addEventListener('click', function () {
         textA.value = '';
         textB.value = '';
+        _labelA = 'Original';
+        _labelB = 'Nueva';
+        updateDiffHeaders();
         runDiff(false);
       });
       document.getElementById('btn-diff-use-cur-a').addEventListener('click', function () {
+        var actT = getActiveTab();
         textA.value = document.getElementById('trace-input').value;
+        _labelA = actT ? actT.title : 'Original';
+        updateDiffHeaders();
         runDiff(false);
       });
       document.getElementById('btn-diff-use-cur-b').addEventListener('click', function () {
+        var actT = getActiveTab();
         textB.value = document.getElementById('trace-input').value;
+        _labelB = actT ? actT.title : 'Nueva';
+        updateDiffHeaders();
         runDiff(false);
       });
       document.getElementById('btn-diff-clear-a').addEventListener('click', function () {
         textA.value = '';
+        _labelA = 'Original';
+        updateDiffHeaders();
         runDiff(false);
       });
       document.getElementById('btn-diff-clear-b').addEventListener('click', function () {
         textB.value = '';
+        _labelB = 'Nueva';
+        updateDiffHeaders();
         runDiff(false);
       });
 
@@ -1755,8 +1882,14 @@
       _diffCtrl = {
         loadSide: function (side, content, label) {
           populateDiffHistorySelects();
-          if (side === 'b') textB.value = content || '';
-          else textA.value = content || '';
+          if (side === 'b') {
+            textB.value = content || '';
+            _labelB = label || 'Nueva';
+          } else {
+            textA.value = content || '';
+            _labelA = label || 'Original';
+          }
+          updateDiffHeaders();
           runDiff(false);
           modal.classList.add('is-open');
           showToast(
@@ -1764,6 +1897,19 @@
               (side === 'b' ? 'B' : 'A') +
               (label ? ' (' + MMF.truncate(label, 30) + ')' : '')
           );
+        },
+        loadPair: function (contentA, labelA, contentB, labelB) {
+          populateDiffHistorySelects();
+          textA.value = contentA || '';
+          textB.value = contentB || '';
+          _labelA = labelA || 'Original';
+          _labelB = labelB || 'Nueva';
+          updateDiffHeaders();
+          runDiff(false);
+          modal.classList.add('is-open');
+          if (labelA && labelB) {
+            showToast('Comparando ' + MMF.truncate(labelA, 20) + ' ↔ ' + MMF.truncate(labelB, 20));
+          }
         },
         focusSearch: function () {
           if (diffSearchInp) {
@@ -1807,7 +1953,26 @@
 
     function initKeyboardShortcuts() {
       document.addEventListener('keydown', function (e) {
-        if (e.key === 'F2' && (e.ctrlKey || e.metaKey)) {
+        if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+          e.preventDefault();
+          if (MMF.commands) MMF.commands.togglePalette();
+        } else if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 't' || e.key === 'T')) {
+          e.preventDefault();
+          addTraceTab();
+        } else if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          var ae = document.activeElement;
+          var inField = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable);
+          if (inField) return;
+          var scModal = document.getElementById('modal-shortcuts');
+          var anyOtherOpen = document.querySelector('.mmf-modal.is-open:not(#modal-shortcuts)');
+          if (anyOtherOpen) return;
+          e.preventDefault();
+          if (scModal && scModal.classList.contains('is-open')) {
+            if (MMF.commands) MMF.commands.closeShortcuts();
+          } else if (MMF.commands) {
+            MMF.commands.openShortcuts();
+          }
+        } else if (e.key === 'F2' && (e.ctrlKey || e.metaKey)) {
           e.preventDefault();
           handleToggleBookmark();
         } else if (e.key === 'F2' && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1836,7 +2001,7 @@
           }
           MMF.panels.focusSearch();
         } else if (e.key === 'Escape') {
-          if (document.activeElement && document.activeElement.classList.contains('history-rename-input')) {
+          if (document.activeElement && (document.activeElement.classList.contains('history-rename-input') || document.activeElement.classList.contains('trace-tab-rename'))) {
             return;
           }
           closeAllDropdowns();
@@ -1846,6 +2011,312 @@
           for (var i = 0; i < modals.length; i++) modals[i].classList.remove('is-open');
         }
       });
+    }
+
+    function nextTabId() {
+      _tabSeq += 1;
+      return 'tab_' + Date.now() + '_' + _tabSeq;
+    }
+
+    function getActiveTab() {
+      for (var i = 0; i < _tabs.length; i++) {
+        if (_tabs[i].id === _activeTabId) return _tabs[i];
+      }
+      return _tabs[0] || null;
+    }
+
+    function persistTabsNow() {
+      if (MMF.storage.saveTabs) {
+        MMF.storage.saveTabs({ tabs: _tabs, activeId: _activeTabId });
+      }
+    }
+
+    var persistTabsDebounced = MMF.debounce(persistTabsNow, 250);
+
+    function syncActiveTabContent(debounced) {
+      var tab = getActiveTab();
+      var inputEl = document.getElementById('trace-input');
+      if (!tab || !inputEl) return;
+      tab.content = inputEl.value;
+      tab.viewFilter = _viewFilter || 'all';
+      if (debounced) persistTabsDebounced();
+      else persistTabsNow();
+    }
+
+    function renderTabsBar() {
+      var listEl = document.getElementById('trace-tabs-list');
+      if (!listEl) return;
+      var canClose = _tabs.length > 1;
+      listEl.innerHTML = _tabs
+        .map(function (t) {
+          var isAct = t.id === _activeTabId;
+          var hasData = !!(t.content && t.content.trim());
+          return (
+            '<div class="trace-tab' + (isAct ? ' is-active' : '') + (hasData ? ' has-data' : '') + '" data-tab-id="' + MMF.escapeHtml(t.id) + '" role="tab" aria-selected="' + (isAct ? 'true' : 'false') + '" title="' + MMF.escapeHtml(t.title) + ' (doble clic para renombrar)">' +
+            '<span class="trace-tab-label">' + MMF.escapeHtml(t.title) + '</span>' +
+            (canClose ? '<button type="button" class="trace-tab-close" title="Cerrar pestaña" aria-label="Cerrar pestaña"><svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>' : '') +
+            '</div>'
+          );
+        })
+        .join('');
+
+      var addBtn = document.getElementById('btn-tab-add');
+      if (addBtn) addBtn.disabled = _tabs.length >= 8;
+    }
+
+    function initTraceTabs() {
+      var saved = MMF.storage.loadTabs ? MMF.storage.loadTabs() : null;
+      if (saved && saved.tabs && saved.tabs.length > 0) {
+        _tabs = saved.tabs;
+        _activeTabId = saved.activeId;
+        if (!getActiveTab()) _activeTabId = _tabs[0].id;
+      } else {
+        var firstId = nextTabId();
+        _tabs = [{ id: firstId, title: 'Traza 1', content: '', viewFilter: 'all' }];
+        _activeTabId = firstId;
+        persistTabsNow();
+      }
+
+      var listEl = document.getElementById('trace-tabs-list');
+      var addBtn = document.getElementById('btn-tab-add');
+
+      if (listEl) {
+        listEl.addEventListener('click', function (e) {
+          if (e.target.classList && e.target.classList.contains('trace-tab-rename')) return;
+          var tabEl = e.target.closest('.trace-tab');
+          if (!tabEl) return;
+          var id = tabEl.getAttribute('data-tab-id');
+          if (e.target.closest('.trace-tab-close')) {
+            e.stopPropagation();
+            closeTraceTab(id);
+            return;
+          }
+          switchTraceTab(id);
+        });
+
+        listEl.addEventListener('dblclick', function (e) {
+          var tabEl = e.target.closest('.trace-tab');
+          if (!tabEl || e.target.closest('.trace-tab-close')) return;
+          var id = tabEl.getAttribute('data-tab-id');
+          startTabRename(tabEl, id);
+        });
+
+        listEl.addEventListener('mousedown', function (e) {
+          if (e.button === 1 && e.target.closest('.trace-tab')) {
+            e.preventDefault();
+          }
+        });
+
+        listEl.addEventListener('auxclick', function (e) {
+          if (e.button !== 1) return;
+          var tabEl = e.target.closest('.trace-tab');
+          if (!tabEl) return;
+          e.preventDefault();
+          closeTraceTab(tabEl.getAttribute('data-tab-id'));
+        });
+      }
+
+      if (addBtn) addBtn.addEventListener('click', addTraceTab);
+      renderTabsBar();
+    }
+
+    function startTabRename(tabEl, tabId) {
+      var tab = _tabs.find(function (t) { return t.id === tabId; });
+      var labelSpan = tabEl.querySelector('.trace-tab-label');
+      if (!tab || !labelSpan) return;
+
+      var inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'trace-tab-rename';
+      inp.value = tab.title;
+      inp.maxLength = 40;
+      labelSpan.replaceWith(inp);
+      inp.focus();
+      inp.select();
+
+      var done = false;
+      function commit(save) {
+        if (done) return;
+        done = true;
+        if (save) {
+          var nextTitle = inp.value.trim();
+          if (nextTitle) {
+            tab.title = nextTitle;
+            if (tab.content && tab.content.trim()) {
+              var entries = MMF.storage.getHistory();
+              var match = entries.find(function (x) { return x.content === tab.content; });
+              if (match) MMF.storage.renameHistoryEntry(match.id, nextTitle);
+            }
+          }
+          persistTabsNow();
+        }
+        renderTabsBar();
+      }
+      inp.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') { ev.preventDefault(); commit(true); }
+        else if (ev.key === 'Escape') { ev.preventDefault(); commit(false); }
+      });
+      inp.addEventListener('blur', function () { commit(true); });
+    }
+
+    function addTraceTab() {
+      if (_tabs.length >= 8) {
+        showToast('Máximo 8 pestañas abiertas');
+        return;
+      }
+      syncActiveTabContent(false);
+      var num = _tabs.length + 1;
+      while (_tabs.some(function (t) { return t.title === 'Traza ' + num; })) num++;
+      var id = nextTabId();
+      _tabs.push({ id: id, title: 'Traza ' + num, content: '', viewFilter: 'all' });
+      switchTraceTab(id);
+      var inp = document.getElementById('trace-input');
+      if (inp) inp.focus();
+    }
+
+    function switchTraceTab(tabId) {
+      if (!tabId || tabId === _activeTabId) return;
+      var target = _tabs.find(function (t) { return t.id === tabId; });
+      if (!target) return;
+      syncActiveTabContent(false);
+      _prevActiveTabId = _activeTabId;
+      _activeTabId = target.id;
+
+      var inputEl = document.getElementById('trace-input');
+      if (inputEl) inputEl.value = target.content || '';
+      setViewFilter(target.viewFilter || 'all', false);
+      MMF.renderer.resetState();
+      updateInputStats();
+      processInput(false);
+      renderTabsBar();
+      persistTabsNow();
+    }
+
+    function closeTraceTab(tabId) {
+      if (_tabs.length <= 1) return;
+      var idx = _tabs.findIndex(function (t) { return t.id === tabId; });
+      if (idx === -1) return;
+      var wasActive = tabId === _activeTabId;
+      _tabs.splice(idx, 1);
+      if (wasActive) {
+        var nextIdx = idx > 0 ? idx - 1 : 0;
+        var nextTab = _tabs[nextIdx];
+        _activeTabId = nextTab.id;
+        var inputEl = document.getElementById('trace-input');
+        if (inputEl) inputEl.value = nextTab.content || '';
+        setViewFilter(nextTab.viewFilter || 'all', false);
+        MMF.renderer.resetState();
+        updateInputStats();
+        processInput(false);
+      }
+      renderTabsBar();
+      persistTabsNow();
+    }
+
+    function compareOpenTabs() {
+      syncActiveTabContent(false);
+      var filled = _tabs.filter(function (t) { return t.content && t.content.trim(); });
+      if (filled.length < 2 || !_diffCtrl) {
+        showToast('Se necesitan al menos 2 pestañas con contenido');
+        return;
+      }
+      var cur = getActiveTab();
+      var tabB = cur && cur.content && cur.content.trim() ? cur : filled[filled.length - 1];
+      var tabA = filled.find(function (t) { return t.id === _prevActiveTabId && t.id !== tabB.id; }) ||
+        filled.find(function (t) { return t.id !== tabB.id; });
+      _diffCtrl.loadPair(tabA.content, tabA.title, tabB.content, tabB.title);
+    }
+
+    function copyAnonymizedOutput() {
+      closeAllDropdowns();
+      if (!_currentTraceAst || _currentTraceAst.segments.length === 0) {
+        showToast('No hay traza que copiar');
+        return;
+      }
+      var txt = MMF.formatter.formatTrace(_currentTraceAst, {
+        indent: _prefs.indent,
+        expandEmbedded: true,
+        expandBase64: false
+      });
+      var masked = MMF.formatter.anonymizeText ? MMF.formatter.anonymizeText(txt) : txt;
+      MMF.copyToClipboard(masked).then(function () {
+        showToast('Salida anonimizada copiada');
+      });
+    }
+
+    function buildCommandList() {
+      var cmds = [
+        { category: 'Pestañas', title: 'Nueva pestaña de traza', shortcut: 'Alt+T', keywords: 'tab nueva abrir', run: addTraceTab },
+        { category: 'Pestañas', title: 'Comparar pestañas abiertas (Diff)', keywords: 'diff comparar tabs', run: compareOpenTabs },
+        { category: 'Visor', title: 'Expandir todo', keywords: 'abrir nodos arbol', run: function () { MMF.renderer.expandAll(); } },
+        { category: 'Visor', title: 'Colapsar todo', keywords: 'cerrar plegar arbol', run: function () { MMF.renderer.collapseAll(); } },
+        { category: 'Visor', title: 'Colapsar hasta nivel 1', keywords: 'nivel 1', run: function () { MMF.renderer.collapseToLevel(1); } },
+        { category: 'Visor', title: 'Colapsar hasta nivel 2', keywords: 'nivel 2', run: function () { MMF.renderer.collapseToLevel(2); } },
+        { category: 'Visor', title: 'Alternar ajuste de línea (Wrap)', keywords: 'word wrap', run: function () { var b = document.getElementById('btn-word-wrap'); if (b) b.click(); } },
+        { category: 'Visor', title: 'Filtrar: Todo / XML / JSON / HTTP', keywords: 'todo filtro', run: function () { setViewFilter('all', true); } },
+        { category: 'Visor', title: 'Filtrar solo XML', keywords: 'xml', run: function () { setViewFilter('xml', true); } },
+        { category: 'Visor', title: 'Filtrar solo JSON', keywords: 'json', run: function () { setViewFilter('json', true); } },
+        { category: 'Copiar', title: 'Copiar salida formateada', keywords: 'clipboard portapapeles', run: function () { var b = document.getElementById('btn-copy-formatted'); if (b) b.click(); } },
+        { category: 'Copiar', title: 'Copiar salida anonimizada (ocultar secretos)', keywords: 'mask password token jwt email iban', run: copyAnonymizedOutput },
+        { category: 'Copiar', title: 'Copiar salida minificada', keywords: 'compacto min', run: function () { var b = document.getElementById('btn-copy-minified'); if (b) b.click(); } },
+        { category: 'Análisis', title: 'Buscar en Campos', shortcut: 'Ctrl+F', keywords: 'search filtrar', run: function () { if (_prefs.rightCollapsed) { _prefs.rightCollapsed = false; applyPanelLayout(); } MMF.panels.focusSearch(); } },
+        { category: 'Análisis', title: 'Limpiar campos fijados (Watch)', keywords: 'chincheta pin favoritos watch', run: function () { if (MMF.storage && MMF.storage.clearWatchedFields) MMF.storage.clearWatchedFields(); if (MMF.panels && MMF.panels.refreshFields) MMF.panels.refreshFields(); toast('Campos fijados limpiados'); } },
+        { category: 'Herramientas', title: 'Abrir Comparador (Diff)', keywords: 'diff comparar', run: function () { var b = document.getElementById('btn-diff'); if (b) b.click(); } },
+        { category: 'Herramientas', title: 'Abrir Historial local', keywords: 'history guardados', run: function () { var b = document.getElementById('btn-history'); if (b) b.click(); } },
+        { category: 'Interfaz', title: 'Cambiar tema Oscuro / Claro', keywords: 'theme dark light', run: function () { var b = document.getElementById('btn-theme'); if (b) b.click(); } },
+        { category: 'Interfaz', title: 'Mostrar/ocultar panel de entrada', keywords: 'panel izquierdo', run: function () { var b = document.getElementById('btn-toggle-left'); if (b) b.click(); } },
+        { category: 'Interfaz', title: 'Mostrar/ocultar panel de análisis', keywords: 'panel derecho', run: function () { var b = document.getElementById('btn-toggle-right'); if (b) b.click(); } },
+        { category: 'Ayuda', title: 'Ver guía de atajos de teclado', shortcut: '?', keywords: 'shortcuts teclas ayuda', run: function () { if (MMF.commands) MMF.commands.openShortcuts(); } }
+      ];
+
+      var indents = [
+        { val: '2', label: 'Sangría: 2 espacios' },
+        { val: '3', label: 'Sangría: 3 espacios' },
+        { val: '4', label: 'Sangría: 4 espacios' },
+        { val: 'tab', label: 'Sangría: Tabs' },
+        { val: '0', label: 'Sangría: Sin sangría' }
+      ];
+      indents.forEach(function (item) {
+        cmds.push({
+          category: 'Sangría',
+          title: item.label,
+          keywords: 'indent espacios tab',
+          run: function () {
+            var sel = document.getElementById('indent-select');
+            if (sel) {
+              sel.value = item.val;
+              sel.dispatchEvent(new Event('change'));
+            }
+          }
+        });
+      });
+
+      var syntaxes = [
+        { val: 'default', label: 'Default' },
+        { val: 'studio', label: 'Estudio' },
+        { val: 'neon', label: 'Neón' },
+        { val: 'nocturno', label: 'Nocturno' },
+        { val: 'clasico', label: 'Clásico' },
+        { val: 'pizarra', label: 'Pizarra' },
+        { val: 'artico', label: 'Ártico' },
+        { val: 'solar', label: 'Solar' },
+        { val: 'tierra', label: 'Tierra' },
+        { val: 'contraste', label: 'Alto contraste' }
+      ];
+      syntaxes.forEach(function (syn) {
+        cmds.push({
+          category: 'Sintaxis',
+          title: 'Esquema de color: ' + syn.label,
+          keywords: 'color tema esquema ' + syn.val,
+          run: function () {
+            applySyntaxTheme(syn.val);
+            MMF.storage.savePrefs(_prefs);
+            showToast('Sintaxis: ' + syn.label);
+          }
+        });
+      });
+
+      return cmds;
     }
 
     function indentToSelectValue(ind) {

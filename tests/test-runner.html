@@ -631,6 +631,191 @@
         }
       });
 
+      // 45. Watched fields ("Watch") persistence & normalization
+      test('storage gestiona campos fijados (Watch) normalizados en localStorage', function () {
+        var prevRaw = null;
+        try { prevRaw = localStorage.getItem('mmfformat_prefs_v1'); } catch (e) {}
+        try {
+          try { localStorage.removeItem('mmfformat_prefs_v1'); } catch (e0) {}
+          assertEq(MMF.storage.getWatchedFields().length, 0);
+          var r1 = MMF.storage.toggleWatchedField('  OrderId ');
+          assertEq(r1.watched, true);
+          assertEq(MMF.storage.getWatchedFields()[0], 'orderid');
+          var r2 = MMF.storage.toggleWatchedField('ORDERID');
+          assertEq(r2.watched, false);
+          assertEq(MMF.storage.getWatchedFields().length, 0);
+        } finally {
+          try {
+            if (prevRaw === null) localStorage.removeItem('mmfformat_prefs_v1');
+            else localStorage.setItem('mmfformat_prefs_v1', prevRaw);
+          } catch (e2) {}
+        }
+      });
+
+      // 46. Multi-trace tabs persistence
+      test('storage guarda y recupera pestañas múltiples abiertas', function () {
+        var prevRaw = null;
+        try { prevRaw = localStorage.getItem('mmfformat_tabs_v1'); } catch (e) {}
+        try {
+          MMF.storage.saveTabs({
+            activeId: 't2',
+            tabs: [
+              { id: 't1', title: 'Traza 1', content: '{"a":1}', viewFilter: 'all' },
+              { id: 't2', title: 'Error', content: '<Err/>', viewFilter: 'xml' }
+            ]
+          });
+          var loaded = MMF.storage.loadTabs();
+          assertEq(loaded.activeId, 't2');
+          assertEq(loaded.tabs.length, 2);
+          assertEq(loaded.tabs[1].title, 'Error');
+          assertEq(loaded.tabs[1].viewFilter, 'xml');
+        } finally {
+          try {
+            if (prevRaw === null) localStorage.removeItem('mmfformat_tabs_v1');
+            else localStorage.setItem('mmfformat_tabs_v1', prevRaw);
+          } catch (e2) {}
+        }
+      });
+
+      // 47. Formatter anonymizeText masks JWT, secrets, HTTP headers, emails, IBAN and cards
+      test('formatter.anonymizeText oculta JWT, secretos, cabeceras, emails, IBAN y tarjetas', function () {
+        var raw = [
+          'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NSJ9.sig123456',
+          '{"password":"mi_clave","email":"ana@empresa.es","iban":"ES9121000418450200051332","card":"4532-1111-2222-3333"}',
+          '<User apiKey="secret123"><Token>abc123</Token></User>'
+        ].join('\n');
+        var masked = MMF.formatter.anonymizeText(raw);
+        assert(masked.indexOf('mi_clave') === -1, 'Debe ocultar password JSON');
+        assert(masked.indexOf('ana@empresa.es') === -1, 'Debe ocultar email');
+        assert(masked.indexOf('Bearer') === -1 && masked.indexOf('Authorization: ***') !== -1, 'Debe ocultar cabecera Authorization');
+        assert(masked.indexOf('secret123') === -1 && masked.indexOf('abc123') === -1, 'Debe ocultar atributos/tags XML sensibles');
+        assert(masked.indexOf('ES9121000418450200051332') === -1, 'Debe ocultar IBAN');
+        assert(masked.indexOf('****-****-****-3333') !== -1, 'Debe conservar solo 4 últimos dígitos de tarjeta');
+      });
+
+      // 48. History entries preserve custom tab titleHint
+      test('storage.saveHistoryEntry conserva titleHint de la pestaña', function () {
+        var prevRaw = null;
+        try { prevRaw = localStorage.getItem('mmfformat_history_v1'); } catch (e) {}
+        try {
+          MMF.storage.clearHistory();
+          var entry1 = MMF.storage.saveHistoryEntry('{"pedido":48}', 'JSON', 'Pedido 48');
+          assertEq(entry1.title, 'Pedido 48');
+          var list1 = MMF.storage.getHistory();
+          assertEq(list1.length, 1);
+          assertEq(list1[0].title, 'Pedido 48');
+          var entry2 = MMF.storage.saveHistoryEntry('{"pedido":48}', 'JSON', 'Pedido Final');
+          assertEq(entry2.title, 'Pedido Final');
+          var list2 = MMF.storage.getHistory();
+          assertEq(list2.length, 1);
+          assertEq(list2[0].title, 'Pedido Final');
+        } finally {
+          try {
+            if (prevRaw === null) localStorage.removeItem('mmfformat_history_v1');
+            else localStorage.setItem('mmfformat_history_v1', prevRaw);
+          } catch (e2) {}
+        }
+      });
+
+      // 49. Unquoted XML inside JSON value parses as embedded XML without corrupting enclosing dataset
+      test('JSON tolera XML sin comillas como valor sin corromper las tablas del Extractor', function () {
+        var raw = JSON.stringify({
+          pasos: [
+            { orden: 1, sistema: 'Stock', duracionMs: 85, input: { ok: true } },
+            { orden: 2, sistema: 'Notificaciones', duracionMs: '__RAW_XML__', input: { ok: true } }
+          ]
+        }).replace('"__RAW_XML__"', '<producto><id>21</id><nombre>Cuaderno</nombre></producto>');
+        var ast = MMF.parseTrace(raw);
+        var analysis = MMF.analyzer.analyze(ast);
+        assertEq(ast.detectedFormat, 'JSON');
+        assertEq(analysis.datasets.length, 1);
+        var ds = analysis.datasets[0];
+        assert(ds.columns.indexOf('producto') === -1 && ds.columns.indexOf('id') === -1, 'No debe filtrar etiquetas XML como columnas');
+        assertEq(ds.rows.length, 2);
+        assertEq(ds.rows[1].duracionMs, '[XML embebido]');
+        assertEq(ds.rows[1].sistema, 'Notificaciones');
+        assertEq(ds.rows[1].input, '{Object(1)}');
+        var durNodes = ast.allNodes.filter(function (n) { return n.type === 'json-entry' && n.key === 'duracionMs' && n.valueNode && n.valueNode.embedded; });
+        assertEq(durNodes.length, 1);
+        assertEq(durNodes[0].valueNode.embedded.format, 'xml');
+      });
+
+      // 50. XML Key-Value equivalence across Attr+Text and Attr+Attr
+      test('Extractor y Campos unifican XML Clave/Valor (<string name>...</string> y value=...)', function () {
+        var xmlA = '<resources><string name="Key">Some Value</string></resources>';
+        var xmlB = '<resources><string name="Key" value="Some Value"/></resources>';
+        var anA = MMF.analyzer.analyze(MMF.parseTrace(xmlA));
+        var anB = MMF.analyzer.analyze(MMF.parseTrace(xmlB));
+
+        assertEq(anA.datasets.length, 1);
+        assertEq(anB.datasets.length, 1);
+        assertEq(anA.datasets[0].isKeyValue, true);
+        assertEq(anB.datasets[0].isKeyValue, true);
+        assertEq(JSON.stringify(anA.datasets[0].columns), JSON.stringify(['Clave', 'Valor']));
+        assertEq(JSON.stringify(anB.datasets[0].columns), JSON.stringify(['Clave', 'Valor']));
+        assertEq(anA.datasets[0].rows[0].Clave, 'Key');
+        assertEq(anA.datasets[0].rows[0].Valor, 'Some Value');
+        assertEq(anB.datasets[0].rows[0].Clave, 'Key');
+        assertEq(anB.datasets[0].rows[0].Valor, 'Some Value');
+
+        assertEq(MMF.analyzer.datasetToJson(anA.datasets[0]), MMF.analyzer.datasetToJson(anB.datasets[0]));
+        assertEq(MMF.analyzer.datasetToJson(anA.datasets[0]), '{\n  "Key": "Some Value"\n}');
+        assertEq(MMF.analyzer.datasetToKv(anA.datasets[0]), 'Key=Some Value');
+        assertEq(anA.fields.length, 1);
+        assertEq(anB.fields.length, 1);
+        assertEq(anA.fields[0].key, 'Key');
+        assertEq(anB.fields[0].key, 'Key');
+        assertEq(anA.fields[0].displayValue, 'Some Value');
+        assertEq(anB.fields[0].displayValue, 'Some Value');
+        assertEq(anA.fields[0].path, anB.fields[0].path);
+      });
+
+      // 51. Semantic field Diff treats Attr+Text and Attr+Attr XML forms as identical
+      test('Diff Por campos considera equivalentes <string name>...</string> y value=...', function () {
+        var xmlA = '<resources><string name="Key">Some Value</string></resources>';
+        var xmlB = '<resources><string name="Key" value="Some Value"/></resources>';
+        var fd = MMF.diff.computeFieldDiff(xmlA, xmlB, {});
+        assertEq(fd.stats.equal, 1);
+        assertEq(fd.stats.modified, 0);
+        assertEq(fd.stats.added, 0);
+        assertEq(fd.stats.removed, 0);
+      });
+
+      // 52. Child tag XML Key-Value (<entry><key>...</key><value>...</value></entry>) + entity heuristics
+      test('XML Clave/Valor con subetiquetas <key>/<value> alimenta tabla y entidades del Extractor', function () {
+        var xml = '<params><entry><key>orderId</key><value>ORD-77</value></entry><entry><key>errorCode</key><value>E500</value></entry></params>';
+        var an = MMF.analyzer.analyze(MMF.parseTrace(xml));
+        assertEq(an.datasets.length, 1);
+        assertEq(an.datasets[0].isKeyValue, true);
+        assertEq(an.datasets[0].rows.length, 2);
+        assert(an.extracted.ids.some(function (x) { return x.label === 'orderId' && x.value === 'ORD-77'; }), 'Debe detectar orderId en IDs');
+        assert(an.extracted.errors.some(function (x) { return x.label === 'errorCode' && x.value === 'E500'; }), 'Debe detectar errorCode en Errores');
+      });
+
+      // 53. XML Key-Value dictionary audit detects duplicate keys and empty values
+      test('Auditoría de diccionario XML detecta claves duplicadas y valores vacíos', function () {
+        var xml = '<resources><string name="Key">One</string><string name="Key" value="Two"/><string name="emptyKey"></string></resources>';
+        var an = MMF.analyzer.analyze(MMF.parseTrace(xml));
+        assertEq(an.datasets.length, 1);
+        assertEq(an.datasets[0].duplicateKeysCount, 1);
+        assertEq(an.datasets[0].emptyValuesCount, 1);
+        assert(an.extracted.errors.some(function (x) { return x.label === 'Clave XML duplicada' && x.value.indexOf('Key') !== -1; }), 'Debe reportar clave duplicada en errores');
+      });
+
+      // 54. Escaped HTML attributes ignored in log KV and inline XML without preceding space split cleanly
+      test('Ignora atributos HTML escapados en logs y divide XML inline sin espacio previo', function () {
+        var raw = [
+          'Clone this repository at &lt;script src=&quot;https://example.com/a.js&quot;&gt;&lt;/script&gt;',
+          'FALSE TRUE<statement name="INIT"><field name="NUM">1</field></statement>'
+        ].join('\n');
+        var tr = MMF.parseTrace(raw);
+        var an = MMF.analyzer.analyze(tr);
+        assert(!an.fields.some(function (f) { return f.source === 'Log' && f.key === 'src'; }), 'No debe extraer src=&quot; como campo Log');
+        assert(!an.fields.some(function (f) { return f.source === 'Log' && f.key === 'name'; }), 'No debe filtrar <statement name=...> como Log');
+        var xmlSegs = tr.segments.filter(function (s) { return s.type === 'xml-block'; });
+        assertEq(xmlSegs.length, 1);
+      });
+
       // Render report
       var passCount = results.filter(function (r) { return r.ok; }).length;
       var failCount = results.length - passCount;

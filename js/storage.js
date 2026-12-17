@@ -5,21 +5,22 @@
 
   var PREFS_KEY = 'mmfformat_prefs_v1';
   var HISTORY_KEY = 'mmfformat_history_v1';
+  var TABS_KEY = 'mmfformat_tabs_v1';
   var MAX_HISTORY_ITEMS = 40;
   var MAX_ENTRY_CHARS = 120000;
+  var MAX_TABS = 8;
 
   var defaultPrefs = {
     theme: 'dark',
     syntaxTheme: 'default',
     indent: '  ',
-    autoBase64: false,
-    sortKeys: false,
     leftWidth: 340,
     rightWidth: 380,
     leftCollapsed: false,
     rightCollapsed: false,
     wordWrap: true,
-    fontSize: 13
+    fontSize: 13,
+    watchedFields: []
   };
 
   function safeGetItem(key) {
@@ -92,7 +93,7 @@
       }
     },
 
-    saveHistoryEntry: function (content, detectedFormat) {
+    saveHistoryEntry: function (content, detectedFormat, titleHint) {
       if (!content || !content.trim()) return null;
       if (content.length > MAX_ENTRY_CHARS) {
         content = content.slice(0, MAX_ENTRY_CHARS);
@@ -118,11 +119,12 @@
         linesArr.find(function (l) {
           return l.trim().length > 0;
         }) || 'Sin título';
+      var cleanHint = String(titleHint || '').trim().slice(0, 80);
 
       var entry = {
         id: 'h_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
         timestamp: new Date().toISOString(),
-        title: preservedTitle,
+        title: cleanHint || preservedTitle,
         pinned: preservedPinned,
         format: detectedFormat || 'Mixto',
         bytes: content.length,
@@ -189,6 +191,84 @@
       }
       safeRemoveItem(HISTORY_KEY);
       return [];
+    },
+
+    getWatchedFields: function () {
+      var prefs = this.loadPrefs();
+      return Array.isArray(prefs.watchedFields) ? prefs.watchedFields.slice() : [];
+    },
+
+    toggleWatchedField: function (key) {
+      var norm = String(key || '').trim().toLowerCase();
+      var prefs = this.loadPrefs();
+      var list = Array.isArray(prefs.watchedFields) ? prefs.watchedFields.slice() : [];
+      if (!norm) return { watched: false, list: list };
+      var idx = list.indexOf(norm);
+      var watched = false;
+      if (idx >= 0) {
+        list.splice(idx, 1);
+      } else {
+        list.push(norm);
+        watched = true;
+      }
+      prefs.watchedFields = list;
+      this.savePrefs(prefs);
+      return { watched: watched, list: list };
+    },
+
+    clearWatchedFields: function () {
+      var prefs = this.loadPrefs();
+      prefs.watchedFields = [];
+      this.savePrefs(prefs);
+      return [];
+    },
+
+    loadTabs: function () {
+      var raw = safeGetItem(TABS_KEY);
+      if (!raw) return null;
+      try {
+        var parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.tabs) || parsed.tabs.length === 0) return null;
+        var cleanTabs = [];
+        for (var i = 0; i < parsed.tabs.length && cleanTabs.length < MAX_TABS; i++) {
+          var t = parsed.tabs[i];
+          if (!t || !t.id) continue;
+          cleanTabs.push({
+            id: String(t.id),
+            title: String(t.title || ('Traza ' + (cleanTabs.length + 1))).slice(0, 40),
+            content: typeof t.content === 'string' ? t.content.slice(0, MAX_ENTRY_CHARS) : '',
+            viewFilter: String(t.viewFilter || 'all')
+          });
+        }
+        if (cleanTabs.length === 0) return null;
+        return {
+          tabs: cleanTabs,
+          activeId: String(parsed.activeId || cleanTabs[0].id)
+        };
+      } catch (e) {
+        return null;
+      }
+    },
+
+    saveTabs: function (state) {
+      if (!state || !Array.isArray(state.tabs) || state.tabs.length === 0) return;
+      var compact = [];
+      for (var i = 0; i < state.tabs.length && compact.length < MAX_TABS; i++) {
+        var t = state.tabs[i];
+        compact.push({
+          id: String(t.id),
+          title: String(t.title || ('Traza ' + (compact.length + 1))).slice(0, 40),
+          content: typeof t.content === 'string' ? t.content.slice(0, MAX_ENTRY_CHARS) : '',
+          viewFilter: String(t.viewFilter || 'all')
+        });
+      }
+      safeSetItem(
+        TABS_KEY,
+        JSON.stringify({
+          tabs: compact,
+          activeId: String(state.activeId || compact[0].id)
+        })
+      );
     }
   };
 })(window);

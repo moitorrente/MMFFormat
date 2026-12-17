@@ -305,7 +305,6 @@
     expand: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 6l4-3 4 3M4 10l4 3 4-3"/></svg>',
     collapse: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 3l4 3 4-3M4 13l4-3 4 3"/></svg>',
     search: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>',
-    warning: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2L14.5 13.5h-13L8 2z"/><path d="M8 6.5v3.5M8 11.7v.3"/></svg>',
     panelLeft: '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="16" height="14" rx="2"/><rect x="2" y="3" width="6" height="14" rx="1" fill="currentColor" stroke="none"/></svg>',
     panelLeftOff: '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="16" height="14" rx="2"/><line x1="7.5" y1="3.5" x2="7.5" y2="16.5"/></svg>',
     panelRight: '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="16" height="14" rx="2"/><rect x="12" y="3" width="6" height="14" rx="1" fill="currentColor" stroke="none"/></svg>',
@@ -317,6 +316,8 @@
     minimize: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 2.5V6H2.5M10 2.5V6h3.5M13.5 10H10v3.5M2.5 10H6v3.5"/></svg>',
     sliders: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/><circle cx="5.5" cy="4" r="1.4" fill="var(--bg-panel)"/><circle cx="10.5" cy="8" r="1.4" fill="var(--bg-panel)"/><circle cx="6.5" cy="12" r="1.4" fill="var(--bg-panel)"/></svg>',
     star: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2l1.8 3.7 4.1.6-3 2.9.7 4.1L8 11.4 4.4 13.3l.7-4.1-3-2.9 4.1-.6L8 2z"/></svg>',
-    starFilled: '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" stroke="currentColor" stroke-width="1"><path d="M8 2l1.8 3.7 4.1.6-3 2.9.7 4.1L8 11.4 4.4 13.3l.7-4.1-3-2.9 4.1-.6L8 2z"/></svg>'
+    starFilled: '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" stroke="currentColor" stroke-width="1"><path d="M8 2l1.8 3.7 4.1.6-3 2.9.7 4.1L8 11.4 4.4 13.3l.7-4.1-3-2.9 4.1-.6L8 2z"/></svg>',
+    pin: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5l4 4-1 1-.8-.8-2.5 2.5.8 1.6-1.4 1.4-2-2L2.4 13.6l3.4-4.2-2-2L5.2 6l1.6.8 2.5-2.5-.8-.8 1-1z"/></svg>',
+    pinFilled: '<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5l4 4-1 1-.8-.8-2.5 2.5.8 1.6-1.4 1.4-2-2L2.4 13.6l3.4-4.2-2-2L5.2 6l1.6.8 2.5-2.5-.8-.8 1-1z"/></svg>'
   };
 })(window);

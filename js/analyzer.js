@@ -5,10 +5,10 @@
 
   /**
    * Deep analysis engine:
-   * - Summary & embedded blocks
+   * - Summary counters & format distribution
    * - Automatic entity extraction (Errors, Timestamps, IDs, Network, Tokens/JWT)
-   * - Dataset detection (tabular JSON object arrays & repeated XML elements + CSV export)
-   * - Key/Tag frequencies, type distribution, null/empty audit, inferred schema tree
+   * - Dataset detection (tabular JSON object arrays, XML tables & normalized XML Key/Value dictionaries)
+   * - Exporters (CSV, JSON, KEY=VALUE)
    * - Search & Query engine (Text, Key, Value, Regex, JSONPath, XPath)
    */
   MMF.analyzer = {
@@ -24,9 +24,7 @@
             maxDepth: 0,
             embeddedCount: 0,
             base64Count: 0,
-            warningCount: 0,
-            embeddedList: [],
-            base64List: []
+            warningCount: 0
           },
           formatCounts: { xml: 0, json: 0, httpLog: 0 },
           fields: emptyFields.fields,
@@ -38,21 +36,14 @@
             network: [],
             tokens: []
           },
-          datasets: [],
-          frequencies: {
-            keys: [],
-            types: [],
-            nulls: []
-          },
-          schema: []
+          datasets: []
         };
       }
 
-      var embeddedList = [];
-      var base64List = [];
-      var keyCounts = {};
-      var typeCounts = {};
-      var nulls = [];
+      var embeddedCount = 0;
+      var embeddedXmlCount = 0;
+      var embeddedJsonCount = 0;
+      var base64Count = 0;
       var datasets = [];
 
       var extErrors = [];
@@ -75,76 +66,42 @@
         });
       }
 
-      function incType(t) {
-        typeCounts[t] = (typeCounts[t] || 0) + 1;
-      }
-
-      function incKey(k) {
-        if (!k) return;
-        keyCounts[k] = (keyCounts[k] || 0) + 1;
-      }
-
       // Scan all indexed nodes
       var nodes = traceAst.allNodes || [];
       for (var i = 0; i < nodes.length; i++) {
         var n = nodes[i];
 
         if (n.type === 'embedded-block') {
-          embeddedList.push({
-            nodeId: n.id,
-            format: n.format,
-            encoding: n.encoding,
-            path: n.hybridPath,
-            isBase64: !!n.isBase64Decoded
-          });
+          embeddedCount += 1;
+          if (!n.isBase64Decoded) {
+            if (n.format === 'xml') embeddedXmlCount += 1;
+            else if (n.format === 'json') embeddedJsonCount += 1;
+          }
           continue;
         }
 
         if (n.base64Candidate) {
-          base64List.push({
-            nodeId: n.id,
-            decodedKind: n.base64Candidate.decodedKind,
-            path: n.hybridPath,
-            length: n.base64Candidate.raw.length
-          });
+          base64Count += 1;
         }
 
-        if (n.type === 'json-object') incType('Object');
-        else if (n.type === 'json-array') {
-          incType('Array');
+        if (n.type === 'json-array') {
           extractJsonDataset(n, datasets);
         } else if (n.type === 'json-entry') {
-          incKey(n.key);
           inspectKeyValueForEntities(n.key, n.valueNode, n.id, n.hybridPath);
         } else if (n.type === 'json-string') {
-          incType('String');
-          if (n.value === '') {
-            nulls.push({ nodeId: n.id, path: n.hybridPath, reason: 'String vacío ""' });
-          }
           scanFreeStringEntities(n.value, n.id, n.hybridPath);
-        } else if (n.type === 'json-number') {
-          incType('Number');
-        } else if (n.type === 'json-boolean') {
-          incType('Boolean');
-        } else if (n.type === 'json-null') {
-          incType('Null');
-          nulls.push({ nodeId: n.id, path: n.hybridPath, reason: 'null' });
         } else if (n.type === 'xml-element') {
-          incType('XML Element');
-          incKey(n.tag);
           if (/fault|error|exception/i.test(n.tag)) {
             addExt(extErrors, 'err', 'XML <' + n.tag + '>', extractXmlPlainText(n) || '<' + n.tag + '>', n.id, n.hybridPath);
           }
-          extractXmlDatasets(n, datasets);
-          if ((!n.children || n.children.length === 0) && (!n.attributes || n.attributes.length === 0)) {
-            nulls.push({ nodeId: n.id, path: n.hybridPath, reason: 'Elemento XML vacío' });
+          var xmlKv = extractXmlKeyValuePair(n);
+          if (xmlKv) {
+            inspectKeyValueForEntities(xmlKv.key, { type: 'json-string', value: xmlKv.value }, n.id, n.hybridPath);
+            scanFreeStringEntities(xmlKv.value, n.id, n.hybridPath);
           }
+          extractXmlDatasets(n, datasets, extErrors, addExt);
         } else if (n.type === 'xml-attr') {
-          incType('XML Attr');
-          incKey('@' + n.name);
-          if (n.value === '') {
-            nulls.push({ nodeId: n.id, path: n.hybridPath, reason: 'Atributo vacío' });
-          } else {
+          if (n.value !== '') {
             inspectKeyValueForEntities(n.name, { type: 'json-string', value: n.value }, n.id, n.hybridPath);
             scanFreeStringEntities(n.value, n.id, n.hybridPath);
           }
@@ -163,7 +120,6 @@
             addExt(extNetwork, 'net', 'Endpoint HTTP', urlM[1], n.id, n.hybridPath);
           }
         } else if (n.type === 'http-header') {
-          incKey(n.name);
           scanFreeStringEntities(n.value, n.id, n.hybridPath);
         } else if (n.type === 'log-line') {
           if (n.timestamp) addExt(extTimestamps, 'ts', 'Log Timestamp', n.timestamp, n.id, n.hybridPath);
@@ -172,16 +128,15 @@
           }
           scanFreeStringEntities(n.text, n.id, n.hybridPath);
         } else if (n.type === 'log-kv' || n.type === 'query-param' || n.type === 'kv-pair') {
-          incKey(n.key);
           inspectKeyValueForEntities(n.key, { type: 'json-string', value: n.value }, n.id, n.hybridPath);
           if (n.type === 'kv-pair') scanFreeStringEntities(n.value, n.id, n.hybridPath);
         }
       }
 
       function inspectKeyValueForEntities(key, valNode, nodeId, path) {
-        if (!valNode) return;
+        if (!valNode || valNode.embedded) return;
         var vStr = valNode.type === 'json-string' ? valNode.value : valNode.value !== undefined ? String(valNode.value) : '';
-        if (!vStr) return;
+        if (!vStr || vStr.trim().charAt(0) === '<') return;
 
         if (/^(error|err|exception|fault|errorCode|errorMessage|failure)$/i.test(key) && vStr !== 'null' && vStr !== 'false' && vStr !== '0') {
           addExt(extErrors, 'err', key, vStr, nodeId, path);
@@ -249,59 +204,23 @@
         }
       }
 
-      // Build sorted key frequencies
-      var totalKeyOcc = 0;
-      var keyArr = Object.keys(keyCounts).map(function (k) {
-        totalKeyOcc += keyCounts[k];
-        return { key: k, count: keyCounts[k] };
-      });
-      keyArr.sort(function (a, b) {
-        return b.count - a.count || a.key.localeCompare(b.key);
-      });
-      for (var kIdx = 0; kIdx < keyArr.length; kIdx++) {
-        keyArr[kIdx].pct = totalKeyOcc > 0 ? Math.round((keyArr[kIdx].count / totalKeyOcc) * 1000) / 10 : 0;
-      }
-
-      // Type distribution
-      var totalTypes = 0;
-      var typeArr = Object.keys(typeCounts).map(function (t) {
-        totalTypes += typeCounts[t];
-        return { type: t, count: typeCounts[t] };
-      });
-      typeArr.sort(function (a, b) {
-        return b.count - a.count;
-      });
-      for (var tIdx = 0; tIdx < typeArr.length; tIdx++) {
-        typeArr[tIdx].pct = totalTypes > 0 ? Math.round((typeArr[tIdx].count / totalTypes) * 1000) / 10 : 0;
-      }
-
-      // Lazy schema tree inference (only computed if accessed)
-      var _cachedSchema = null;
       var fieldData = this.extractFieldPairs(traceAst);
       var formatCounts = {
-        xml: traceAst.stats.xmlCount || 0,
-        json: traceAst.stats.jsonCount || 0,
+        xml: (traceAst.stats.xmlCount || 0) + embeddedXmlCount,
+        json: (traceAst.stats.jsonCount || 0) + embeddedJsonCount,
         httpLog: (traceAst.stats.httpCount || 0) + (traceAst.stats.logCount || 0) + (traceAst.stats.kvCount || 0)
       };
-      for (var ebIdx = 0; ebIdx < embeddedList.length; ebIdx++) {
-        if (!embeddedList[ebIdx].isBase64) {
-          if (embeddedList[ebIdx].format === 'xml') formatCounts.xml += 1;
-          else if (embeddedList[ebIdx].format === 'json') formatCounts.json += 1;
-        }
-      }
 
-      var result = {
+      return {
         summary: {
           detectedFormat: traceAst.detectedFormat,
           bytes: traceAst.stats.bytes,
           lines: traceAst.stats.lines,
           nodeCount: traceAst.stats.nodeCount,
           maxDepth: traceAst.stats.maxDepth,
-          embeddedCount: embeddedList.length,
-          base64Count: base64List.length,
-          warningCount: (traceAst.warnings || []).length,
-          embeddedList: embeddedList,
-          base64List: base64List
+          embeddedCount: embeddedCount,
+          base64Count: base64Count,
+          warningCount: (traceAst.warnings || []).length
         },
         formatCounts: formatCounts,
         fields: fieldData.fields,
@@ -313,24 +232,8 @@
           network: extNetwork,
           tokens: extTokens
         },
-        datasets: datasets,
-        frequencies: {
-          keys: keyArr.slice(0, 40),
-          types: typeArr,
-          nulls: nulls.slice(0, 100)
-        }
+        datasets: datasets
       };
-      Object.defineProperty(result, 'schema', {
-        enumerable: true,
-        configurable: true,
-        get: function () {
-          if (_cachedSchema === null) {
-            _cachedSchema = inferTraceSchema(traceAst);
-          }
-          return _cachedSchema;
-        }
-      });
-      return result;
     },
 
     extractFieldPairs: function (traceAst) {
@@ -450,6 +353,51 @@
         if (!node) return;
         if (node.type === 'xml-element') {
           var srcTag = isEmbedded ? 'XML (emb.)' : 'XML';
+          var xmlKv = extractXmlKeyValuePair(node);
+          if (xmlKv) {
+            var canonPath = xmlKvCanonicalPath(node, xmlKv.key);
+            addField({
+              key: xmlKv.key,
+              value: xmlKv.value,
+              displayValue: xmlKv.value,
+              valueType: inferScalarType(xmlKv.value),
+              source: srcTag,
+              context: node.tag,
+              nodeId: node.id,
+              linkedNodeIds: xmlKv.linkedNodeIds,
+              path: canonPath,
+              xpath: node.xpath || '',
+              jsonPath: '',
+              isBase64: !!xmlKv.base64Candidate
+            });
+            if (xmlKv.base64Embedded) {
+              walkEmbedded(xmlKv.base64Embedded, xmlKv.key + ' [B64]');
+            }
+            for (var ea = 0; ea < xmlKv.extraAttrs.length; ea++) {
+              var ex = xmlKv.extraAttrs[ea];
+              if (ex.embedded) {
+                walkEmbedded(ex.embedded, node.tag + '/@' + ex.name);
+              } else {
+                addField({
+                  key: '@' + ex.name,
+                  value: ex.value,
+                  displayValue: ex.value,
+                  valueType: 'string',
+                  source: srcTag,
+                  context: node.tag,
+                  nodeId: ex.id,
+                  linkedNodeIds: [ex.id],
+                  path: canonPath + '/@' + ex.name,
+                  xpath: ex.xpath || '',
+                  jsonPath: '',
+                  isBase64: !!ex.base64Candidate
+                });
+                if (ex.base64Embedded) walkEmbedded(ex.base64Embedded, '@' + ex.name + ' [B64]');
+              }
+            }
+            return;
+          }
+
           if (node.attributes) {
             for (var a = 0; a < node.attributes.length; a++) {
               var attr = node.attributes[a];
@@ -632,6 +580,45 @@
           .join(',');
       });
       return '\uFEFF' + [header].concat(rows).join('\r\n');
+    },
+
+    datasetToJson: function (dataset) {
+      if (!dataset || !dataset.rows) return '{}';
+      if (dataset.isKeyValue && dataset.columns && dataset.columns.length === 2) {
+        var obj = {};
+        for (var i = 0; i < dataset.rows.length; i++) {
+          var k = String(dataset.rows[i].Clave !== undefined ? dataset.rows[i].Clave : '');
+          var v = dataset.rows[i].Valor !== undefined ? dataset.rows[i].Valor : '';
+          if (Object.prototype.hasOwnProperty.call(obj, k)) {
+            if (!Array.isArray(obj[k])) obj[k] = [obj[k]];
+            obj[k].push(v);
+          } else {
+            obj[k] = v;
+          }
+        }
+        return JSON.stringify(obj, null, 2);
+      }
+      return JSON.stringify(dataset.rows, null, 2);
+    },
+
+    datasetToKv: function (dataset) {
+      if (!dataset || !dataset.rows || !dataset.columns) return '';
+      if (dataset.isKeyValue) {
+        return dataset.rows
+          .map(function (r) {
+            return String(r.Clave !== undefined ? r.Clave : '') + '=' + String(r.Valor !== undefined && r.Valor !== null ? r.Valor : '');
+          })
+          .join('\n');
+      }
+      return dataset.rows
+        .map(function (r) {
+          return dataset.columns
+            .map(function (col) {
+              return col + '=' + (r[col] !== undefined && r[col] !== null ? String(r[col]) : '');
+            })
+            .join(', ');
+        })
+        .join('\n');
     },
 
     search: function (traceAst, query, options) {
@@ -838,14 +825,137 @@
   function flattenJsonScalar(vNode) {
     if (!vNode) return '';
     if (vNode.type === 'json-null') return null;
+    if (vNode.type === 'json-string' && vNode.embedded) {
+      return '[' + String(vNode.embedded.format || 'EMBED').toUpperCase() + ' embebido]';
+    }
     if (vNode.type === 'json-string' || vNode.type === 'json-number' || vNode.type === 'json-boolean') return vNode.value;
     if (vNode.type === 'json-array') return '[Array(' + (vNode.items ? vNode.items.length : 0) + ')]';
     if (vNode.type === 'json-object') return '{Object(' + (vNode.entries ? vNode.entries.length : 0) + ')}';
     return '';
   }
 
-  function extractXmlDatasets(elNode, datasets) {
-    if (!elNode || !elNode.children || elNode.children.length < 2) return;
+  var XML_KV_KEY_ATTR_RE = /^(name|key|clave|param|field|campo)$/i;
+  var XML_KV_CODE_ATTR_RE = /^(name|key|clave|codigo|code|id|param|field|campo)$/i;
+  var XML_KV_VAL_ATTR_RE = /^(value|val|valor)$/i;
+  var XML_KV_ENTRY_TAG_RE = /^(string|param|property|prop|setting|config|entry|campo|dato|field|var|meta)$/i;
+  var XML_KV_CHILD_KEY_RE = /^(name|key|clave|codigo|code)$/i;
+  var XML_KV_CHILD_VAL_RE = /^(value|val|valor)$/i;
+
+  function xmlKvCanonicalPath(elNode, key) {
+    var basePath = String((elNode && elNode.hybridPath) || '/' + ((elNode && elNode.tag) || 'entry')).replace(/\[\d+\]$/, '');
+    return basePath + '[' + String(key || '') + ']';
+  }
+
+  function extractXmlKeyValuePair(elNode) {
+    if (!elNode || elNode.type !== 'xml-element') return null;
+    var attrs = elNode.attributes || [];
+    var children = elNode.children || [];
+    var childEls = [];
+    var textIds = [];
+    var b64Node = null;
+
+    for (var c = 0; c < children.length; c++) {
+      var ch = children[c];
+      if (ch.type === 'xml-element') {
+        childEls.push(ch);
+      } else if (ch.type === 'xml-text' || ch.type === 'xml-cdata') {
+        if (ch.embedded) return null;
+        textIds.push(ch.id);
+        if (ch.base64Candidate || ch.base64Embedded) b64Node = ch;
+      }
+    }
+
+    // Form 3: <entry><key>Key</key><value>Some Value</value></entry>
+    if (childEls.length === 2 && attrs.length === 0) {
+      var keyEl = null;
+      var valEl = null;
+      for (var ce = 0; ce < 2; ce++) {
+        var sub = childEls[ce];
+        var subHasChildren = (sub.children || []).some(function (sc) { return sc.type === 'xml-element' || sc.embedded; });
+        if (subHasChildren) return null;
+        if (!keyEl && XML_KV_CHILD_KEY_RE.test(sub.tag)) keyEl = sub;
+        else if (!valEl && XML_KV_CHILD_VAL_RE.test(sub.tag)) valEl = sub;
+      }
+      if (keyEl && valEl) {
+        var ck = extractXmlPlainText(keyEl);
+        if (ck) {
+          var cv = extractXmlPlainText(valEl);
+          return {
+            mode: 'child-kv',
+            key: ck,
+            value: cv,
+            keyAttr: null,
+            valAttr: null,
+            extraAttrs: [],
+            linkedNodeIds: [elNode.id, keyEl.id, valEl.id],
+            base64Candidate: null,
+            base64Embedded: null
+          };
+        }
+      }
+      return null;
+    }
+
+    if (childEls.length > 0) return null;
+
+    var keyAttr = null;
+    var valAttr = null;
+    var extraAttrs = [];
+    for (var a = 0; a < attrs.length; a++) {
+      var at = attrs[a];
+      if (!valAttr && XML_KV_VAL_ATTR_RE.test(at.name) && !at.embedded) {
+        valAttr = at;
+      } else if (!keyAttr && XML_KV_CODE_ATTR_RE.test(at.name) && !at.embedded) {
+        keyAttr = at;
+      } else {
+        extraAttrs.push(at);
+      }
+    }
+    if (!keyAttr || !String(keyAttr.value || '').trim()) return null;
+
+    var plainBody = extractXmlPlainText(elNode);
+    var keyVal = String(keyAttr.value).trim();
+
+    // Form 1: <string name="Key" value="Some Value"/>
+    if (valAttr) {
+      if (plainBody !== '') return null;
+      return {
+        mode: 'attr-attr',
+        key: keyVal,
+        value: valAttr.value !== undefined ? String(valAttr.value) : '',
+        keyAttr: keyAttr,
+        valAttr: valAttr,
+        extraAttrs: extraAttrs,
+        linkedNodeIds: [elNode.id, keyAttr.id, valAttr.id],
+        base64Candidate: valAttr.base64Candidate || null,
+        base64Embedded: valAttr.base64Embedded || null
+      };
+    }
+
+    // Form 2: <string name="Key">Some Value</string>
+    // Restrict ambiguous 'id'/'code'/'codigo' attrs unless element tag clearly represents a dictionary entry
+    if (!XML_KV_KEY_ATTR_RE.test(keyAttr.name) && !XML_KV_ENTRY_TAG_RE.test(elNode.tag)) {
+      return null;
+    }
+    if (plainBody === '' && !XML_KV_KEY_ATTR_RE.test(keyAttr.name)) {
+      return null;
+    }
+    var linked = [elNode.id, keyAttr.id].concat(textIds);
+    return {
+      mode: 'attr-text',
+      key: keyVal,
+      value: plainBody,
+      keyAttr: keyAttr,
+      valAttr: null,
+      extraAttrs: extraAttrs,
+      linkedNodeIds: linked,
+      base64Candidate: b64Node ? b64Node.base64Candidate : null,
+      base64Embedded: b64Node ? b64Node.base64Embedded : null
+    };
+  }
+
+  function extractXmlDatasets(elNode, datasets, extErrors, addExt) {
+    if (!elNode || !elNode.children || elNode.children.length < 1) return;
     var groups = {};
     for (var i = 0; i < elNode.children.length; i++) {
       var ch = elNode.children[i];
@@ -858,11 +968,88 @@
     for (var t = 0; t < tags.length; t++) {
       var tag = tags[t];
       var list = groups[tag];
+      var kvMatches = list.map(extractXmlKeyValuePair);
+      var kvCount = 0;
+      for (var kIdx = 0; kIdx < kvMatches.length; kIdx++) {
+        if (kvMatches[kIdx]) kvCount += 1;
+      }
+
+      var isSingleKvContainer = list.length === 1 && tags.length === 1 && kvCount === 1;
+      var isMultiKvContainer = list.length >= 2 && kvCount >= list.length * 0.6 && kvCount > 0;
+
+      if (isSingleKvContainer || isMultiKvContainer) {
+        var kvCols = ['Clave', 'Valor'];
+        var kvColSet = { Clave: true, Valor: true };
+        var kvRows = [];
+        var keyCounts = {};
+        var firstNodeByKey = {};
+
+        for (var r0 = 0; r0 < list.length; r0++) {
+          var km = kvMatches[r0];
+          if (!km) continue;
+          keyCounts[km.key] = (keyCounts[km.key] || 0) + 1;
+          if (!firstNodeByKey[km.key]) firstNodeByKey[km.key] = list[r0].id;
+        }
+
+        var duplicateKeysCount = 0;
+        var emptyValuesCount = 0;
+        var reportedDup = {};
+        var rowMeta = [];
+
+        for (var r1 = 0; r1 < list.length; r1++) {
+          var km1 = kvMatches[r1];
+          if (!km1) continue;
+          var kvRow = { Clave: km1.key, Valor: km1.value };
+          for (var ea = 0; ea < km1.extraAttrs.length; ea++) {
+            var exAttr = km1.extraAttrs[ea];
+            var colName = '@' + exAttr.name;
+            if (!kvColSet[colName]) {
+              kvColSet[colName] = true;
+              kvCols.push(colName);
+            }
+            kvRow[colName] = exAttr.value;
+          }
+          var cnt = keyCounts[km1.key] || 1;
+          var isDup = cnt > 1;
+          var isEmpty = km1.value === '';
+          if (isDup && !reportedDup[km1.key]) {
+            reportedDup[km1.key] = true;
+            duplicateKeysCount += 1;
+            if (addExt && extErrors) {
+              addExt(extErrors, 'err', 'Clave XML duplicada', km1.key + ' (×' + cnt + ') en <' + elNode.tag + '>', firstNodeByKey[km1.key], elNode.hybridPath);
+            }
+          }
+          if (isEmpty) emptyValuesCount += 1;
+          rowMeta.push({
+            nodeId: list[r1].id,
+            isDuplicate: isDup,
+            duplicateCount: cnt,
+            isEmpty: isEmpty
+          });
+          kvRows.push(kvRow);
+        }
+
+        datasets.push({
+          id: 'ds_' + elNode.id + '_' + tag,
+          title: 'XML <' + tag + '> · Clave/Valor (' + kvRows.length + (kvRows.length === 1 ? ' par' : ' pares') + ')',
+          sourcePath: elNode.hybridPath + '/' + tag,
+          nodeId: list[0].id,
+          isKeyValue: true,
+          columns: kvCols,
+          rows: kvRows,
+          rowMeta: rowMeta,
+          duplicateKeysCount: duplicateKeysCount,
+          emptyValuesCount: emptyValuesCount
+        });
+        continue;
+      }
+
       if (list.length < 2) continue;
 
       var colSet = {};
       var columns = [];
       var rows = [];
+      var genericMeta = [];
       for (var r = 0; r < list.length; r++) {
         var item = list[r];
         var row = {};
@@ -901,6 +1088,7 @@
             row._text = txt;
           }
         }
+        genericMeta.push({ nodeId: item.id, isDuplicate: false, duplicateCount: 1, isEmpty: false });
         rows.push(row);
       }
       if (columns.length > 0) {
@@ -909,134 +1097,15 @@
           title: 'XML <' + tag + '> (' + rows.length + ' filas)',
           sourcePath: elNode.hybridPath + '/' + tag,
           nodeId: list[0].id,
+          isKeyValue: false,
           columns: columns,
-          rows: rows
+          rows: rows,
+          rowMeta: genericMeta,
+          duplicateKeysCount: 0,
+          emptyValuesCount: 0
         });
       }
     }
-  }
-
-  function inferTraceSchema(traceAst) {
-    var schemas = [];
-    var segs = traceAst.segments || [];
-    for (var i = 0; i < segs.length; i++) {
-      var seg = segs[i];
-      if (seg.type === 'json-block' && seg.ast) {
-        schemas.push({
-          label: 'Bloque JSON #' + (i + 1),
-          nodeId: seg.id,
-          tree: inferJsonSchemaNode(seg.ast, '$')
-        });
-      } else if (seg.type === 'xml-block') {
-        for (var r = 0; r < seg.rootNodes.length; r++) {
-          if (seg.rootNodes[r].type === 'xml-element') {
-            schemas.push({
-              label: 'XML <' + seg.rootNodes[r].tag + '>',
-              nodeId: seg.rootNodes[r].id,
-              tree: inferXmlSchemaNode(seg.rootNodes[r])
-            });
-          }
-        }
-      }
-    }
-    return schemas;
-  }
-
-  function inferJsonSchemaNode(node, name) {
-    if (!node) return { name: name, types: ['null'], children: [] };
-    if (node.type === 'json-object') {
-      var kids = (node.entries || []).map(function (e) {
-        var s = inferJsonSchemaNode(e.valueNode, e.key);
-        s.nodeId = e.id;
-        return s;
-      });
-      return { name: name, types: ['object'], nodeId: node.id, children: kids };
-    }
-    if (node.type === 'json-array') {
-      var mergedKids = {};
-      var itemTypes = {};
-      var items = node.items || [];
-      for (var i = 0; i < items.length; i++) {
-        var it = items[i];
-        var sub = inferJsonSchemaNode(it, '[]');
-        for (var t = 0; t < sub.types.length; t++) itemTypes[sub.types[t]] = true;
-        if (sub.children) {
-          for (var c = 0; c < sub.children.length; c++) {
-            var ch = sub.children[c];
-            if (!mergedKids[ch.name]) {
-              mergedKids[ch.name] = { name: ch.name, typesMap: {}, count: 0, children: ch.children || [], nodeId: ch.nodeId };
-            }
-            mergedKids[ch.name].count += 1;
-            for (var ct = 0; ct < ch.types.length; ct++) mergedKids[ch.name].typesMap[ch.types[ct]] = true;
-          }
-        }
-      }
-      var mergedList = Object.keys(mergedKids).map(function (k) {
-        var mk = mergedKids[k];
-        return {
-          name: mk.name,
-          types: Object.keys(mk.typesMap),
-          optional: mk.count < items.length,
-          nodeId: mk.nodeId,
-          children: mk.children
-        };
-      });
-      return {
-        name: name,
-        types: ['array<' + (Object.keys(itemTypes).join('|') || 'empty') + '>'],
-        nodeId: node.id,
-        children: mergedList
-      };
-    }
-    var simpleType = node.type ? node.type.replace('json-', '') : 'unknown';
-    var hasEmb = node.embedded ? ' (+' + node.embedded.format.toUpperCase() + ')' : '';
-    return { name: name, types: [simpleType + hasEmb], nodeId: node.id, children: [] };
-  }
-
-  function inferXmlSchemaNode(el) {
-    var childrenMap = {};
-    var order = [];
-    if (el.attributes) {
-      for (var a = 0; a < el.attributes.length; a++) {
-        var an = '@' + el.attributes[a].name;
-        childrenMap[an] = { name: an, types: ['attr'], count: 1, nodeId: el.attributes[a].id, children: [] };
-        order.push(an);
-      }
-    }
-    if (el.children) {
-      for (var c = 0; c < el.children.length; c++) {
-        var ch = el.children[c];
-        if (ch.type === 'xml-element') {
-          if (!childrenMap[ch.tag]) {
-            childrenMap[ch.tag] = inferXmlSchemaNode(ch);
-            childrenMap[ch.tag].count = 1;
-            order.push(ch.tag);
-          } else {
-            childrenMap[ch.tag].count += 1;
-            childrenMap[ch.tag].repeated = true;
-          }
-        } else if ((ch.type === 'xml-text' || ch.type === 'xml-cdata') && ch.embedded) {
-          var embName = '[' + ch.embedded.format.toUpperCase() + ' embebido]';
-          if (!childrenMap[embName]) {
-            childrenMap[embName] = {
-              name: embName,
-              types: [ch.embedded.format],
-              nodeId: ch.embedded.id,
-              children: ch.embedded.ast ? inferJsonSchemaNode(ch.embedded.ast, '$').children : []
-            };
-            order.push(embName);
-          }
-        }
-      }
-    }
-    return {
-      name: '<' + el.tag + '>',
-      types: ['element'],
-      nodeId: el.id,
-      children: order.map(function (k) {
-        return childrenMap[k];
-      })
-    };
   }
 
   function compileJsonPathMatcher(query) {

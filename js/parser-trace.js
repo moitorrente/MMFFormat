@@ -671,7 +671,7 @@
   }
 
   function findInlineStructuredPayloadStart(lineText) {
-    // Look for '={' or ':{' or ' {' or ' <' or '<?xml' mid-line
+    // Look for '={' or ':{' or ' {' mid-line, or inline XML '<tag...'
     for (var i = 1; i < lineText.length; i++) {
       var ch = lineText.charAt(i);
       var prev = lineText.charAt(i - 1);
@@ -680,10 +680,8 @@
           return i;
         }
       }
-      if (ch === '<' && (prev === '=' || prev === ':' || prev === ' ' || prev === '\t')) {
-        if (looksLikeXmlBlockStart(lineText.slice(i))) {
-          return i;
-        }
+      if (ch === '<' && looksLikeXmlBlockStart(lineText.slice(i))) {
+        return i;
       }
     }
     return -1;

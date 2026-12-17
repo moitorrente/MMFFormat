@@ -17,8 +17,6 @@
     var _traceAst = null;
     var _options = {
       indent: '  ',
-      autoBase64: false,
-      sortKeys: false,
       viewFilter: 'all',
       onSelectNode: null,
       onContextMenu: null,
@@ -43,8 +41,6 @@
 
       if (options) {
         if (options.indent !== undefined) _options.indent = options.indent;
-        if (options.autoBase64 !== undefined) _options.autoBase64 = !!options.autoBase64;
-        if (options.sortKeys !== undefined) _options.sortKeys = !!options.sortKeys;
         if (options.viewFilter !== undefined) _options.viewFilter = options.viewFilter || 'all';
         if (typeof options.onSelectNode === 'function') _options.onSelectNode = options.onSelectNode;
         if (typeof options.onContextMenu === 'function') _options.onContextMenu = options.onContextMenu;
@@ -128,7 +124,7 @@
         var node = allNodes[nIdx];
         if (node.type !== 'embedded-block') continue;
         if (node.format !== vf) continue;
-        if (node.isBase64Decoded && !(_options.autoBase64 || _decodedB64NodeIds.has(node.parentId))) {
+        if (node.isBase64Decoded && !_decodedB64NodeIds.has(node.parentId)) {
           continue;
         }
         // Skip embedded XML if it's already inside a top-level XML block (unless nested inside JSON)
@@ -150,8 +146,7 @@
       if (emb.format === 'json' && emb.ast) {
         bodyHtml = renderJsonNode(emb.ast, 0, null, false);
       } else if (emb.format === 'xml' && emb.rootNodes) {
-        var rNodes = _options.sortKeys ? MMF.formatter.sortXmlChildren(emb.rootNodes) : emb.rootNodes;
-        bodyHtml = rNodes
+        bodyHtml = emb.rootNodes
           .map(function (n) {
             return renderXmlNode(n, 0);
           })
@@ -281,8 +276,7 @@
         );
       }
       if (seg.type === 'xml-block') {
-        var rNodes = _options.sortKeys ? MMF.formatter.sortXmlChildren(seg.rootNodes) : seg.rootNodes;
-        var inner = rNodes
+        var inner = seg.rootNodes
           .map(function (n) {
             return renderXmlNode(n, depth);
           })
@@ -573,10 +567,9 @@
       }
 
       if (node.type === 'xml-element') {
-        var sortedAttrs = _options.sortKeys ? MMF.formatter.sortXmlAttributes(node.attributes) : node.attributes;
-        var attrsHtml = renderXmlAttributes(sortedAttrs);
-        var attrEmbedsHtml = renderXmlAttrEmbeddedBoxes(sortedAttrs, depth + 1);
-        var children = _options.sortKeys ? MMF.formatter.sortXmlChildren(node.children) : (node.children || []);
+        var attrsHtml = renderXmlAttributes(node.attributes);
+        var attrEmbedsHtml = renderXmlAttrEmbeddedBoxes(node.attributes, depth + 1);
+        var children = node.children || [];
 
         if (node.selfClosing || (children.length === 0 && !attrEmbedsHtml)) {
           return makeLine(
@@ -721,7 +714,7 @@
             '<span class="tok-punct">{}</span>' + commaHtml + repairedBadge
           );
         }
-        var entries = _options.sortKeys ? MMF.formatter.sortJsonEntries(rawEntries) : rawEntries;
+        var entries = rawEntries;
         var childrenHtml = entries
           .map(function (ent, idx) {
             var isLast = idx === entries.length - 1;
@@ -910,8 +903,7 @@
       } else if (emb.format === 'json' && emb.ast) {
         bodyHtml = renderJsonNode(emb.ast, 0, null, false);
       } else if (emb.format === 'xml' && emb.rootNodes) {
-        var embNodes = _options.sortKeys ? MMF.formatter.sortXmlChildren(emb.rootNodes) : emb.rootNodes;
-        bodyHtml = embNodes
+        bodyHtml = emb.rootNodes
           .map(function (n) {
             return renderXmlNode(n, 0);
           })
@@ -944,7 +936,7 @@
     }
 
     function renderKvPairs(rawPairs, depth) {
-      var pairs = _options.sortKeys ? MMF.formatter.sortKvPairs(rawPairs) : rawPairs || [];
+      var pairs = rawPairs || [];
       return pairs
         .map(function (p) {
           var subHtml = renderValueEnhancements(p, p.value, depth + 1);
@@ -977,7 +969,7 @@
 
     function renderBase64Widget(hostNode, depth) {
       var info = hostNode.base64Candidate;
-      var isDecoded = _options.autoBase64 || _decodedB64NodeIds.has(hostNode.id);
+      var isDecoded = _decodedB64NodeIds.has(hostNode.id);
       var kindLabel = info.decodedKind === 'json' ? 'JSON' : info.decodedKind === 'xml' ? 'XML' : 'Texto';
 
       var contentHtml = '';
@@ -987,8 +979,7 @@
           if (sub.format === 'json' && sub.ast) {
             contentHtml = renderJsonNode(sub.ast, 0, null, false);
           } else if (sub.format === 'xml' && sub.rootNodes) {
-            var b64Nodes = _options.sortKeys ? MMF.formatter.sortXmlChildren(sub.rootNodes) : sub.rootNodes;
-            contentHtml = b64Nodes
+            contentHtml = sub.rootNodes
               .map(function (n) {
                 return renderXmlNode(n, 0);
               })
@@ -1084,7 +1075,7 @@
             var bOut = MMF.formatter.formatNode(bNode, {
               indent: _options.indent,
               expandEmbedded: true,
-              expandBase64: _options.autoBase64
+              expandBase64: false
             });
             MMF.copyToClipboard(bOut).then(function () {
               if (_options.onToast) _options.onToast('Bloque copiado formateado');
@@ -1256,7 +1247,7 @@
         var cur = node;
         var needRerender = false;
         while (cur) {
-          if (cur.base64Candidate && !_options.autoBase64 && !_decodedB64NodeIds.has(cur.id)) {
+          if (cur.base64Candidate && !_decodedB64NodeIds.has(cur.id)) {
             _decodedB64NodeIds.add(cur.id);
             needRerender = true;
           }

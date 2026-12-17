@@ -747,6 +747,10 @@
       }
 
       var rawVal = line.slice(valStart, valEnd);
+      if (/^&(quot|apos);/i.test(rawVal)) {
+        i = valEnd + (stoppedAtNextPairDelim ? 1 : 0);
+        continue;
+      }
       var val = rawVal;
       if (
         rawVal.length >= 2 &&

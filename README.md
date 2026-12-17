@@ -16,8 +16,9 @@ Visor, formateador, comparador y analizador de trazas mixtas de backend en una a
 - **Resaltado sintáctico y números de línea** con guías visuales de bloque activo al pasar el ratón o seleccionar nodos.
 - **Barra de herramientas compacta del visor**:
   - Plegado rápido (`Expandir todo`, `Colapsar todo` y selector por nivel `Niv. 1`–`Niv. 4`).
-  - Botón dividido para copiar formateado o desplegar `Copiar minificado` y exportación a `.txt`, `.json` o `.xml`.
+  - Botón dividido para copiar formateado o desplegar `Copiar minificado`, **`Copiar anonimizado`** (enmascara JWT, cabeceras `Authorization`/`Cookie`, claves/etiquetas sensibles, emails, IBAN y tarjetas) y exportación a `.txt`, `.json` o `.xml`.
   - Selector de sangría (`2 / 3 / 4 espacios`, `Tabs` o `Sin sangría`), ajuste de línea (`Wrap`) y tamaño de fuente (`A-` / `A+`).
+  - **Pestañas múltiples** en la barra superior (`Traza 1`, `Traza 2`, `+` y renombrado por doble clic).
   - Filtro de bloques visibles (`Todo`, `XML`, `JSON`, `HTTP/Log`).
 - **Breadcrumb bajo demanda y menú contextual** (clic derecho) para copiar valores, rutas (`XPath` / `JSONPath` / híbrida) o bloques completos formateados o minificados. El breadcrumb permanece oculto hasta seleccionar un nodo.
 - **Marcadores de línea (`F2`)** para señalar líneas relevantes y saltar entre ellas.
@@ -25,26 +26,31 @@ Visor, formateador, comparador y analizador de trazas mixtas de backend en una a
 
 ### 2. Panel de análisis
 - **Campos**: tabla sincronizada bidireccionalmente con el visor que extrae todos los pares clave/etiqueta y valor (`JSON`, `XML`, `KV`, `HTTP`, `Query`, `Log`).
+  - **Campos fijados ("Watch")**: botón chincheta en cada fila para fijar campos clave (p. ej. `orderId`, `status`, `errorCode`) arriba del todo en cualquier traza nueva, con filtro rápido de fijados.
   - Búsqueda con resaltado exacto `<mark>`, soporte **Regex** y consultas **XPath / JSONPath**.
   - Clic sobre una fila para revelar el nodo en el visor; clic sobre un nodo en el visor para marcar su fila; copia rápida con clic en valor o ruta.
   - Desglose desplegable de avisos de sintaxis desde la barra de estado.
-- **Extractor**: agrupación automática de **errores**, **timestamps**, **IDs / UUIDs**, **red / URLs** y **tokens / JWT**, además de detección de colecciones tabulares JSON/XML exportables a **CSV**.
+- **Extractor**: agrupación automática de **errores**, **timestamps**, **IDs / UUIDs**, **red / URLs** y **tokens / JWT**, detección de colecciones tabulares JSON/XML (incluyendo normalización semántica de diccionarios XML `Clave/Valor` como `<string name="K">V</string>`, `<string name="K" value="V"/>` o `<entry><key>K</key><value>V</value></entry>`), auditoría de claves duplicadas o vacías y exportación rápida a **JSON**, **KV (`CLAVE=VALOR`)** y **CSV**.
 
 ### 3. Comparador (Diff)
+- Identificación directa de las pestañas o trazas seleccionadas (`Traza A · <nombre>`, `Traza B · <nombre>`) tanto en las tarjetas como en las cabeceras de tabla.
 - **Vista `Líneas`** lado a lado con bloques iguales colapsables, celdas de relleno y resaltado fino a nivel de carácter dentro de líneas modificadas.
-- **Vista `Por campos`** con comparación semántica clave-valor.
+- **Vista `Por campos`** con comparación semántica clave-valor (incluidas variantes equivalentes de diccionarios XML).
 - **Opciones de normalización y filtrado**: formateo previo, ordenación alfabética (`Ordenar A-Z`), ignorar fechas/timestamps, UUIDs, espacios extra, mayúsculas/minúsculas o lista personalizada de campos.
 - **Herramientas adicionales**: `Auto-dividir` (para trazas con Request + Response), intercambio `A ↔ B`, `Solo diferencias`, búsqueda interna, navegación entre cambios (`F7` / `Shift+F7`), minimapa vertical, modo pantalla completa y copia de cambios.
 
 ### 4. Historial local y persistencia
 - Guardado automático en `localStorage` al pegar o formatear trazas (máximo 40 entradas).
-- Modal maestro-detalle con búsqueda instantánea y resaltado `<mark>` en vista previa, filtros (`Todo`, `★`, `XML`, `JSON`, `KV`), fijado de favoritos (`★`), renombrado inline y envío directo al visor o a `Traza A` / `Traza B` del comparador.
-- Soporte para **tema oscuro y claro**, **10 esquemas de color de sintaxis** independientes (`Default`, `Estudio`, `Neón`, `Nocturno`, `Clásico`, `Pizarra`, `Ártico`, `Solar`, `Tierra` y `Alto contraste`), carga de archivos por **arrastrar y soltar** y paneles redimensionables y plegables.
+- Modal maestro-detalle con búsqueda instantánea y resaltado `<mark>` en vista previa, filtros (`Todo`, `★`, `XML`, `JSON`, `KV`), fijado de favoritos (`★`), nombre de pestaña sincronizado, renombrado inline y carga en pestaña nueva (o enfoque automático si ya está abierta) además de envío a `Traza A` / `Traza B` del comparador.
+- Soporte para **tema oscuro y claro**, **10 esquemas de color de sintaxis** independientes seleccionables desde la barra de estado inferior (`Default`, `Estudio`, `Neón`, `Nocturno`, `Clásico`, `Pizarra`, `Ártico`, `Solar`, `Tierra` y `Alto contraste`), **paleta rápida de comandos (`Ctrl+K`)**, **guía de atajos (`?`)**, carga de archivos por **arrastrar y soltar** y paneles redimensionables y plegables.
 
 ## Atajos de teclado
 
 | Atajo | Acción |
 | --- | --- |
+| `Ctrl+K` / `Cmd+K` | Abrir paleta rápida de comandos |
+| `?` | Abrir guía de atajos de teclado |
+| `Alt+T` | Crear nueva pestaña de traza |
 | `Ctrl+Enter` / `Cmd+Enter` | Formatear y guardar en historial |
 | `Ctrl+F` / `Cmd+F` | Enfocar buscador (`Campos` o `Comparador` si está abierto) |
 | `Ctrl+F2` / `Cmd+F2` | Añadir o quitar marcador en la línea seleccionada |
@@ -85,7 +91,8 @@ MMFFormat/
 │   ├── storage.js         # Preferencias e historial en localStorage
 │   ├── renderer.js        # Renderizado DOM del visor, colapsado y marcadores
 │   ├── panels.js          # Pestañas Campos y Extractor
-│   └── app.js             # Controlador principal, historial, comparador y atajos
+│   ├── commands.js        # Paleta rápida de comandos (Ctrl+K) y guía de atajos (?)
+│   └── app.js             # Controlador principal, pestañas, historial, diff y atajos
 └── tests/
     └── test-runner.html   # Suite de pruebas unitarias en navegador
 ```

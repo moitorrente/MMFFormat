@@ -17,7 +17,10 @@
         <span class="brand-title">MMFFormat</span>
       </div>
 
-      <div class="toolbar-spacer"></div>
+      <div id="trace-tabs-bar" class="trace-tabs-bar" role="tablist" aria-label="Trazas abiertas">
+        <div id="trace-tabs-list" class="trace-tabs-list"></div>
+        <button type="button" id="btn-tab-add" class="btn btn-icon trace-tab-add" title="Nueva pestaña (Alt+T)" aria-label="Nueva pestaña">+</button>
+      </div>
 
       <div class="toolbar-group toolbar-group-plain">
         <button type="button" id="btn-diff" class="btn" title="Comparar dos trazas (Diff)">Comparar</button>
@@ -27,18 +30,6 @@
       <div class="toolbar-group">
         <button type="button" id="btn-toggle-left" class="btn btn-icon is-active" title="Mostrar/ocultar panel de entrada"></button>
         <button type="button" id="btn-toggle-right" class="btn btn-icon is-active" title="Mostrar/ocultar panel de análisis"></button>
-        <select id="syntax-theme-select" class="select topbar-syntax-select" title="Esquema de color del texto formateado" aria-label="Esquema de color de sintaxis">
-          <option value="default">Sintaxis: Default</option>
-          <option value="studio">Sintaxis: Estudio</option>
-          <option value="neon">Sintaxis: Neón</option>
-          <option value="nocturno">Sintaxis: Nocturno</option>
-          <option value="clasico">Sintaxis: Clásico</option>
-          <option value="pizarra">Sintaxis: Pizarra</option>
-          <option value="artico">Sintaxis: Ártico</option>
-          <option value="solar">Sintaxis: Solar</option>
-          <option value="tierra">Sintaxis: Tierra</option>
-          <option value="contraste">Sintaxis: Alto contraste</option>
-        </select>
         <button type="button" id="btn-theme" class="btn btn-icon" title="Cambiar tema Oscuro/Claro"></button>
       </div>
     </header>
@@ -91,6 +82,9 @@
                 <button type="button" id="btn-copy-minified" class="dropdown-item" role="menuitem">
                   <span class="dropdown-item-title">Copiar minificado</span>
                 </button>
+                <button type="button" id="btn-copy-anonymized" class="dropdown-item" role="menuitem">
+                  <span class="dropdown-item-title">Copiar anonimizado</span>
+                </button>
                 <div class="dropdown-sep"></div>
                 <button type="button" class="dropdown-item js-export-ext" data-ext="txt" role="menuitem"><span class="dropdown-item-title">Descargar .txt</span></button>
                 <button type="button" class="dropdown-item js-export-ext" data-ext="json" role="menuitem"><span class="dropdown-item-title">Descargar .json</span></button>
@@ -141,7 +135,23 @@
         <button type="button" id="btn-bm-clear" class="status-bm-btn" title="Quitar todos los marcadores">✕</button>
       </div>
       <span class="toolbar-spacer"></span>
-      <span>Ctrl+F buscar · Ctrl+F2 marcar · F2 ir</span>
+      <select id="syntax-theme-select" class="status-select" title="Esquema de color del texto formateado" aria-label="Esquema de color">
+        <option value="default">Default</option>
+        <option value="studio">Estudio</option>
+        <option value="neon">Neón</option>
+        <option value="nocturno">Nocturno</option>
+        <option value="clasico">Clásico</option>
+        <option value="pizarra">Pizarra</option>
+        <option value="artico">Ártico</option>
+        <option value="solar">Solar</option>
+        <option value="tierra">Tierra</option>
+        <option value="contraste">Alto contraste</option>
+      </select>
+      <div class="status-shortcuts">
+        <button type="button" id="btn-open-palette" class="status-link" title="Paleta de comandos (Ctrl+K)">Ctrl+K comandos</button>
+        <span aria-hidden="true">·</span>
+        <button type="button" id="btn-open-shortcuts" class="status-link" title="Guía de atajos (?)">? atajos</button>
+      </div>
     </footer>
   </div>
 
@@ -244,7 +254,7 @@
         <div id="diff-inputs-wrap" class="diff-inputs">
           <div id="diff-card-a" class="diff-input-card">
             <div class="diff-input-head">
-              <span class="diff-input-title">Traza A · Original <span id="diff-meta-a" class="diff-input-meta"></span></span>
+              <span class="diff-input-title"><span id="diff-label-a">Traza A · Original</span> <span id="diff-meta-a" class="diff-input-meta"></span></span>
               <span class="diff-input-actions">
                 <select id="diff-hist-a" class="select select-xs diff-hist-select" title="Cargar entrada del historial en Traza A"><option value="">Historial…</option></select>
                 <button type="button" id="btn-diff-use-cur-a" class="btn btn-xs">Usar actual</button>
@@ -255,7 +265,7 @@
           </div>
           <div id="diff-card-b" class="diff-input-card">
             <div class="diff-input-head">
-              <span class="diff-input-title">Traza B · Nueva <span id="diff-meta-b" class="diff-input-meta"></span></span>
+              <span class="diff-input-title"><span id="diff-label-b">Traza B · Nueva</span> <span id="diff-meta-b" class="diff-input-meta"></span></span>
               <span class="diff-input-actions">
                 <select id="diff-hist-b" class="select select-xs diff-hist-select" title="Cargar entrada del historial en Traza B"><option value="">Historial…</option></select>
                 <button type="button" id="btn-diff-use-cur-b" class="btn btn-xs">Usar actual</button>
@@ -268,6 +278,55 @@
         <div class="diff-stage">
           <div id="diff-output" class="diff-output-wrap"></div>
           <div id="diff-minimap" class="diff-minimap" title="Mapa de cambios (clic para saltar)"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Command Palette Modal (Ctrl+K) -->
+  <div id="modal-command-palette" class="mmf-modal" role="dialog" aria-modal="true" aria-label="Paleta de comandos">
+    <div class="mmf-modal-card mmf-modal-palette">
+      <div class="cmd-palette-head">
+        <input type="text" id="cmd-palette-input" class="cmd-palette-input" placeholder="Escribe un comando, esquema, sangría o acción..." autocomplete="off" spellcheck="false">
+      </div>
+      <div id="cmd-palette-list" class="cmd-palette-list" role="listbox"></div>
+      <div class="cmd-palette-foot">
+        <span>↑↓ navegar · Enter ejecutar · Esc cerrar</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Keyboard Shortcuts Modal (?) -->
+  <div id="modal-shortcuts" class="mmf-modal" role="dialog" aria-modal="true" aria-label="Atajos de teclado">
+    <div class="mmf-modal-card mmf-modal-shortcuts">
+      <div class="mmf-modal-header">
+        <span>Atajos de teclado</span>
+        <button type="button" class="btn btn-sm js-close-modal">Cerrar</button>
+      </div>
+      <div class="mmf-modal-body shortcuts-body">
+        <div class="shortcuts-grid">
+          <div class="shortcut-group">
+            <div class="shortcut-group-title">General</div>
+            <div class="shortcut-row"><span>Paleta rápida de comandos</span><kbd>Ctrl+K</kbd></div>
+            <div class="shortcut-row"><span>Guía de atajos</span><kbd>?</kbd></div>
+            <div class="shortcut-row"><span>Formatear y guardar en historial</span><kbd>Ctrl+Enter</kbd></div>
+            <div class="shortcut-row"><span>Enfocar buscador (Campos o Diff)</span><kbd>Ctrl+F</kbd></div>
+            <div class="shortcut-row"><span>Cerrar modal o menú</span><kbd>Esc</kbd></div>
+          </div>
+          <div class="shortcut-group">
+            <div class="shortcut-group-title">Pestañas y Comparador</div>
+            <div class="shortcut-row"><span>Nueva pestaña de traza</span><kbd>Alt+T</kbd></div>
+            <div class="shortcut-row"><span>Renombrar pestaña</span><kbd>Doble clic</kbd></div>
+            <div class="shortcut-row"><span>Siguiente cambio (Diff)</span><kbd>F7</kbd></div>
+            <div class="shortcut-row"><span>Cambio anterior (Diff)</span><kbd>Shift+F7</kbd></div>
+          </div>
+          <div class="shortcut-group">
+            <div class="shortcut-group-title">Visor y Marcadores</div>
+            <div class="shortcut-row"><span>Marcar / desmarcar línea</span><kbd>Ctrl+F2</kbd></div>
+            <div class="shortcut-row"><span>Siguiente marcador</span><kbd>F2</kbd></div>
+            <div class="shortcut-row"><span>Marcador anterior</span><kbd>Shift+F2</kbd></div>
+            <div class="shortcut-row"><span>Menú contextual del bloque</span><kbd>Clic derecho</kbd></div>
+          </div>
         </div>
       </div>
     </div>
@@ -288,6 +347,7 @@
   <script src="js/storage.js"></script>
   <script src="js/renderer.js"></script>
   <script src="js/panels.js"></script>
+  <script src="js/commands.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

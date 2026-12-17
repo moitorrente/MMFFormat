@@ -75,6 +75,10 @@
       if (ch === '{') return parseObject(depth + 1);
       if (ch === '[') return parseArray(depth + 1);
       if (ch === '"' || ch === "'") return parseString();
+      if (ch === '<') {
+        var rawXmlNode = tryParseRawXmlValue();
+        if (rawXmlNode) return rawXmlNode;
+      }
       if (ch === '-' || (ch >= '0' && ch <= '9')) return parseNumber();
       if (src.slice(pos, pos + 4) === 'true' && !isIdentChar(src.charAt(pos + 4))) {
         return parseLiteral('json-boolean', true, 'true', 4);
@@ -251,6 +255,113 @@
         type: 'json-string',
         value: name,
         raw: name,
+        startOffset: base + start,
+        endOffset: base + pos,
+        line: lc.line,
+        col: lc.col,
+        repaired: true
+      };
+    }
+
+    function tryParseRawXmlValue() {
+      var start = pos;
+      if (src.charAt(start) !== '<') return null;
+      var nextCh = src.charAt(start + 1);
+      if (!/[A-Za-z_?:!]/.test(nextCh)) return null;
+
+      var cursor = start;
+      var xmlDepth = 0;
+      var seenRoot = false;
+
+      while (cursor < len) {
+        var lt = src.indexOf('<', cursor);
+        if (lt === -1) break;
+
+        if (src.slice(lt, lt + 4) === '<!--') {
+          var endC = src.indexOf('-->', lt + 4);
+          if (endC === -1) { cursor = len; break; }
+          cursor = endC + 3;
+          continue;
+        }
+        if (src.slice(lt, lt + 9) === '<![CDATA[') {
+          var endCd = src.indexOf(']]>', lt + 9);
+          if (endCd === -1) { cursor = len; break; }
+          cursor = endCd + 3;
+          continue;
+        }
+        if (src.slice(lt, lt + 2) === '<?') {
+          var endPi = src.indexOf('?>', lt + 2);
+          if (endPi === -1) { cursor = len; break; }
+          cursor = endPi + 2;
+          continue;
+        }
+        if (src.slice(lt, lt + 2) === '<!') {
+          var endDecl = src.indexOf('>', lt + 2);
+          if (endDecl === -1) { cursor = len; break; }
+          cursor = endDecl + 1;
+          continue;
+        }
+        if (src.slice(lt, lt + 2) === '</') {
+          var endClose = src.indexOf('>', lt + 2);
+          if (endClose === -1) { cursor = len; break; }
+          xmlDepth -= 1;
+          cursor = endClose + 1;
+          if (seenRoot && xmlDepth <= 0) break;
+          continue;
+        }
+        if (!/[A-Za-z_:]/.test(src.charAt(lt + 1))) {
+          cursor = lt + 1;
+          continue;
+        }
+
+        // Opening or self-closing element tag; respect quoted attribute values
+        var k = lt + 1;
+        var quoteCh = '';
+        var lastNonWs = '';
+        var foundGt = false;
+        while (k < len) {
+          var c = src.charAt(k);
+          if (quoteCh) {
+            if (c === quoteCh) quoteCh = '';
+          } else if (c === '"' || c === "'") {
+            quoteCh = c;
+            lastNonWs = c;
+          } else if (c === '>') {
+            foundGt = true;
+            break;
+          } else if (c !== ' ' && c !== '\t' && c !== '\n' && c !== '\r') {
+            lastNonWs = c;
+          }
+          k += 1;
+        }
+        if (!foundGt) {
+          cursor = len;
+          break;
+        }
+
+        seenRoot = true;
+        cursor = k + 1;
+        if (lastNonWs === '/') {
+          if (xmlDepth === 0) break;
+        } else {
+          xmlDepth += 1;
+        }
+      }
+
+      if (!seenRoot || xmlDepth !== 0) {
+        return null;
+      }
+
+      pos = cursor;
+      var rawXml = src.slice(start, pos);
+      var id = MMF.uid('jstr');
+      addWarning('warning', 'JSON_UNQUOTED_XML', 'XML sin comillas usado como valor JSON; tratado como bloque embebido.', start, id);
+      var lc = MMF.lineColFromOffset(refText, base + start);
+      return {
+        id: id,
+        type: 'json-string',
+        value: rawXml,
+        raw: rawXml,
         startOffset: base + start,
         endOffset: base + pos,
         line: lc.line,

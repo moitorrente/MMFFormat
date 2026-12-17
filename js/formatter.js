@@ -375,6 +375,38 @@
       return '';
     },
 
+    anonymizeText: function (text) {
+      if (!text) return '';
+      var out = String(text);
+      // JWT tokens
+      out = out.replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b/g, '[JWT_OCULTO]');
+      // Sensitive HTTP headers
+      out = out.replace(/^((?:Proxy-)?Authorization|Cookie|Set-Cookie|X-Api-Key)\s*:\s*([^\r\n]+)$/gim, '$1: ***');
+      // Sensitive JSON keys
+      out = out.replace(
+        /("(?:[^"]*(?:password|passwd|pwd|secret|token|access_token|refresh_token|api_?key|client_secret|authorization|cookie|pin|cvv|credit_?card|iban)[^"]*)"\s*:\s*)"(?:\\.|[^"\\])*"/gi,
+        '$1"***"'
+      );
+      // Sensitive XML attributes & tags
+      out = out.replace(/\b([A-Za-z0-9_:-]*(?:password|passwd|pwd|secret|token|api_?key|authorization)[A-Za-z0-9_:-]*)\s*=\s*"[^"]*"/gi, '$1="***"');
+      out = out.replace(
+        /<([A-Za-z0-9_:-]*(?:password|passwd|pwd|secret|token|api_?key)[A-Za-z0-9_:-]*)(\b[^>]*)>([^<]+)<\/\1>/gi,
+        '<$1$2>***</$1>'
+      );
+      // Sensitive KV / Log pairs
+      out = out.replace(
+        /\b([A-Za-z0-9_.:-]*(?:password|passwd|pwd|secret|token|api_?key|authorization)[A-Za-z0-9_.:-]*)\s*=\s*(?!"\*\*\*"|\*\*\*)([^\s,;|\r\n<]+)/gi,
+        '$1=***'
+      );
+      // Emails
+      out = out.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '***@***.***');
+      // IBAN
+      out = out.replace(/\b([A-Z]{2})\d{2}(?:[\s-]?[A-Z0-9]{4}){3,7}\b/g, '$1** **** ****');
+      // 16-digit card numbers (preserve last 4 digits)
+      out = out.replace(/\b(?:\d{4}[-\s]?){3}(\d{4})\b/g, '****-****-****-$1');
+      return out;
+    },
+
     formatEmbedded: formatEmbeddedBlock
   };
 })(window);
