@@ -22,6 +22,7 @@
     wordWrap: true,
     inputWrap: false,
     autoCollapseOnPaste: false,
+    pasteInNewTab: false,
     fontSize: 13,
     watchedFields: []
   };
@@ -240,7 +241,8 @@
             id: String(t.id),
             title: String(t.title || ('Traza ' + (cleanTabs.length + 1))).slice(0, 40),
             content: typeof t.content === 'string' ? t.content.slice(0, MAX_ENTRY_CHARS) : '',
-            viewFilter: String(t.viewFilter || 'all')
+            viewFilter: String(t.viewFilter || 'all'),
+            locked: !!t.locked
           });
         }
         if (cleanTabs.length === 0) return null;
@@ -262,7 +264,8 @@
           id: String(t.id),
           title: String(t.title || ('Traza ' + (compact.length + 1))).slice(0, 40),
           content: typeof t.content === 'string' ? t.content.slice(0, MAX_ENTRY_CHARS) : '',
-          viewFilter: String(t.viewFilter || 'all')
+          viewFilter: String(t.viewFilter || 'all'),
+          locked: !!t.locked
         });
       }
       safeSetItem(

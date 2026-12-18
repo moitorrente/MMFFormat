@@ -27,7 +27,15 @@
     var _rawEmbeddedIds = new Set();
     var _decodedB64NodeIds = new Set();
     var _compactCsvIds = new Set();
+    var _csvTableIds = new Set();
+    var _csvTableSort = {};
+    var _csvTableFilter = {};
+    var _csvOverrides = {};
+    var _csvResolvedCache = {};
+    var _csvAuditOpenIds = new Set();
+    var _csvActiveCol = {};
     var _stackOnlyAppIds = new Set();
+    var _resolvedSqlIds = new Set();
     var _bookmarkedKeys = new Set();
     var _selectedNodeId = null;
     var _lastSearch = null;
@@ -52,9 +60,13 @@
       }
 
       if (!container) return;
+      if (!_lastSearch || !_filterOnly) {
+        container.classList.remove('mmf-filter-active');
+      }
       if (!traceAst || !traceAst.segments || traceAst.segments.length === 0) {
         _bookmarkedKeys.clear();
         _selectedNodeId = null;
+        container.classList.remove('mmf-filter-active');
         container.innerHTML =
           '<div class="viewer-empty">' +
           '<div class="viewer-empty-title">Pega una traza</div>' +
@@ -78,8 +90,7 @@
       }
 
       container.innerHTML = html.join('');
-      assignLineNumbers();
-      applyBookmarks();
+      assignLineNumbers(true);
       bindEvents();
       notifyBookmarksChange();
 
@@ -88,6 +99,8 @@
       }
       if (_lastSearch) {
         applySearchHighlight(_lastSearch, _activeMatchNodeId, _filterOnly, _lastSearchMeta);
+      } else {
+        container.classList.remove('mmf-filter-active');
       }
     }
 
@@ -201,9 +214,11 @@
       );
     }
 
-    function assignLineNumbers() {
+    function assignLineNumbers(syncBookmarks) {
       if (!_container) return;
       var lns = _container.querySelectorAll('.mmf-ln');
+      var checkBm = !!(syncBookmarks && _bookmarkedKeys.size > 0);
+      var validKeys = checkBm ? new Set() : null;
       for (var i = 0; i < lns.length; i++) {
         var ln = lns[i];
         var num = i + 1;
@@ -223,7 +238,18 @@
             bmKey = 'l:' + num;
           }
           lineEl.setAttribute('data-bm-key', bmKey);
+          if (checkBm) {
+            validKeys.add(bmKey);
+            if (_bookmarkedKeys.has(bmKey)) lineEl.classList.add('is-bookmarked');
+          }
         }
+      }
+      if (checkBm) {
+        var stale = [];
+        _bookmarkedKeys.forEach(function (bk) {
+          if (!validKeys.has(bk)) stale.push(bk);
+        });
+        for (var d = 0; d < stale.length; d++) _bookmarkedKeys.delete(stale[d]);
       }
     }
 
@@ -343,21 +369,294 @@
     }
 
     function csvDelimLabel(delim) {
+      if (delim === 'fixed') return 'Ancho fijo';
       if (delim === '\t') return 'Tab';
       if (delim === ';') return 'sep. ";"';
       if (delim === '|') return 'sep. "|"';
       return 'sep. ","';
     }
 
-    function renderCsvBlockSegment(seg, depth) {
+    function csvBadgeLabel(csvObj) {
+      if (csvObj.delimiter === 'fixed') return 'Ancho fijo';
+      if (csvObj.delimiter === '\t') return 'TSV';
+      return 'CSV';
+    }
+
+    function resolveCsvObject(csvObj) {
+      if (!csvObj) return csvObj;
+      var ov = _csvOverrides[csvObj.id];
+      var srcText = csvObj.rawText || csvObj.decodedText || '';
+      if (ov && srcText && MMF.decoders && MMF.decoders.tryParseCsv) {
+        var cacheKey = (ov.delimiter || 'auto') + '|' + String(ov.hasHeader) + '|' + (ov.fixedWidths || '');
+        var cached = _csvResolvedCache[csvObj.id];
+        if (cached && cached.key === cacheKey && cached.obj) {
+          return cached.obj;
+        }
+        var parseOpts = { forceParse: true };
+        if (ov.delimiter && ov.delimiter !== 'auto') parseOpts.delimiter = ov.delimiter;
+        if (typeof ov.hasHeader === 'boolean') parseOpts.forceHeader = ov.hasHeader;
+        if (ov.fixedWidths) parseOpts.fixedWidths = ov.fixedWidths;
+        var reparsed = MMF.decoders.tryParseCsv(srcText, parseOpts);
+        if (reparsed) {
+          reparsed.id = csvObj.id;
+          reparsed.type = csvObj.type;
+          reparsed.parentId = csvObj.parentId;
+          reparsed.hybridPath = csvObj.hybridPath;
+          reparsed.rawText = srcText;
+          reparsed.audit = MMF.decoders.analyzeCsvQuality ? MMF.decoders.analyzeCsvQuality(reparsed) : null;
+          _csvResolvedCache[csvObj.id] = { key: cacheKey, obj: reparsed };
+          return reparsed;
+        }
+      }
+      if (!csvObj.audit && MMF.decoders && MMF.decoders.analyzeCsvQuality) {
+        csvObj.audit = MMF.decoders.analyzeCsvQuality(csvObj);
+      }
+      return csvObj;
+    }
+
+    function formatCsvColStatTooltip(stat, colIdx) {
+      if (!stat) return 'Columna ' + (colIdx + 1);
+      var parts = ['Col ' + (colIdx + 1) + ': ' + stat.name, stat.type, stat.unique + ' únicos'];
+      if (stat.empty > 0) parts.push(stat.empty + ' vacíos');
+      if (stat.type === 'number' && stat.sum !== undefined) {
+        parts.push('Σ ' + stat.sum, 'Ø ' + stat.avg, '[' + stat.min + ' .. ' + stat.max + ']');
+      }
+      return parts.join(' · ');
+    }
+
+    function renderCsvControlsHtml(csvObj, isEmbedded) {
+      var id = csvObj.id;
+      var isTable = _csvTableIds.has(id);
+      var isCompact = _compactCsvIds.has(id);
+      var ov = _csvOverrides[id] || {};
+      var selDelim = ov.delimiter || (csvObj.delimiter === 'fixed' ? 'fixed' : 'auto');
+      var audit = csvObj.audit || { totalWarnings: 0 };
+      var warnCnt = audit.totalWarnings || 0;
+      var isAuditOpen = _csvAuditOpenIds.has(id);
+      var fwVal = ov.fixedWidths || (csvObj.fixedWidths ? csvObj.fixedWidths.join(',') : '');
+
+      var delimOpts = [
+        ['auto', 'Auto'],
+        [',', ','],
+        [';', ';'],
+        ['|', '|'],
+        ['\t', 'Tab'],
+        ['fixed', 'Ancho fijo']
+      ];
+      var curDelimLabel = 'Auto';
+      var delimItemsHtml = delimOpts.map(function (pair) {
+        var active = selDelim === pair[0];
+        if (active) curDelimLabel = pair[1];
+        return (
+          '<button type="button" class="dropdown-item mmf-cselect-item js-csv-delim-opt' + (active ? ' is-selected' : '') + '" data-csv-id="' + id + '" data-delim="' + MMF.escapeHtml(pair[0]) + '" role="option" aria-selected="' + (active ? 'true' : 'false') + '">' +
+          '<span class="mmf-cselect-item-text">' + pair[1] + '</span>' +
+          (active ? '<span class="mmf-cselect-check" aria-hidden="true">✓</span>' : '') +
+          '</button>'
+        );
+      }).join('');
+
+      var delimSelect =
+        '<span class="dropdown-wrap mmf-csv-menu-wrap">' +
+        '<button type="button" class="mmf-mini-btn mmf-csv-menu-btn js-csv-delim-toggle" data-csv-id="' + id + '" aria-haspopup="listbox" aria-expanded="false" title="Cambiar delimitador o modo">' + MMF.escapeHtml(curDelimLabel) + ' <span class="dropdown-caret">▾</span></button>' +
+        '<div class="dropdown-menu dropdown-menu-right dropdown-menu-compact mmf-cselect-menu mmf-csv-delim-menu" role="listbox">' +
+        delimItemsHtml +
+        '</div>' +
+        '</span>';
+
+      var fwInput = selDelim === 'fixed' || csvObj.delimiter === 'fixed'
+        ? '<input type="text" class="mmf-mini-input js-csv-fixed-widths" data-csv-id="' + id + '" value="' + MMF.escapeHtml(fwVal) + '" placeholder="8,12,20" title="Anchos de columna separados por coma (Enter para aplicar)">'
+        : '';
+
+      var exportMenu =
+        '<span class="dropdown-wrap mmf-csv-menu-wrap mmf-csv-export-wrap">' +
+        '<button type="button" class="mmf-mini-btn mmf-csv-menu-btn js-csv-export-toggle" data-csv-id="' + id + '" aria-haspopup="true" aria-expanded="false" title="Copiar o convertir tabla">Copiar <span class="dropdown-caret">▾</span></button>' +
+        '<div class="dropdown-menu dropdown-menu-right dropdown-menu-compact mmf-csv-export-menu" role="menu">' +
+        '<button type="button" class="dropdown-item js-csv-export" data-csv-id="' + id + '" data-fmt="formatted" role="menuitem"><span class="dropdown-item-title">Copiar formateado</span></button>' +
+        '<button type="button" class="dropdown-item js-csv-export" data-csv-id="' + id + '" data-fmt="excel" role="menuitem"><span class="dropdown-item-title">Copiar para Excel (Tab)</span></button>' +
+        (csvObj.delimiter !== ';' ? '<button type="button" class="dropdown-item js-csv-export" data-csv-id="' + id + '" data-fmt="semi" role="menuitem"><span class="dropdown-item-title">Convertir a ;</span></button>' : '') +
+        (csvObj.delimiter !== ',' ? '<button type="button" class="dropdown-item js-csv-export" data-csv-id="' + id + '" data-fmt="comma" role="menuitem"><span class="dropdown-item-title">Convertir a ,</span></button>' : '') +
+        '<div class="dropdown-sep"></div>' +
+        '<button type="button" class="dropdown-item js-csv-export" data-csv-id="' + id + '" data-fmt="sql" role="menuitem"><span class="dropdown-item-title">Copiar SQL INSERT</span></button>' +
+        '<button type="button" class="dropdown-item js-csv-export" data-csv-id="' + id + '" data-fmt="md" role="menuitem"><span class="dropdown-item-title">Copiar tabla Markdown</span></button>' +
+        '<button type="button" class="dropdown-item js-csv-export" data-csv-id="' + id + '" data-fmt="json" role="menuitem"><span class="dropdown-item-title">Copiar JSON</span></button>' +
+        '</div>' +
+        '</span>';
+
+      return (
+        '<span class="mmf-csv-hdr-actions">' +
+        '<span class="mmf-csv-view-switch" role="group" aria-label="Vista CSV">' +
+        '<button type="button" class="mmf-csv-view-btn js-csv-view-mode' + (!isTable ? ' is-active' : '') + '" data-csv-id="' + id + '" data-mode="text">Texto</button>' +
+        '<button type="button" class="mmf-csv-view-btn js-csv-view-mode' + (isTable ? ' is-active' : '') + '" data-csv-id="' + id + '" data-mode="table">Tabla</button>' +
+        '</span>' +
+        (!isTable
+          ? '<button type="button" class="mmf-mini-btn js-toggle-csv-align" data-csv-id="' + id + '" title="Alternar alineación de columnas">' + (isCompact ? 'Alinear' : 'Compacto') + '</button>'
+          : '') +
+        delimSelect +
+        fwInput +
+        '<button type="button" class="mmf-mini-btn js-csv-toggle-header' + (csvObj.hasHeader ? ' is-active' : '') + '" data-csv-id="' + id + '" title="Indicar si la primera fila es cabecera">Cabecera</button>' +
+        (!isEmbedded || warnCnt > 0
+          ? '<button type="button" class="mmf-mini-btn js-csv-toggle-audit' + (warnCnt > 0 ? ' is-warn' : '') + (isAuditOpen ? ' is-active' : '') + '" data-csv-id="' + id + '" title="Ver auditoría de calidad y estadísticas por columna">' +
+            (warnCnt > 0 ? '⚠ ' + warnCnt + (warnCnt === 1 ? ' aviso' : ' avisos') : 'Stats') +
+            '</button>'
+          : '') +
+        exportMenu +
+        '</span>'
+      );
+    }
+
+    function renderCsvAuditPanel(csvObj) {
+      if (!_csvAuditOpenIds.has(csvObj.id)) return '';
+      var audit = csvObj.audit;
+      if (!audit) return '';
+      var issuesHtml = [];
+      if (audit.raggedRows && audit.raggedRows.length > 0) {
+        var rBtns = audit.raggedRows.slice(0, 6).map(function (rr) {
+          return '<button type="button" class="mmf-mini-btn is-warn js-csv-jump-row" data-csv-id="' + csvObj.id + '" data-row-id="' + rr.rowId + '">Fila ' + rr.rowIndex + ' (' + rr.actual + '/' + rr.expected + ' cols)</button>';
+        }).join(' ');
+        issuesHtml.push('<div class="mmf-csv-issue"><strong>Filas descuadradas (' + audit.raggedRows.length + '):</strong> ' + rBtns + '</div>');
+      }
+      if (audit.trimIssues && audit.trimIssues.count > 0) {
+        issuesHtml.push('<div class="mmf-csv-issue"><strong>Espacios sobrantes:</strong> ' + audit.trimIssues.count + ' celda' + (audit.trimIssues.count === 1 ? '' : 's') + ' (ej. filas ' + audit.trimIssues.sampleRows.join(', ') + ')</div>');
+      }
+      if (audit.emptyRows > 0) {
+        issuesHtml.push('<div class="mmf-csv-issue"><strong>Filas vacías:</strong> ' + audit.emptyRows + '</div>');
+      }
+      if (audit.duplicateKeys && audit.duplicateKeys.count > 0) {
+        issuesHtml.push('<div class="mmf-csv-issue"><strong>Duplicados en "' + MMF.escapeHtml(audit.duplicateKeys.colName) + '":</strong> ' + MMF.escapeHtml(audit.duplicateKeys.samples.join(', ')) + '</div>');
+      }
+
+      var statsChips = (audit.colStats || []).map(function (st, idx) {
+        var numPart = st.type === 'number' && st.sum !== undefined
+          ? ' · Σ ' + st.sum + ' · Ø ' + st.avg + ' · [' + st.min + '–' + st.max + ']'
+          : '';
+        return (
+          '<span class="mmf-csv-stat-chip" title="' + MMF.escapeHtml(formatCsvColStatTooltip(st, idx)) + '">' +
+          '<span class="mmf-csv-stat-dot tok-csv-c' + (idx % 6) + '">●</span> ' +
+          '<strong>' + MMF.escapeHtml(st.name) + '</strong>' +
+          '<span class="mmf-csv-stat-meta"> ' + st.type + ' · ' + st.unique + ' ún.' + (st.empty > 0 ? ' · ' + st.empty + ' vac.' : '') + numPart + '</span>' +
+          '</span>'
+        );
+      }).join('');
+
+      return (
+        '<div class="mmf-csv-audit-panel" data-csv-id="' + csvObj.id + '">' +
+        (issuesHtml.length > 0 ? '<div class="mmf-csv-audit-issues">' + issuesHtml.join('') + '</div>' : '<div class="mmf-csv-audit-ok">Sin incidencias de integridad detectadas</div>') +
+        (statsChips ? '<div class="mmf-csv-stats-strip">' + statsChips + '</div>' : '') +
+        '</div>'
+      );
+    }
+
+    function renderCsvInlineTable(csvObj) {
+      var id = csvObj.id;
+      var headers = csvObj.headers || [];
+      var rows = csvObj.rows || [];
+      var audit = csvObj.audit || { colStats: [] };
+      var filterVal = _csvTableFilter[id] || '';
+      var filterLow = filterVal.trim().toLowerCase();
+      var sortState = _csvTableSort[id] || null;
+      var activeCol = _csvActiveCol[id];
+
+      var visible = [];
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        if (filterLow) {
+          var hit = false;
+          var rCells = r.cells || [];
+          for (var c = 0; c < rCells.length; c++) {
+            if (String(rCells[c].value || '').toLowerCase().indexOf(filterLow) !== -1) {
+              hit = true;
+              break;
+            }
+          }
+          if (!hit) continue;
+        }
+        visible.push(r);
+      }
+
+      if (sortState && typeof sortState.colIdx === 'number') {
+        var sCol = sortState.colIdx;
+        var dir = sortState.asc ? 1 : -1;
+        visible.sort(function (a, b) {
+          var av = a.cells && a.cells[sCol] ? String(a.cells[sCol].value || '') : '';
+          var bv = b.cells && b.cells[sCol] ? String(b.cells[sCol].value || '') : '';
+          var an = parseFloat(av.replace(',', '.'));
+          var bn = parseFloat(bv.replace(',', '.'));
+          if (!isNaN(an) && !isNaN(bn) && /^-?\d+(?:[.,]\d+)?$/.test(av.trim()) && /^-?\d+(?:[.,]\d+)?$/.test(bv.trim())) {
+            return (an - bn) * dir;
+          }
+          return av.localeCompare(bv, undefined, { numeric: true, sensitivity: 'base' }) * dir;
+        });
+      }
+
+      var ths = headers.map(function (h, idx) {
+        var arrow = sortState && sortState.colIdx === idx ? (sortState.asc ? ' ▲' : ' ▼') : '';
+        var stat = audit.colStats && audit.colStats[idx];
+        var activeCls = activeCol === idx ? ' is-col-active' : '';
+        return (
+          '<th class="js-csv-tbl-sort tok-csv-c' + (idx % 6) + activeCls + '" data-csv-id="' + id + '" data-col-idx="' + idx + '" title="' + MMF.escapeHtml(formatCsvColStatTooltip(stat, idx)) + '">' +
+          '<span class="th-inner">' +
+          '<span class="th-label">' + MMF.escapeHtml(h) + arrow + '</span>' +
+          '<button type="button" class="th-copy-col js-csv-copy-col" data-csv-id="' + id + '" data-col-idx="' + idx + '" title="Copiar columna">' + MMF.icons.copy + '</button>' +
+          '</span>' +
+          '</th>'
+        );
+      }).join('');
+
+      var trs = visible.map(function (row) {
+        var rCells = row.cells || [];
+        var tds = headers.map(function (_, idx) {
+          var cell = rCells[idx];
+          var val = cell ? String(cell.value || '') : '';
+          var cls = ['mmf-csv-grid-cell', 'js-csv-grid-cell'];
+          if (activeCol === idx) cls.push('is-col-active');
+          if (cell && cell.hasTrimDiff) cls.push('has-trim-warn');
+          var cellTitle = (cell && cell.hasTrimDiff ? 'Espacios sobrantes · ' : '') + 'Doble clic para copiar';
+          return (
+            '<td class="' + cls.join(' ') + '" data-csv-id="' + id + '" data-col-idx="' + idx + '" data-copy-val="' + MMF.escapeHtml(val) + '" title="' + MMF.escapeHtml(cellTitle) + '">' +
+            (val === '' ? '<span class="td-null">vacío</span>' : MMF.escapeHtml(val)) +
+            '</td>'
+          );
+        }).join('');
+        var ragCls = row.colMismatch ? ' is-ragged-row' : '';
+        var ragTip = row.colMismatch ? ' title="Descuadrada: ' + row.colMismatch.actual + ' cols (esperadas ' + row.colMismatch.expected + ')"' : '';
+        return (
+          '<tr class="' + ragCls.trim() + '" data-row-id="' + row.id + '"' + ragTip + '>' +
+          '<td class="mmf-csv-grid-rn">' + row.rowIndex + (row.colMismatch ? '!' : '') + '</td>' +
+          tds +
+          '</tr>'
+        );
+      }).join('');
+
+      return (
+        '<div class="mmf-csv-table-wrap" data-csv-id="' + id + '">' +
+        '<div class="mmf-csv-table-bar">' +
+        '<div class="search-box mmf-csv-tbl-search">' +
+        '<span class="search-box-icon" aria-hidden="true">' + MMF.icons.search + '</span>' +
+        '<input type="text" class="search-box-input js-csv-tbl-filter" data-csv-id="' + id + '" placeholder="Filtrar filas..." value="' + MMF.escapeHtml(filterVal) + '">' +
+        '<button type="button" class="search-icon-btn js-csv-tbl-clear" data-csv-id="' + id + '" title="Limpiar filtro" aria-label="Limpiar filtro">' + MMF.icons.close + '</button>' +
+        '</div>' +
+        '<span class="mmf-csv-tbl-count">' + visible.length + ' / ' + rows.length + ' filas</span>' +
+        '</div>' +
+        '<div class="mmf-csv-grid-scroll">' +
+        '<table class="mmf-csv-grid">' +
+        '<thead><tr><th class="mmf-csv-grid-rn">#</th>' + ths + '</tr></thead>' +
+        '<tbody>' + (trs || '<tr><td colspan="' + (headers.length + 1) + '" class="td-null" style="text-align:center;padding:12px;">Sin filas que coincidan</td></tr>') + '</tbody>' +
+        '</table>' +
+        '</div>' +
+        '</div>'
+      );
+    }
+
+    function renderCsvBlockSegment(rawSeg, depth) {
+      var seg = resolveCsvObject(rawSeg);
       var rows = seg.rows || [];
       var hasBody = rows.length > 0 || !!seg.headerRow;
       var cls = 'mmf-segment mmf-seg-csv mmf-node' + (hasBody ? ' is-collapsible' : '');
       var toggleHtml = hasBody
         ? '<button type="button" class="mmf-toggle" title="Colapsar/Expandir bloque CSV">' + MMF.icons.chevron + '</button>'
         : '<span class="mmf-toggle-spacer"></span>';
-      var badgeText = seg.delimiter === '\t' ? 'TSV' : 'CSV';
       var isCompact = _compactCsvIds.has(seg.id);
+      var isTable = _csvTableIds.has(seg.id);
       var colCount = (seg.headers && seg.headers.length) || 0;
 
       var headerLine = makeLine(
@@ -365,33 +664,37 @@
         'data-node-id="' + seg.id + '"',
         depth,
         toggleHtml +
-        '<span class="mmf-inline-badge badge-fmt-csv">' + badgeText + '</span>' +
-        ' <span class="tok-punct">· ' + rows.length + '×' + colCount + ' · ' + csvDelimLabel(seg.delimiter) + '</span>' +
-        '<span class="mmf-csv-hdr-actions">' +
-        '<button type="button" class="mmf-mini-btn js-toggle-csv-align" data-csv-id="' + seg.id + '" title="Alternar alineación de columnas">' + (isCompact ? 'Alinear' : 'Compacto') + '</button>' +
-        '<button type="button" class="mmf-mini-btn js-copy-block" data-block-id="' + seg.id + '" title="Copiar CSV formateado">Copiar</button>' +
-        '</span>' +
+        '<span class="mmf-inline-badge badge-fmt-csv">' + csvBadgeLabel(seg) + '</span>' +
+        ' <span class="tok-punct">· ' + rows.length + '×' + colCount + (seg.delimiter === 'fixed' ? '' : ' · ' + csvDelimLabel(seg.delimiter)) + '</span>' +
+        renderCsvControlsHtml(seg, false) +
         (hasBody ? '<span class="mmf-summary"> (' + rows.length + ' filas colapsadas)</span>' : '')
       );
 
-      var bodyHtml = hasBody ? renderCsvRows(seg, depth + 1, isCompact) : '';
+      var auditHtml = hasBody ? renderCsvAuditPanel(seg) : '';
+      var bodyHtml = !hasBody
+        ? ''
+        : (isTable ? renderCsvInlineTable(seg) : renderCsvRows(seg, depth + 1, isCompact));
       return (
         '<div class="' + cls + '" data-node-id="' + seg.id + '" data-depth="' + depth + '">' +
         headerLine +
-        (hasBody ? '<div class="mmf-children" style="--scope-ch:' + indentCh(depth) + 'ch">' + bodyHtml + '</div>' : '') +
+        (hasBody ? '<div class="mmf-children" style="--scope-ch:' + indentCh(depth) + 'ch">' + auditHtml + bodyHtml + '</div>' : '') +
         '</div>'
       );
     }
 
-    function renderCsvRows(csvObj, depth, isCompact) {
+    function renderCsvRows(rawCsvObj, depth, isCompact) {
+      var csvObj = resolveCsvObject(rawCsvObj);
       var delim = csvObj.delimiter || ',';
+      var isFixed = delim === 'fixed';
       var allRows = [];
       if (csvObj.headerRow) allRows.push(csvObj.headerRow);
       var dataRows = csvObj.rows || [];
       for (var r = 0; r < dataRows.length; r++) allRows.push(dataRows[r]);
       if (allRows.length === 0) return '';
 
-      var colCount = allRows[0].cells ? allRows[0].cells.length : 0;
+      var audit = csvObj.audit || { colStats: [] };
+      var activeCol = _csvActiveCol[csvObj.id];
+      var colCount = (csvObj.headers && csvObj.headers.length) || (allRows[0].cells ? allRows[0].cells.length : 0);
       var widths = [];
       var dispGrid = new Array(allRows.length);
       for (var c = 0; c < colCount; c++) widths.push(0);
@@ -399,7 +702,7 @@
         var cells2 = allRows[r2].cells || [];
         var dispRow = new Array(cells2.length);
         for (var c2 = 0; c2 < cells2.length; c2++) {
-          var tokStr = MMF.csvEscape(cells2[c2].value, delim);
+          var tokStr = isFixed ? String(cells2[c2].value || '') : MMF.csvEscape(cells2[c2].value, delim);
           dispRow[c2] = tokStr;
           if (!isCompact && tokStr.length > widths[c2]) {
             widths[c2] = Math.min(40, tokStr.length);
@@ -408,7 +711,7 @@
         dispGrid[r2] = dispRow;
       }
 
-      var delimVisual = delim === '\t' ? ' ⇥ ' : delim;
+      var delimVisual = isFixed ? '│' : (delim === '\t' ? ' ⇥ ' : delim);
       return allRows
         .map(function (row, rIdx) {
           var cells = row.cells || [];
@@ -417,21 +720,38 @@
             .map(function (cell, idx) {
               var disp = rowTokens[idx];
               var colorCls = 'tok-csv-c' + (idx % 6);
-              var titleTxt = (cell.isHeader ? 'Columna ' + (idx + 1) + ': ' : cell.header + ': ') + cell.value;
+              var stat = audit.colStats && audit.colStats[idx];
+              var titleTxt = cell.isHeader
+                ? formatCsvColStatTooltip(stat, idx)
+                : (cell.header + ': ' + cell.value + (cell.hasTrimDiff ? ' [espacios sobrantes]' : ''));
+              var extraCls = '';
+              if (activeCol === idx) extraCls += ' is-col-active';
+              if (cell.hasTrimDiff) extraCls += ' has-trim-warn';
               var span =
-                '<span class="mmf-csv-cell mmf-selectable ' + colorCls + '" data-node-id="' + cell.id + '" title="' + MMF.escapeHtml(titleTxt) + '">' +
+                '<span class="mmf-csv-cell mmf-selectable ' + colorCls + extraCls + '" data-node-id="' + cell.id + '" data-csv-id="' + csvObj.id + '" data-col-idx="' + idx + '" title="' + MMF.escapeHtml(titleTxt) + '">' +
                 MMF.escapeHtml(disp) +
                 '</span>';
               if (idx < cells.length - 1) {
-                span += '<span class="tok-csv-delim">' + MMF.escapeHtml(delimVisual) + '</span>';
                 if (!isCompact) {
-                  var padCount = Math.max(0, widths[idx] - disp.length) + 1;
-                  span += '<span class="tok-csv-pad">' + new Array(padCount + 1).join(' ') + '</span>';
+                  var padCount = Math.max(0, widths[idx] - disp.length) + (isFixed ? 1 : 0);
+                  if (isFixed) {
+                    span += '<span class="tok-csv-pad">' + new Array(padCount + 1).join(' ') + '</span>';
+                    span += '<span class="tok-csv-delim">' + delimVisual + '</span>';
+                  } else {
+                    span += '<span class="tok-csv-delim">' + MMF.escapeHtml(delimVisual) + '</span>';
+                    span += '<span class="tok-csv-pad">' + new Array(Math.max(0, widths[idx] - disp.length) + 2).join(' ') + '</span>';
+                  }
+                } else {
+                  span += '<span class="tok-csv-delim">' + MMF.escapeHtml(delimVisual) + '</span>';
                 }
               }
               return span;
             })
             .join('');
+
+          var ragTag = row.colMismatch
+            ? ' <span class="mmf-csv-ragged-tag" title="Columnas detectadas: ' + row.colMismatch.actual + ' (esperadas ' + row.colMismatch.expected + ')">⚠ ' + row.colMismatch.actual + '/' + row.colMismatch.expected + '</span>'
+            : '';
 
           var enhancements = '';
           if (!row.isHeader) {
@@ -445,10 +765,10 @@
           return (
             '<div class="mmf-node" data-node-id="' + row.id + '" data-depth="' + depth + '">' +
             makeLine(
-              'mmf-selectable' + (row.isHeader ? ' mmf-csv-header-line' : ''),
+              'mmf-selectable' + (row.isHeader ? ' mmf-csv-header-line' : '') + (row.colMismatch ? ' is-ragged-row' : ''),
               'data-node-id="' + row.id + '" data-depth="' + depth + '"',
               depth,
-              '<span class="mmf-toggle-spacer"></span>' + cellsHtml
+              '<span class="mmf-toggle-spacer"></span>' + cellsHtml + ragTag
             ) +
             enhancements +
             '</div>'
@@ -534,19 +854,67 @@
       );
     }
 
-    function highlightSqlLineHtml(line) {
+    function highlightSqlLineHtml(line, state) {
+      var kwMap = (MMF.formatter && MMF.formatter.SQL_UPPER_KW) || {};
+      var fnMap = (MMF.formatter && MMF.formatter.SQL_FUNC_KW) || {};
       var s = String(line || '');
+      var st = state || { inBlockComment: false, qCursor: 0, paramsByIndex: {}, paramsList: [] };
       var out = [];
       var i = 0;
       var n = s.length;
-      var kwRe = /^(?:SELECT|DISTINCT|FROM|WHERE|AND|OR|ON|AS|INNER|LEFT|RIGHT|FULL|CROSS|OUTER|JOIN|GROUP|BY|HAVING|ORDER|ASC|DESC|UNION|ALL|INSERT|INTO|VALUES|UPDATE|SET|DELETE|MERGE|USING|WHEN|MATCHED|THEN|LIMIT|OFFSET|FETCH|FIRST|ROWS|ONLY|CASE|END|ELSE|NOT|IN|IS|NULL|EXISTS|BETWEEN|LIKE|ILIKE|TRUE|FALSE)$/i;
-      var fnRe = /^(?:COUNT|SUM|AVG|MIN|MAX|COALESCE|LOWER|UPPER|TRIM|SUBSTR|SUBSTRING|NOW|CURRENT_TIMESTAMP|CAST|NVL|DECODE)$/i;
+
+      function paramTitle(p) {
+        if (!p) return '';
+        return ' title="' + MMF.escapeHtml('?' + p.index + ' [' + p.sqlType + '] = ' + p.value) + '"';
+      }
+
+      function nextNonSpaceChar(from) {
+        var k = from;
+        while (k < n && /\s/.test(s.charAt(k))) k++;
+        return k < n ? s.charAt(k) : '';
+      }
 
       while (i < n) {
+        if (st.inBlockComment) {
+          var endBc = s.indexOf('*/', i);
+          if (endBc === -1) {
+            out.push('<span class="tok-sql-comment">' + MMF.escapeHtml(s.slice(i)) + '</span>');
+            break;
+          }
+          out.push('<span class="tok-sql-comment">' + MMF.escapeHtml(s.slice(i, endBc + 2)) + '</span>');
+          i = endBc + 2;
+          st.inBlockComment = false;
+          continue;
+        }
         var c = s.charAt(i);
         if (c === '-' && i + 1 < n && s.charAt(i + 1) === '-') {
           out.push('<span class="tok-sql-comment">' + MMF.escapeHtml(s.slice(i)) + '</span>');
           break;
+        }
+        if (c === '/' && i + 1 < n && s.charAt(i + 1) === '*') {
+          var bcClose = s.indexOf('*/', i + 2);
+          if (bcClose === -1) {
+            st.inBlockComment = true;
+            out.push('<span class="tok-sql-comment">' + MMF.escapeHtml(s.slice(i)) + '</span>');
+            break;
+          }
+          out.push('<span class="tok-sql-comment">' + MMF.escapeHtml(s.slice(i, bcClose + 2)) + '</span>');
+          i = bcClose + 2;
+          continue;
+        }
+        if ((c === 'N' || c === 'n') && i + 1 < n && s.charAt(i + 1) === "'") {
+          var nstStart = i;
+          i += 2;
+          while (i < n) {
+            if (s.charAt(i) === "'") {
+              if (i + 1 < n && s.charAt(i + 1) === "'") { i += 2; continue; }
+              i += 1;
+              break;
+            }
+            i += 1;
+          }
+          out.push('<span class="tok-sql-str">' + MMF.escapeHtml(s.slice(nstStart, i)) + '</span>');
+          continue;
         }
         if (c === "'") {
           var stStart = i;
@@ -562,31 +930,121 @@
           out.push('<span class="tok-sql-str">' + MMF.escapeHtml(s.slice(stStart, i)) + '</span>');
           continue;
         }
-        if (c === '?' || (c === '$' && i + 1 < n && /[0-9]/.test(s.charAt(i + 1)))) {
+        if (c === '"' || c === '`') {
+          var q = c;
+          var idStart = i;
+          i += 1;
+          while (i < n) {
+            if (s.charAt(i) === q) {
+              if (q === '"' && i + 1 < n && s.charAt(i + 1) === '"') { i += 2; continue; }
+              i += 1;
+              break;
+            }
+            i += 1;
+          }
+          out.push('<span class="tok-sql-ident">' + MMF.escapeHtml(s.slice(idStart, i)) + '</span>');
+          continue;
+        }
+        // Multi-char operators
+        if (i + 2 < n) {
+          var tri = s.slice(i, i + 3);
+          if (tri === '->>' || tri === '#>>' || tri === '(+)') {
+            out.push('<span class="tok-punct">' + MMF.escapeHtml(tri) + '</span>');
+            i += 3;
+            continue;
+          }
+        }
+        if (i + 1 < n) {
+          var bi = s.slice(i, i + 2);
+          if (
+            bi === '>=' || bi === '<=' || bi === '<>' || bi === '!=' || bi === '||' ||
+            bi === '::' || bi === ':=' || bi === '=>' || bi === '->' || bi === '#>' ||
+            bi === '@>' || bi === '<@' || bi === '?&' || bi === '?|' || bi === '~*' ||
+            bi === '!~' || bi === '&&'
+          ) {
+            out.push('<span class="tok-punct">' + MMF.escapeHtml(bi) + '</span>');
+            i += 2;
+            continue;
+          }
+        }
+        // Parameters: ?, $1, :param / :1, #{param} / ${param}
+        if (c === '?') {
+          st.qCursor += 1;
+          var qParam = st.paramsByIndex[st.qCursor] || st.paramsList[st.qCursor - 1];
+          out.push('<span class="tok-sql-param"' + paramTitle(qParam) + '>?</span>');
+          i += 1;
+          continue;
+        }
+        if (c === '$' && i + 1 < n && /[0-9]/.test(s.charAt(i + 1))) {
           var pStart = i;
           i += 1;
-          if (c === '$') { while (i < n && /[0-9]/.test(s.charAt(i))) i++; }
-          out.push('<span class="tok-sql-param">' + MMF.escapeHtml(s.slice(pStart, i)) + '</span>');
+          while (i < n && /[0-9]/.test(s.charAt(i))) i++;
+          var dTok = s.slice(pStart, i);
+          var dIdx = parseInt(dTok.slice(1), 10);
+          var dParam = st.paramsByIndex[dIdx] || st.paramsList[dIdx - 1];
+          out.push('<span class="tok-sql-param"' + paramTitle(dParam) + '>' + MMF.escapeHtml(dTok) + '</span>');
+          continue;
+        }
+        if ((c === '#' || c === '$') && i + 1 < n && s.charAt(i + 1) === '{') {
+          var mbEnd = s.indexOf('}', i + 2);
+          if (mbEnd !== -1) {
+            out.push('<span class="tok-sql-param">' + MMF.escapeHtml(s.slice(i, mbEnd + 1)) + '</span>');
+            i = mbEnd + 1;
+            continue;
+          }
+        }
+        if (c === ':' && i + 1 < n && /[A-Za-z_0-9]/.test(s.charAt(i + 1))) {
+          var npStart = i;
+          i += 1;
+          var isNumParam = /[0-9]/.test(s.charAt(i));
+          if (isNumParam) {
+            while (i < n && /[0-9]/.test(s.charAt(i))) i++;
+          } else {
+            while (i < n && /[A-Za-z0-9_]/.test(s.charAt(i))) i++;
+          }
+          var npTok = s.slice(npStart, i);
+          var npParam = null;
+          if (isNumParam) {
+            var npIdx = parseInt(npTok.slice(1), 10);
+            npParam = st.paramsByIndex[npIdx] || st.paramsList[npIdx - 1];
+          }
+          out.push('<span class="tok-sql-param"' + paramTitle(npParam) + '>' + MMF.escapeHtml(npTok) + '</span>');
           continue;
         }
         if (/[A-Za-z_]/.test(c)) {
           var wStart = i;
           i += 1;
-          while (i < n && /[A-Za-z0-9_$]/.test(s.charAt(i))) i++;
+          while (i < n && /[A-Za-z0-9_$#]/.test(s.charAt(i))) i++;
           var word = s.slice(wStart, i);
-          if (kwRe.test(word)) out.push('<span class="tok-sql-kw">' + MMF.escapeHtml(word) + '</span>');
-          else if (fnRe.test(word)) out.push('<span class="tok-sql-fn">' + MMF.escapeHtml(word) + '</span>');
-          else out.push(MMF.escapeHtml(word));
+          var upW = word.toUpperCase();
+          var followedByParen = nextNonSpaceChar(i) === '(';
+          if (fnMap[upW] && followedByParen) {
+            out.push('<span class="tok-sql-fn">' + MMF.escapeHtml(word) + '</span>');
+          } else if (kwMap[upW]) {
+            out.push('<span class="tok-sql-kw">' + MMF.escapeHtml(word) + '</span>');
+          } else if (fnMap[upW]) {
+            out.push('<span class="tok-sql-fn">' + MMF.escapeHtml(word) + '</span>');
+          } else {
+            out.push(MMF.escapeHtml(word));
+          }
           continue;
         }
         if (/[0-9]/.test(c)) {
           var nuStart = i;
           i += 1;
           while (i < n && /[0-9.]/.test(s.charAt(i))) i++;
+          if (i < n && (s.charAt(i) === 'e' || s.charAt(i) === 'E')) {
+            var ePos = i + 1;
+            if (ePos < n && (s.charAt(ePos) === '+' || s.charAt(ePos) === '-')) ePos += 1;
+            if (ePos < n && /[0-9]/.test(s.charAt(ePos))) {
+              i = ePos + 1;
+              while (i < n && /[0-9]/.test(s.charAt(i))) i++;
+            }
+          }
           out.push('<span class="tok-sql-num">' + MMF.escapeHtml(s.slice(nuStart, i)) + '</span>');
           continue;
         }
-        if (/[(),;*=<>.]/.test(c)) {
+        if (/[(),;*=<>.+\-/%|&^~!]/.test(c)) {
           out.push('<span class="tok-punct">' + MMF.escapeHtml(c) + '</span>');
         } else {
           out.push(MMF.escapeHtml(c));
@@ -598,15 +1056,28 @@
 
     function renderSqlLines(sqlObj, depth) {
       var rawSql = sqlObj.rawSql || sqlObj.decodedText || '';
-      var formatted = MMF.formatter.formatSql ? MMF.formatter.formatSql(rawSql, _options.indent, false) : rawSql;
+      var params = sqlObj.params || [];
+      var showResolved = params.length > 0 && _resolvedSqlIds.has(sqlObj.id);
+      var formatted = showResolved && MMF.formatter.buildExecutableSql
+        ? MMF.formatter.buildExecutableSql(sqlObj, { indent: _options.indent })
+        : (MMF.formatter.formatSql ? MMF.formatter.formatSql(rawSql, _options.indent, false) : rawSql);
+      var paramsByIndex = {};
+      for (var pi = 0; pi < params.length; pi++) {
+        if (params[pi].index) paramsByIndex[params[pi].index] = params[pi];
+      }
+      var hlState = {
+        inBlockComment: false,
+        qCursor: 0,
+        paramsByIndex: paramsByIndex,
+        paramsList: params
+      };
       var lines = formatted.split('\n');
       var html = lines
         .map(function (ln) {
-          return makeLine('', '', depth, '<span class="mmf-toggle-spacer"></span>' + highlightSqlLineHtml(ln));
+          return makeLine('', '', depth, '<span class="mmf-toggle-spacer"></span>' + highlightSqlLineHtml(ln, hlState));
         })
         .join('');
 
-      var params = sqlObj.params || [];
       if (params.length > 0) {
         html += '<div class="mmf-sql-params-sep">' + params
           .map(function (p) {
@@ -628,6 +1099,7 @@
     function renderSqlBlockSegment(seg, depth) {
       var tables = seg.tables || [];
       var params = seg.params || [];
+      var isResolved = params.length > 0 && _resolvedSqlIds.has(seg.id);
       var tblSummary = tables.length > 0 ? ' · ' + MMF.escapeHtml(tables.slice(0, 3).join(', ')) : '';
       var parSummary = params.length > 0 ? ' · ' + params.length + (params.length === 1 ? ' param' : ' params') : '';
       var headerLine = makeLine(
@@ -639,9 +1111,11 @@
         '<span class="tok-punct">' + tblSummary + parSummary + '</span>' +
         '<span class="mmf-csv-hdr-actions">' +
         (params.length > 0
-          ? '<button type="button" class="mmf-mini-btn js-copy-sql-exec" data-sql-id="' + seg.id + '" title="Copiar SQL con parámetros sustituidos">SQL ejecutable</button>'
+          ? '<button type="button" class="mmf-mini-btn js-toggle-sql-params' + (isResolved ? ' is-active' : '') + '" data-sql-id="' + seg.id + '" title="Alternar entre placeholders y valores enlazados">' + (isResolved ? 'Ver ?' : 'Ver valores') + '</button>' +
+            '<button type="button" class="mmf-mini-btn js-copy-sql-exec" data-sql-id="' + seg.id + '" title="Copiar SQL con parámetros sustituidos">SQL ejecutable</button>'
           : '') +
         '<button type="button" class="mmf-mini-btn js-copy-block" data-block-id="' + seg.id + '" title="Copiar SQL formateado">Copiar</button>' +
+        '<button type="button" class="mmf-mini-btn js-min-block" data-block-id="' + seg.id + '" title="Copiar SQL minificado en una línea">Min</button>' +
         '</span>' +
         '<span class="mmf-summary"> (SQL colapsado)</span>'
       );
@@ -1265,12 +1739,22 @@
       } else if (emb.format === 'kv-list' && emb.pairs) {
         bodyHtml = renderKvPairs(emb.pairs, 0);
       } else if (emb.format === 'csv' && emb.rows) {
-        bodyHtml = renderCsvRows(emb, 0, _compactCsvIds.has(emb.id));
+        var resolvedEmbCsv = resolveCsvObject(emb);
+        bodyHtml = renderCsvAuditPanel(resolvedEmbCsv) + (_csvTableIds.has(emb.id)
+          ? renderCsvInlineTable(resolvedEmbCsv)
+          : renderCsvRows(resolvedEmbCsv, 0, _compactCsvIds.has(emb.id)));
       } else if (emb.format === 'sql') {
         bodyHtml = renderSqlLines(emb, 0);
       } else {
         bodyHtml = '<pre class="mmf-embed-raw">' + MMF.escapeHtml(emb.decodedText) + '</pre>';
       }
+
+      var embActions = emb.format === 'csv' && !isRaw
+        ? renderCsvControlsHtml(resolveCsvObject(emb), true) +
+          '<button type="button" class="mmf-mini-btn js-toggle-raw" data-emb-id="' + emb.id + '">Raw</button>'
+        : '<button type="button" class="mmf-mini-btn js-toggle-raw" data-emb-id="' + emb.id + '">' + (isRaw ? 'Formateado' : 'Raw') + '</button>' +
+          '<button type="button" class="mmf-mini-btn js-copy-emb" data-emb-id="' + emb.id + '" title="Copiar bloque formateado">Copiar</button>' +
+          '<button type="button" class="mmf-mini-btn js-min-block" data-block-id="' + emb.id + '" title="Copiar bloque minificado">Min</button>';
 
       return (
         '<div class="mmf-embed-box mmf-node is-collapsible" data-node-id="' + emb.id + '" data-embed-format="' + emb.format + '" data-depth="' + depth + '">' +
@@ -1278,14 +1762,7 @@
         '<button type="button" class="mmf-toggle" title="Colapsar/Expandir bloque embebido">' + MMF.icons.chevron + '</button>' +
         '<span class="mmf-embed-badge badge-fmt-' + emb.format + '">' + fmtLabel + ' · ' + encLabel + '</span>' +
         '<span class="mmf-summary"> (bloque colapsado)</span>' +
-        '<span class="mmf-embed-actions">' +
-        (emb.format === 'csv' && !isRaw
-          ? '<button type="button" class="mmf-mini-btn js-toggle-csv-align" data-csv-id="' + emb.id + '" title="Alternar alineación de columnas">' + (_compactCsvIds.has(emb.id) ? 'Alinear' : 'Compacto') + '</button>'
-          : '') +
-        '<button type="button" class="mmf-mini-btn js-toggle-raw" data-emb-id="' + emb.id + '">' + (isRaw ? 'Formateado' : 'Raw') + '</button>' +
-        '<button type="button" class="mmf-mini-btn js-copy-emb" data-emb-id="' + emb.id + '" title="Copiar bloque formateado">Copiar</button>' +
-        '<button type="button" class="mmf-mini-btn js-min-block" data-block-id="' + emb.id + '" title="Copiar bloque minificado">Min</button>' +
-        '</span>' +
+        '<span class="mmf-embed-actions">' + embActions + '</span>' +
         '</div>' +
         '<div class="mmf-children mmf-embed-body" style="--scope-ch:0ch">' +
         bodyHtml +
@@ -1372,18 +1849,98 @@
     function bindEvents() {
       if (!_container) return;
 
+      function clearCsvColHover() {
+        var prev = _container.querySelectorAll('.is-col-hover');
+        for (var i = 0; i < prev.length; i++) prev[i].classList.remove('is-col-hover');
+      }
+
+      function closeCsvMenus() {
+        var openMenus = _container.querySelectorAll('.mmf-csv-menu-wrap .dropdown-menu.is-open');
+        for (var i = 0; i < openMenus.length; i++) {
+          if (MMF.clearFloatingMenuPos) MMF.clearFloatingMenuPos(openMenus[i]);
+          else {
+            openMenus[i].classList.remove('is-open');
+            openMenus[i].classList.remove('dropdown-menu-up');
+          }
+          var t = openMenus[i].parentElement && openMenus[i].parentElement.querySelector('[aria-expanded="true"]');
+          if (t) t.setAttribute('aria-expanded', 'false');
+        }
+      }
+
+      function openCsvMenu(triggerBtn, menuEl) {
+        if (!menuEl) return;
+        if (MMF.positionFloatingMenu) {
+          MMF.positionFloatingMenu(triggerBtn, menuEl, { alignRight: true });
+        } else {
+          menuEl.classList.add('is-open');
+        }
+        triggerBtn.setAttribute('aria-expanded', 'true');
+      }
+
       _container.onmouseover = function (e) {
         var block = e.target.closest('.mmf-node.is-collapsible');
-        if (block === _hoverBlockEl) return;
-        if (_hoverBlockEl) _hoverBlockEl.classList.remove('is-block-hover');
-        _hoverBlockEl = block || null;
-        if (_hoverBlockEl) _hoverBlockEl.classList.add('is-block-hover');
+        if (block !== _hoverBlockEl) {
+          if (_hoverBlockEl) _hoverBlockEl.classList.remove('is-block-hover');
+          _hoverBlockEl = block || null;
+          if (_hoverBlockEl) _hoverBlockEl.classList.add('is-block-hover');
+        }
+        var csvCell = e.target.closest('[data-csv-id][data-col-idx]');
+        clearCsvColHover();
+        if (csvCell) {
+          var cid = csvCell.getAttribute('data-csv-id');
+          var cidx = csvCell.getAttribute('data-col-idx');
+          var matches = _container.querySelectorAll('[data-csv-id="' + cid + '"][data-col-idx="' + cidx + '"]');
+          for (var m = 0; m < matches.length; m++) matches[m].classList.add('is-col-hover');
+        }
       };
 
       _container.onmouseleave = function () {
         if (_hoverBlockEl) {
           _hoverBlockEl.classList.remove('is-block-hover');
           _hoverBlockEl = null;
+        }
+        clearCsvColHover();
+      };
+
+      _container.onchange = null;
+
+      _container.oninput = function (e) {
+        var tblFilt = e.target.closest('.js-csv-tbl-filter');
+        if (tblFilt) {
+          var tid = tblFilt.getAttribute('data-csv-id');
+          _csvTableFilter[tid] = tblFilt.value;
+          var selStart = tblFilt.selectionStart;
+          preserveScrollRerender();
+          var nextInp = _container.querySelector('.js-csv-tbl-filter[data-csv-id="' + tid + '"]');
+          if (nextInp) {
+            nextInp.focus();
+            try { nextInp.setSelectionRange(selStart, selStart); } catch (err) { /* ignore */ }
+          }
+        }
+      };
+
+      _container.onkeydown = function (e) {
+        var fwInp = e.target.closest('.js-csv-fixed-widths');
+        if (fwInp && e.key === 'Enter') {
+          e.preventDefault();
+          var fid = fwInp.getAttribute('data-csv-id');
+          _csvOverrides[fid] = _csvOverrides[fid] || {};
+          _csvOverrides[fid].delimiter = 'fixed';
+          _csvOverrides[fid].fixedWidths = fwInp.value.trim();
+          delete _csvResolvedCache[fid];
+          preserveScrollRerender();
+        }
+      };
+
+      _container.ondblclick = function (e) {
+        var td = e.target.closest('.js-csv-grid-cell');
+        if (td) {
+          var val = td.getAttribute('data-copy-val') || '';
+          MMF.copyToClipboard(val).then(function () {
+            td.classList.add('is-copied');
+            setTimeout(function () { td.classList.remove('is-copied'); }, 700);
+            if (_options.onToast) _options.onToast('Celda copiada');
+          });
         }
       };
 
@@ -1427,12 +1984,201 @@
           return;
         }
 
+        if (!e.target.closest('.mmf-csv-menu-wrap')) {
+          closeCsvMenus();
+        }
+
+        var csvDelimToggle = e.target.closest('.js-csv-delim-toggle');
+        if (csvDelimToggle) {
+          e.stopPropagation();
+          var dMenu = csvDelimToggle.parentElement && csvDelimToggle.parentElement.querySelector('.mmf-csv-delim-menu');
+          var wasDOpen = dMenu && dMenu.classList.contains('is-open');
+          closeCsvMenus();
+          if (dMenu && !wasDOpen) {
+            openCsvMenu(csvDelimToggle, dMenu);
+          }
+          return;
+        }
+
+        var csvDelimOpt = e.target.closest('.js-csv-delim-opt');
+        if (csvDelimOpt) {
+          e.stopPropagation();
+          closeCsvMenus();
+          var dId = csvDelimOpt.getAttribute('data-csv-id');
+          var newDelim = csvDelimOpt.getAttribute('data-delim');
+          _csvOverrides[dId] = _csvOverrides[dId] || {};
+          _csvOverrides[dId].delimiter = newDelim;
+          delete _csvResolvedCache[dId];
+          preserveScrollRerender();
+          return;
+        }
+
+        var csvViewBtn = e.target.closest('.js-csv-view-mode');
+        if (csvViewBtn) {
+          e.stopPropagation();
+          var cvId = csvViewBtn.getAttribute('data-csv-id');
+          var mode = csvViewBtn.getAttribute('data-mode');
+          if (mode === 'table') _csvTableIds.add(cvId);
+          else _csvTableIds.delete(cvId);
+          preserveScrollRerender();
+          return;
+        }
+
+        var csvHdrBtn = e.target.closest('.js-csv-toggle-header');
+        if (csvHdrBtn) {
+          e.stopPropagation();
+          var chCsvId = csvHdrBtn.getAttribute('data-csv-id');
+          var chNode = _traceAst && _traceAst.nodeMap[chCsvId];
+          var curCsv = resolveCsvObject(chNode);
+          _csvOverrides[chCsvId] = _csvOverrides[chCsvId] || {};
+          _csvOverrides[chCsvId].hasHeader = curCsv ? !curCsv.hasHeader : true;
+          delete _csvResolvedCache[chCsvId];
+          preserveScrollRerender();
+          return;
+        }
+
+        var csvAudBtn = e.target.closest('.js-csv-toggle-audit');
+        if (csvAudBtn) {
+          e.stopPropagation();
+          var caId = csvAudBtn.getAttribute('data-csv-id');
+          if (_csvAuditOpenIds.has(caId)) _csvAuditOpenIds.delete(caId);
+          else _csvAuditOpenIds.add(caId);
+          preserveScrollRerender();
+          return;
+        }
+
+        var csvJumpBtn = e.target.closest('.js-csv-jump-row');
+        if (csvJumpBtn) {
+          e.stopPropagation();
+          var jrId = csvJumpBtn.getAttribute('data-row-id');
+          var jrEl = _container.querySelector('[data-row-id="' + jrId + '"], [data-node-id="' + jrId + '"]');
+          if (jrEl) {
+            jrEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            jrEl.classList.remove('is-flash');
+            void jrEl.offsetWidth;
+            jrEl.classList.add('is-flash');
+          }
+          return;
+        }
+
+        var csvExpToggle = e.target.closest('.js-csv-export-toggle');
+        if (csvExpToggle) {
+          e.stopPropagation();
+          var menu = csvExpToggle.parentElement && csvExpToggle.parentElement.querySelector('.mmf-csv-export-menu');
+          var wasOpen = menu && menu.classList.contains('is-open');
+          closeCsvMenus();
+          if (menu && !wasOpen) {
+            openCsvMenu(csvExpToggle, menu);
+          }
+          return;
+        }
+
+        var csvExpBtn = e.target.closest('.js-csv-export');
+        if (csvExpBtn) {
+          e.stopPropagation();
+          closeCsvMenus();
+          var expId = csvExpBtn.getAttribute('data-csv-id');
+          var fmt = csvExpBtn.getAttribute('data-fmt');
+          var expNode = resolveCsvObject(_traceAst && _traceAst.nodeMap[expId]);
+          if (expNode) {
+            var expOut = '';
+            var expMsg = 'Copiado';
+            if (fmt === 'formatted') {
+              expOut = MMF.formatter.formatNode(expNode, { indent: _options.indent, expandEmbedded: true });
+              expMsg = 'CSV formateado copiado';
+            } else if (fmt === 'excel') {
+              expOut = MMF.formatter.csvToDelimited(expNode, '\t');
+              expMsg = 'Copiado para Excel (Tab)';
+            } else if (fmt === 'semi') {
+              expOut = MMF.formatter.csvToDelimited(expNode, ';');
+              expMsg = 'Convertido a ";" y copiado';
+            } else if (fmt === 'comma') {
+              expOut = MMF.formatter.csvToDelimited(expNode, ',');
+              expMsg = 'Convertido a "," y copiado';
+            } else if (fmt === 'sql') {
+              expOut = MMF.formatter.csvToSqlInsert(expNode, 'tabla');
+              expMsg = 'SQL INSERT copiado';
+            } else if (fmt === 'md') {
+              expOut = MMF.formatter.csvToMarkdown(expNode);
+              expMsg = 'Tabla Markdown copiada';
+            } else if (fmt === 'json') {
+              expOut = MMF.formatter.csvToJson(expNode, _options.indent);
+              expMsg = 'JSON copiado';
+            }
+            MMF.copyToClipboard(expOut).then(function () {
+              if (_options.onToast) _options.onToast(expMsg);
+            });
+          }
+          return;
+        }
+
+        var csvCopyColBtn = e.target.closest('.js-csv-copy-col');
+        if (csvCopyColBtn) {
+          e.stopPropagation();
+          var ccId = csvCopyColBtn.getAttribute('data-csv-id');
+          var ccIdx = parseInt(csvCopyColBtn.getAttribute('data-col-idx'), 10);
+          var ccNode = resolveCsvObject(_traceAst && _traceAst.nodeMap[ccId]);
+          if (ccNode && ccNode.rows) {
+            var vals = ccNode.rows.map(function (r) {
+              return r.cells && r.cells[ccIdx] ? String(r.cells[ccIdx].value || '') : '';
+            });
+            MMF.copyToClipboard(vals.join('\n')).then(function () {
+              if (_options.onToast) _options.onToast('Columna "' + (ccNode.headers[ccIdx] || ccIdx + 1) + '" copiada');
+            });
+          }
+          return;
+        }
+
+        var csvSortTh = e.target.closest('.js-csv-tbl-sort');
+        if (csvSortTh) {
+          e.stopPropagation();
+          var stId = csvSortTh.getAttribute('data-csv-id');
+          var stCol = parseInt(csvSortTh.getAttribute('data-col-idx'), 10);
+          var prevS = _csvTableSort[stId];
+          _csvTableSort[stId] = prevS && prevS.colIdx === stCol
+            ? { colIdx: stCol, asc: !prevS.asc }
+            : { colIdx: stCol, asc: true };
+          preserveScrollRerender();
+          return;
+        }
+
+        var csvClearBtn = e.target.closest('.js-csv-tbl-clear');
+        if (csvClearBtn) {
+          e.stopPropagation();
+          var clId = csvClearBtn.getAttribute('data-csv-id');
+          _csvTableFilter[clId] = '';
+          preserveScrollRerender();
+          return;
+        }
+
+        var csvGridCell = e.target.closest('.js-csv-grid-cell');
+        if (csvGridCell) {
+          var gcId = csvGridCell.getAttribute('data-csv-id');
+          var gcIdx = parseInt(csvGridCell.getAttribute('data-col-idx'), 10);
+          _csvActiveCol[gcId] = gcIdx;
+          var prevAct = _container.querySelectorAll('.is-col-active');
+          for (var pa = 0; pa < prevAct.length; pa++) prevAct[pa].classList.remove('is-col-active');
+          var curAct = _container.querySelectorAll('[data-csv-id="' + gcId + '"][data-col-idx="' + gcIdx + '"]');
+          for (var ca = 0; ca < curAct.length; ca++) curAct[ca].classList.add('is-col-active');
+          return;
+        }
+
         var csvAlignBtn = e.target.closest('.js-toggle-csv-align');
         if (csvAlignBtn) {
           e.stopPropagation();
           var csvId = csvAlignBtn.getAttribute('data-csv-id');
           if (_compactCsvIds.has(csvId)) _compactCsvIds.delete(csvId);
           else _compactCsvIds.add(csvId);
+          preserveScrollRerender();
+          return;
+        }
+
+        var sqlToggleBtn = e.target.closest('.js-toggle-sql-params');
+        if (sqlToggleBtn) {
+          e.stopPropagation();
+          var sqlToggleId = sqlToggleBtn.getAttribute('data-sql-id');
+          if (_resolvedSqlIds.has(sqlToggleId)) _resolvedSqlIds.delete(sqlToggleId);
+          else _resolvedSqlIds.add(sqlToggleId);
           preserveScrollRerender();
           return;
         }
@@ -1467,7 +2213,8 @@
           var bId = copyBlockBtn.getAttribute('data-block-id');
           var bNode = _traceAst && _traceAst.nodeMap[bId];
           if (bNode) {
-            var bOut = MMF.formatter.formatNode(bNode, {
+            var targetBNode = bNode.type === 'csv-block' ? resolveCsvObject(bNode) : bNode;
+            var bOut = MMF.formatter.formatNode(targetBNode, {
               indent: _options.indent,
               expandEmbedded: true,
               expandBase64: false
@@ -1559,6 +2306,15 @@
 
         var selEl = e.target.closest('.mmf-selectable');
         if (selEl) {
+          var csvCid = selEl.getAttribute('data-csv-id');
+          var csvColIdx = selEl.getAttribute('data-col-idx');
+          if (csvCid && csvColIdx !== null) {
+            _csvActiveCol[csvCid] = parseInt(csvColIdx, 10);
+            var prevAC = _container.querySelectorAll('.is-col-active');
+            for (var x = 0; x < prevAC.length; x++) prevAC[x].classList.remove('is-col-active');
+            var nextAC = _container.querySelectorAll('[data-csv-id="' + csvCid + '"][data-col-idx="' + csvColIdx + '"]');
+            for (var y = 0; y < nextAC.length; y++) nextAC[y].classList.add('is-col-active');
+          }
           var nId = selEl.getAttribute('data-node-id');
           if (nId) selectNode(nId, { fromViewer: true });
         }
@@ -1574,10 +2330,14 @@
         collapsedIds.add(collapsedEls[i].getAttribute('data-node-id'));
       }
       render(_container, _traceAst, _options);
-      collapsedIds.forEach(function (id) {
-        var el = _container.querySelector('.mmf-node.is-collapsible[data-node-id="' + id + '"]');
-        if (el) el.classList.add('is-collapsed');
-      });
+      if (collapsedIds.size > 0) {
+        var nodes = _container.querySelectorAll('.mmf-node.is-collapsible[data-node-id]');
+        for (var j = 0; j < nodes.length; j++) {
+          if (collapsedIds.has(nodes[j].getAttribute('data-node-id'))) {
+            nodes[j].classList.add('is-collapsed');
+          }
+        }
+      }
       _container.scrollTop = scrollTop;
     }
 
@@ -1732,9 +2492,12 @@
               p.classList.contains('mmf-line') ||
               p.classList.contains('mmf-b64-box'))
           ) {
-            p.classList.add('is-search-ancestor');
+            var alreadyAnc = p.classList.contains('is-search-ancestor');
+            if (!alreadyAnc) p.classList.add('is-search-ancestor');
             if (_filterOnly && p.classList.contains('is-collapsed')) {
               p.classList.remove('is-collapsed');
+            } else if (alreadyAnc) {
+              break;
             }
           }
           p = p.parentElement;
@@ -1817,9 +2580,13 @@
         else if (cur.type === 'embedded-block') label = (cur.format === 'kv-list' ? 'KV' : cur.format.toUpperCase()) + ' emb.';
         else if (cur.type === 'http-block') label = 'HTTP';
         else if (cur.type === 'kv-block') label = 'Clave=Valor';
-        else if (cur.type === 'csv-block') label = cur.delimiter === '\t' ? 'TSV' : 'CSV';
+        else if (cur.type === 'csv-block') label = csvBadgeLabel(cur);
         else if (cur.type === 'csv-row') label = cur.isHeader ? 'Cabecera' : 'Fila ' + cur.rowIndex;
-        else if (cur.type === 'csv-cell') label = cur.header;
+        else if (cur.type === 'csv-cell') {
+          var parentCsv = cur.parentId && _traceAst.nodeMap[cur.parentId] ? _traceAst.nodeMap[_traceAst.nodeMap[cur.parentId].parentId] : null;
+          var totC = parentCsv && parentCsv.headers ? parentCsv.headers.length : 0;
+          label = cur.header + (totC ? ' (' + (cur.colIndex + 1) + '/' + totC + ')' : '');
+        }
         else if (cur.type === 'sql-block') label = 'SQL · ' + (cur.operation || 'QUERY');
         else if (cur.type === 'sql-param') label = '?' + cur.index + ' (' + cur.sqlType + ')';
         else if (cur.type === 'stacktrace-block') label = 'Stack · ' + (cur.runtime || 'Error');
@@ -1968,7 +2735,15 @@
       _rawEmbeddedIds.clear();
       _decodedB64NodeIds.clear();
       _compactCsvIds.clear();
+      _csvTableIds.clear();
+      _csvTableSort = {};
+      _csvTableFilter = {};
+      _csvOverrides = {};
+      _csvResolvedCache = {};
+      _csvAuditOpenIds.clear();
+      _csvActiveCol = {};
       _stackOnlyAppIds.clear();
+      _resolvedSqlIds.clear();
       _bookmarkedKeys.clear();
       _selectedNodeId = null;
       _lastSearch = null;
@@ -1976,6 +2751,10 @@
       _activeMatchNodeId = null;
       _filterOnly = false;
       _hoverBlockEl = null;
+      if (_container) {
+        _container.classList.remove('mmf-filter-active');
+        MMF.clearDomMarks(_container);
+      }
       notifyBookmarksChange();
     }
 
@@ -1984,6 +2763,7 @@
       _traceAst = null;
       _hoverBlockEl = null;
       if (!container || !state || !MMF.largeTrace) return;
+      container.classList.remove('mmf-filter-active');
 
       var cb = callbacks || {};
       var slice = MMF.largeTrace.getLineSlice(state.raw, state.lineStarts, state.startLine, state.chunkCount);

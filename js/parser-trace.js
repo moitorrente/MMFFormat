@@ -9,8 +9,9 @@
    * then recursively resolves embedded XML/JSON/URL-encoded/QueryString/Base64 payloads
    * and builds unified hybrid paths (XPath / JSONPath / Hybrid) + node lookup map.
    */
-  MMF.parseTrace = function (rawText) {
+  MMF.parseTrace = function (rawText, options) {
     MMF.resetUid();
+    var opts = options || {};
     var text = typeof rawText === 'string' ? rawText : String(rawText || '');
     var warnings = [];
     var segments = [];
@@ -45,9 +46,38 @@
 
     var detectedFormat = 'Mixto';
 
-    // Fast path: check if entire input is pure JSON or pure XML
     var leadingWs = text.length - text.replace(/^\s+/, '').length;
-    if (MMF.decoders.looksLikeJsonStart(trimmed)) {
+
+    // Fast path: explicit fixed-width override
+    if (opts.fixedWidths) {
+      var forcedFw = MMF.decoders.tryParseFixedWidth(trimmed, {
+        widths: opts.fixedWidths === 'auto' ? null : opts.fixedWidths,
+        strict: false
+      });
+      if (forcedFw) {
+        detectedFormat = 'Ancho fijo';
+        var lcForcedFw = MMF.lineColFromOffset(text, leadingWs);
+        segments.push({
+          id: MMF.uid('csvb'),
+          type: 'csv-block',
+          delimiter: 'fixed',
+          fixedWidths: forcedFw.fixedWidths,
+          hasHeader: forcedFw.hasHeader,
+          headers: forcedFw.headers,
+          headerRow: forcedFw.headerRow,
+          rows: forcedFw.rows,
+          audit: forcedFw.audit,
+          rawText: trimmed,
+          startOffset: leadingWs,
+          endOffset: text.length,
+          line: lcForcedFw.line,
+          col: lcForcedFw.col
+        });
+      }
+    }
+
+    // Fast path: check if entire input is pure JSON or pure XML
+    if (segments.length === 0 && MMF.decoders.looksLikeJsonStart(trimmed)) {
       var pureJson = MMF.parseJson(trimmed, leadingWs, text, false);
       // Treat as pure JSON if it consumes almost all input (or single truncated JSON block)
       if (pureJson.ast && (pureJson.endOffset - leadingWs >= trimmed.length * 0.92 || pureJson.ast.repaired)) {
@@ -136,15 +166,41 @@
           id: MMF.uid('csvb'),
           type: 'csv-block',
           delimiter: pureCsv.delimiter,
+          fixedWidths: pureCsv.fixedWidths || null,
           hasHeader: pureCsv.hasHeader,
           headers: pureCsv.headers,
           headerRow: pureCsv.headerRow,
           rows: pureCsv.rows,
+          audit: pureCsv.audit,
           rawText: trimmed,
           startOffset: leadingWs,
           endOffset: text.length,
           line: lcPureCsv.line,
           col: lcPureCsv.col
+        });
+      }
+    }
+
+    if (segments.length === 0 && !isHttpStartLine(trimmed) && !MMF.decoders.tryParseKeyValueList(trimmed)) {
+      var pureFw = MMF.decoders.tryParseFixedWidth(trimmed, { strict: true });
+      if (pureFw) {
+        detectedFormat = 'Ancho fijo';
+        var lcPureFw = MMF.lineColFromOffset(text, leadingWs);
+        segments.push({
+          id: MMF.uid('csvb'),
+          type: 'csv-block',
+          delimiter: 'fixed',
+          fixedWidths: pureFw.fixedWidths,
+          hasHeader: pureFw.hasHeader,
+          headers: pureFw.headers,
+          headerRow: pureFw.headerRow,
+          rows: pureFw.rows,
+          audit: pureFw.audit,
+          rawText: trimmed,
+          startOffset: leadingWs,
+          endOffset: text.length,
+          line: lcPureFw.line,
+          col: lcPureFw.col
         });
       }
     }
@@ -715,10 +771,12 @@
             id: MMF.uid('csvb'),
             type: 'csv-block',
             delimiter: parsedCsv.delimiter,
+            fixedWidths: parsedCsv.fixedWidths || null,
             hasHeader: parsedCsv.hasHeader,
             headers: parsedCsv.headers,
             headerRow: parsedCsv.headerRow,
             rows: parsedCsv.rows,
+            audit: parsedCsv.audit,
             rawText: chunk,
             startOffset: startPos,
             endOffset: sliceEnd,
@@ -737,9 +795,60 @@
     if (!t) return false;
     return (
       /binding parameter\s+\[\d+\]\s+as\s+\[[^\]]+\]\s*-\s*\[/i.test(t) ||
+      /binding parameter\s+\(\d+:[^)]+\)\s*<-\s*\[/i.test(t) ||
       /^(?:==>)?\s*Parameters\s*:\s*\S/i.test(t) ||
       /^(?:params|parameters)\s*[:=]\s*\[/i.test(t)
     );
+  }
+
+  var SQL_CONT_LINE_RE = /^(?:UNION|INTERSECT|EXCEPT|MINUS|FROM|WHERE|AND|OR|INNER|LEFT|RIGHT|FULL|CROSS|NATURAL|JOIN|ON|GROUP|HAVING|ORDER|LIMIT|OFFSET|FETCH|SET|VALUES|WHEN|SELECT|INTO|USING|RETURNING|CONNECT|START|QUALIFY|WINDOW|\))/i;
+
+  function scanSqlLineState(line, state) {
+    var i = 0;
+    var n = line.length;
+    var endedWithSemi = false;
+    while (i < n) {
+      var c = line.charAt(i);
+      if (state.inSingleQuote) {
+        if (c === "'") {
+          if (i + 1 < n && line.charAt(i + 1) === "'") {
+            i += 2;
+            continue;
+          }
+          state.inSingleQuote = false;
+        }
+        i += 1;
+        continue;
+      }
+      if (state.inBlockComment) {
+        if (c === '*' && i + 1 < n && line.charAt(i + 1) === '/') {
+          state.inBlockComment = false;
+          i += 2;
+          continue;
+        }
+        i += 1;
+        continue;
+      }
+      if (c === '-' && i + 1 < n && line.charAt(i + 1) === '-') {
+        break;
+      }
+      if (c === '/' && i + 1 < n && line.charAt(i + 1) === '*') {
+        state.inBlockComment = true;
+        i += 2;
+        continue;
+      }
+      if (c === "'") {
+        state.inSingleQuote = true;
+        endedWithSemi = false;
+        i += 1;
+        continue;
+      }
+      if (!/\s/.test(c)) {
+        endedWithSemi = (c === ';');
+      }
+      i += 1;
+    }
+    return endedWithSemi;
   }
 
   function readSqlBlock(text, startPos) {
@@ -752,23 +861,56 @@
 
     var scanPos = startPos;
     var lastSqlEnd = -1;
+    var quoteState = { inSingleQuote: false, inBlockComment: false };
+    var lastEndedWithSemi = false;
     while (scanPos < len) {
       var nl = text.indexOf('\n', scanPos);
       var lEnd = nl === -1 ? len : nl;
       if (lEnd > scanPos && text.charAt(lEnd - 1) === '\r') lEnd -= 1;
       var rawLine = text.slice(scanPos, lEnd);
       var trimmed = rawLine.trim();
-      if (!trimmed) break;
-      if (isHttpStartLine(trimmed)) break;
-      if (trimmed.charAt(0) === '<' && looksLikeXmlBlockStart(text.slice(scanPos, Math.min(len, scanPos + 4096)))) break;
-      if ((trimmed.charAt(0) === '{' || trimmed.charAt(0) === '[') && MMF.decoders.looksLikeJsonStart(trimmed)) break;
-      if (lastSqlEnd !== -1 && isSqlParamLine(trimmed)) break;
-      if (lastSqlEnd !== -1 && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}/.test(trimmed)) break;
+      if (!trimmed) {
+        if (lastSqlEnd !== -1 && !lastEndedWithSemi && !quoteState.inSingleQuote) {
+          // Peek ahead for next non-empty line to allow blank lines inside a SQL statement
+          var peek = nl === -1 ? len : nl + 1;
+          var peekTrimmed = '';
+          while (peek < len) {
+            var pNl2 = text.indexOf('\n', peek);
+            var pEnd2 = pNl2 === -1 ? len : pNl2;
+            if (pEnd2 > peek && text.charAt(pEnd2 - 1) === '\r') pEnd2 -= 1;
+            var cand = text.slice(peek, pEnd2).trim();
+            if (cand) {
+              peekTrimmed = cand;
+              break;
+            }
+            peek = pNl2 === -1 ? len : pNl2 + 1;
+          }
+          if (
+            peekTrimmed &&
+            SQL_CONT_LINE_RE.test(peekTrimmed) &&
+            !isSqlParamLine(peekTrimmed) &&
+            !/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}/.test(peekTrimmed) &&
+            !isHttpStartLine(peekTrimmed)
+          ) {
+            scanPos = peek;
+            continue;
+          }
+        }
+        break;
+      }
+      if (!quoteState.inSingleQuote && !quoteState.inBlockComment) {
+        if (isHttpStartLine(trimmed)) break;
+        if (trimmed.charAt(0) === '<' && looksLikeXmlBlockStart(text.slice(scanPos, Math.min(len, scanPos + 4096)))) break;
+        if ((trimmed.charAt(0) === '{' || trimmed.charAt(0) === '[') && MMF.decoders.looksLikeJsonStart(trimmed)) break;
+        if (lastSqlEnd !== -1 && isSqlParamLine(trimmed)) break;
+        if (lastSqlEnd !== -1 && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}/.test(trimmed)) break;
+      }
 
+      lastEndedWithSemi = scanSqlLineState(rawLine, quoteState);
       lastSqlEnd = lEnd;
       scanPos = nl === -1 ? len : nl + 1;
-      // Stop after terminating semicolon outside strings if another block follows
-      if (/;\s*$/.test(trimmed)) break;
+      // Stop after terminating semicolon outside strings/comments if another block follows
+      if (lastEndedWithSemi && !quoteState.inSingleQuote && !quoteState.inBlockComment) break;
     }
 
     if (lastSqlEnd === -1) return null;

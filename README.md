@@ -6,8 +6,8 @@ Visor, formateador, comparador y analizador de trazas mixtas de backend en una a
 
 - **XML (incluyendo Copybook y BPM)**: formateo indentado tolerante a cierres incompletos, atributos, CDATA, comentarios, namespaces, etiquetas Copybook (`type="FIELD"`), variables BPM (`AREA_VAR_BPM`) y botón contextual **Sin @** para ocultar atributos.
 - **JSON y NDJSON / JSON Lines**: objetos, arrays, tipos primitivos, validación automática de sintaxis y agrupación de líneas JSON consecutivas como flujo **NDJSON** con resumen de eventos y tabla unificada.
-- **CSV / TSV / PSV (Rainbow CSV)**: autodetección por `,`, `;`, tabulador o `|` (1+ líneas estructuradas o 2+ líneas), comillas RFC-4180, coloreado por columna, modos **Alinear** / **Compacto** y soporte embebido en CDATA/Base64.
-- **SQL + Parámetros**: resaltado SQL y reconstrucción de placeholders `?` con parámetros de Hibernate (`binding parameter`), MyBatis (`Parameters:`) o `params=[...]` + botón **SQL ejecutable**.
+- **CSV / TSV / PSV y Ancho fijo (Rainbow CSV)**: autodetección por `,`, `;`, tabulador, `|` o columnas de **ancho fijo** (con opción manual `Anchos de columna`), comillas RFC-4180, tolerancia a filas descuadradas, auditoría de calidad/estadísticas numéricas, vista inline **Texto | Tabla**, filtros/ordenación y exportación (`Excel / Tab`, `;`, `,`, `|`, `SQL INSERT`, `Markdown`, `JSON`).
+- **SQL + Parámetros**: formateo avanzado (CTEs, subconsultas, `CASE`, `UNION`, `UPDATE`/`INSERT`/`DELETE`/`MERGE`, comentarios `--` y `/* ... */`), reconstrucción de `?` y `:nombre` con parámetros de Hibernate (5 y 6), MyBatis (`Parameters:`) o `params=[...]`, tooltips de parámetros y toggle **Ver valores / Ver ?**.
 - **Stack Traces**: formato para Java, .NET, Node.js y Python destacando la causa raíz (`Caused by:`), enlaces de archivo/línea y filtro **Solo app** para atenuar frames de framework.
 - **Bloques embebidos**: XML dentro de JSON y JSON/XML/CSV dentro de cadenas XML, texto plano, cadenas escapadas, `CDATA`, valores `URL-encoded`, atributos y payloads Base64 decodificables bajo demanda.
 - **Listas `CLAVE=VALOR` (KV)**: pares delimitados en una o varias líneas (`OPERACION=ALTA,SERVICIO=PEDIDOS` o multilínea), tanto en el nivel raíz como embebidos.
@@ -16,8 +16,9 @@ Visor, formateador, comparador y analizador de trazas mixtas de backend en una a
 ## Funcionalidades principales
 
 ### 1. Panel de entrada
-- **Editor con numeración sincronizada**: números de línea (`#input-gutter`) con alternancia independiente de **Wrap**, indicador de `Lín, Col` / selección, soporte de `Tab` / `Shift+Tab` y sincronización automática al pulsar nodos o avisos desde el visor.
-- **Carga y limpieza previa (`Ajustar ▾`)**: botones **Pegar**, abrir archivo y arrastrar/soltar, además de transformaciones rápidas (**Desescapar**, **Decodificar XML**, **URL**, **Base64**, **Quitar prefijos de log**, **Formatear en el input** y **Auto-plegar al pegar** con opción **Deshacer**).
+- **Editor con numeración sincronizada**: números de línea (`#input-gutter`), alternancia independiente de **Wrap**, indicador de `Lín, Col` / selección, soporte de `Tab` / `Shift+Tab`, detección de caracteres sospechosos y sincronización automática al pulsar nodos o avisos desde el visor.
+- **Carga y limpieza previa (`Transformar ▾`)**: botones **Pegar** (con rescate de sobrescritura y opción **Pegar en pestaña nueva**), abrir archivo y arrastrar/soltar, además de transformaciones rápidas (**Desescapar**, **Decodificar XML**, **URL**, **Base64**, **Quitar prefijos de log**, **Ancho fijo**, **Formatear en el input** y **Auto-plegar al pegar** con opción **Deshacer**).
+- **Pestañas protegidas**: clic derecho inteligente (proteger/bloquear contra sobrescritura, renombrar, duplicar, **Comparar con…** otra pestaña, cerrar otras) y limpieza automática de filtros/búsquedas transitorias al cambiar de pestaña.
 
 ### 2. Visor formateado
 - **Resaltado sintáctico y números de línea** con guías visuales de bloque activo al pasar el ratón o seleccionar nodos.
@@ -36,8 +37,12 @@ Visor, formateador, comparador y analizador de trazas mixtas de backend en una a
   - **Vista tabular**: detección automática de colecciones JSON, NDJSON, CSV y XML repetitivo (incluidas variantes `AREA_VAR_BPM` y diccionarios Clave/Valor), con **Aplanar**, ordenación y filtro de filas, copia de columna/celda, pantalla completa y exportación a **JSON**, **CSV** y **KV**.
 
 ### 4. Comparador (Diff), Historial y Personalización
-- **Comparador (`Diff`)**: vistas `Líneas` y `Por campos` (con normalización semántica XML KV), `Auto-dividir`, `A ↔ B`, `Opciones ▾` (ordenar claves A-Z, ignorar fechas/UUIDs/espacios/mayúsculas/campos), navegación `F7` / `Shift+F7`, minimapa y pantalla completa.
-- **Historial local**: guardado automático en `localStorage` (máximo 40 entradas), filtros por formato/fijadas (`★`), vista previa con `<mark>`, renombrado inline y apertura directa en pestaña nueva.
+- **Comparador (`Diff`)**:
+  - Vistas **Lado a lado**, **Unificado** y **Por campos** (con normalización semántica XML KV, emparejado inteligente de listas por clave natural como `id`/`sku`/`NAM_VAR` y **delta numérico**).
+  - **Contexto colapsable** (`… N líneas iguales`), motor optimizado hasta `5.000` líneas por lado (LCS + **Myers diff**) con aviso de truncado, toggle **Wrap** y **píldoras de estadísticas clicables** como filtro (`=`, `~`, `+`, `-`).
+  - **Reglas ▾**: ordenar claves A-Z, ignorar fechas/UUIDs/espacios/mayúsculas, **atributos XML (`@`)**, **namespaces XML (`ns:`)**, **campos** (en `Líneas` y `Por campos`, con botón **Ignorar** al hover) y **patrón Regex personalizado**.
+  - **Entradas rápidas y Exportar ▾**: `Auto-dividir`, selector **Bloques ▾** en trazas mixtas, `A ↔ B`, menú **Comparar con…** desde pestañas, navegación `F7` / `Shift+F7`, minimapa, pantalla completa y exportación a **texto**, tabla **Markdown**, **CSV** e **informe HTML** autocontenido.
+- **Historial local**: guardado automático en `localStorage` (máximo 40 entradas), filtros por formato/fijadas (`★`), vista previa con `<mark>`, renombrado inline y apertura con **doble clic** en pestaña nueva.
 - **Apariencia y accesibilidad**: tema oscuro/claro, **10 esquemas de color de sintaxis**, paleta rápida de comandos (`Ctrl+K`), guía de funcionalidades (`Guía`) y atajos (`?`).
 
 ## Atajos de teclado

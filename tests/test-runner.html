@@ -1261,6 +1261,386 @@
         assertEq(rBad.matches.length, 0);
       });
 
+      // 77. Suspicious characters detection & fix (BOM, NBSP, smart quotes, dashes, control)
+      test('MMF.transforms detecta y corrige BOM, NBSP, comillas/guiones tipográficos y caracteres de control', function () {
+        var dirty = '\uFEFF{\u201Cnombre\u201D:\u00A0\u2018Ana\u2019,\u201Cdelta\u201D:\u22125\u0007}';
+        var rep = MMF.transforms.analyzeSuspiciousChars(dirty);
+        assertEq(rep.hasIssues, true);
+        assert(rep.items.some(function (x) { return x.id === 'invisible'; }), 'Debe detectar BOM');
+        assert(rep.items.some(function (x) { return x.id === 'nbsp'; }), 'Debe detectar NBSP');
+        assert(rep.items.some(function (x) { return x.id === 'smartQuotes'; }), 'Debe detectar comillas tipográficas');
+        assert(rep.items.some(function (x) { return x.id === 'smartDashes'; }), 'Debe detectar guión tipográfico');
+        assert(rep.items.some(function (x) { return x.id === 'control'; }), 'Debe detectar carácter de control');
+
+        var fixed = MMF.transforms.fixSuspiciousChars(dirty);
+        assertEq(fixed.changed, true);
+        assertEq(fixed.text, '{"nombre": \'Ana\',"delta":-5}');
+      });
+
+      // 78. Mojibake UTF-8/Latin-1 repair + no false positives on clean Spanish UTF-8 + U+FFFD default opt-in
+      test('MMF.transforms repara mojibake UTF-8/Latin-1 sin falsos positivos y respeta opt-in en \\uFFFD', function () {
+        var cleanEs = '{"cliente":"Ana García","nota":"confirmación ¡Español! ¿OK?"}';
+        var cleanRep = MMF.transforms.analyzeSuspiciousChars(cleanEs);
+        assertEq(cleanRep.hasIssues, false);
+
+        var broken = 'Ana Garc\u00C3\u00ADa \u00E2\u20AC\u0153VIP\u00E2\u20AC\u009D Espa\u00C3\u00B1a \uFFFD';
+        var rep = MMF.transforms.analyzeSuspiciousChars(broken);
+        assertEq(rep.hasIssues, true);
+        assert(rep.items.some(function (x) { return x.id === 'mojibake'; }), 'Debe detectar mojibake');
+        var replItem = rep.items.find(function (x) { return x.id === 'replacement'; });
+        assert(!!replItem && replItem.defaultChecked === false, '\\uFFFD no debe estar marcado por defecto');
+
+        var defFixed = MMF.transforms.fixSuspiciousChars(broken);
+        assert(defFixed.text.indexOf('Ana García') !== -1, 'Debe reparar tilde en García');
+        assert(defFixed.text.indexOf('España') !== -1, 'Debe reparar ñ en España');
+        assert(defFixed.text.indexOf('\uFFFD') !== -1, 'Por defecto debe conservar \\uFFFD');
+
+        var allFixed = MMF.transforms.fixSuspiciousChars(broken, ['mojibake', 'replacement', 'smartQuotes']);
+        assertEq(allFixed.text.indexOf('\uFFFD'), -1);
+      });
+
+      // 79. Storage persists locked tab state & pasteInNewTab preference
+      test('MMF.storage persiste estado locked de pestañas y preferencia pasteInNewTab', function () {
+        var prevPrefs = MMF.storage.loadPrefs();
+        var prevTabs = MMF.storage.loadTabs();
+
+        var testPrefs = Object.assign({}, prevPrefs, { pasteInNewTab: true });
+        MMF.storage.savePrefs(testPrefs);
+        assertEq(MMF.storage.loadPrefs().pasteInNewTab, true);
+
+        MMF.storage.saveTabs({
+          tabs: [
+            { id: 't_lock_1', title: 'Ref', content: '{"a":1}', viewFilter: 'all', locked: true },
+            { id: 't_lock_2', title: 'Libre', content: '{"b":2}', viewFilter: 'json', locked: false }
+          ],
+          activeId: 't_lock_1'
+        });
+        var loadedTabs = MMF.storage.loadTabs();
+        assertEq(loadedTabs.tabs.length, 2);
+        assertEq(loadedTabs.tabs[0].locked, true);
+        assertEq(loadedTabs.tabs[1].locked, false);
+
+        // Restore previous state
+        MMF.storage.savePrefs(prevPrefs);
+        if (prevTabs && prevTabs.tabs && prevTabs.tabs.length > 0) {
+          MMF.storage.saveTabs(prevTabs);
+        }
+      });
+
+      // 80. SQL operators, unary minus, functions, BETWEEN, comments and minify safety
+      test('SQL formatea operadores multi-carácter, menos unario, funciones, BETWEEN y comentarios seguros', function () {
+        var raw = "select count(*), coalesce(a.nombre, 'N/A') || '!' as label, left(a.cod, 3) as pfx from tabla a, otra b where a.id = b.id(+) and a.importe >= -15.50 and a.total <= 100 and a.estado <> 'X' and a.tipo != 'Y' and a.fecha between '2026-01-01' and '2026-12-31' and a.id::text = '1' -- filtro fecha\nand a.activo = true";
+        var fmt = MMF.formatter.formatSql(raw, '  ', false);
+        assert(fmt.indexOf('COUNT(*)') !== -1, 'COUNT(*) sin espacio antes de (');
+        assert(fmt.indexOf('COALESCE(') !== -1, 'COALESCE sin espacio antes de (');
+        assert(fmt.indexOf('LEFT(a.cod, 3)') !== -1, 'LEFT como función sin salto ni espacio');
+        assert(fmt.indexOf('b.id(+)') !== -1, 'Outer join (+) Oracle intacto');
+        assert(fmt.indexOf('>= -15.50') !== -1, 'Operador >= y menos unario pegado');
+        assert(fmt.indexOf('<= 100') !== -1, 'Operador <= intacto');
+        assert(fmt.indexOf("<> 'X'") !== -1 && fmt.indexOf("!= 'Y'") !== -1, '<> y != intactos');
+        assert(fmt.indexOf('||') !== -1 && fmt.indexOf('a.id::text') !== -1, '|| y :: intactos');
+        assert(fmt.indexOf("BETWEEN '2026-01-01' AND '2026-12-31'") !== -1, 'BETWEEN ... AND en la misma línea');
+        assert(fmt.indexOf('SELECT\n  COUNT(*),\n') === 0, 'Columnas SELECT apiladas e indentadas');
+        assert(fmt.indexOf('FROM\n  tabla a,\n  otra b') !== -1, 'Tablas FROM separadas por coma alineadas');
+        assert(fmt.indexOf('-- filtro fecha\n  AND a.activo = TRUE') !== -1, 'Salto tras comentario -- para no comentar código');
+
+        var min = MMF.formatter.formatSql(raw, '  ', true);
+        assert(min.indexOf('/* filtro fecha */') !== -1, 'Minificar convierte -- a /* ... */');
+        assert(min.indexOf('AND a.activo = TRUE') !== -1, 'Minificar conserva código tras comentario');
+        assert(min.indexOf('COUNT(*)') !== -1 && min.indexOf('>= -15.50') !== -1, 'Minificar conserva operadores y funciones');
+      });
+
+      // 81. SQL CTEs, nested subqueries, multiline CASE and UNION ALL
+      test('SQL formatea CTEs múltiples, subconsultas anidadas, CASE multilínea y UNION ALL', function () {
+        var raw = "with activos as (select id, nombre from clientes where activo = 1), totales as (select cliente_id, sum(importe) as total from pedidos group by cliente_id) select a.id, case when t.total >= 1000 then 'VIP' when t.total >= 100 then 'PRO' else 'STD' end as segmento from activos a inner join totales t on t.cliente_id = a.id where a.id in (select p.cliente_id from pagos p where p.estado = 'OK') union all select 0, 'NONE' from dual";
+        var fmt = MMF.formatter.formatSql(raw, '  ', false);
+        assert(fmt.indexOf('WITH activos AS (\n  SELECT') === 0, 'Primer CTE indentado');
+        assert(fmt.indexOf('),\ntotales AS (\n  SELECT') !== -1, 'Segundo CTE en nueva línea');
+        assert(fmt.indexOf('\nCASE\n') !== -1 || fmt.indexOf('  CASE\n') !== -1, 'CASE multilínea');
+        assert(fmt.indexOf('\n    WHEN t.total >= 1000 THEN') !== -1, 'WHEN indentado dentro de CASE');
+        assert(fmt.indexOf('\n    ELSE ') !== -1, 'ELSE indentado dentro de CASE');
+        assert(fmt.indexOf('WHERE a.id IN (\n  SELECT p.cliente_id') !== -1, 'Subconsulta anidada indentada');
+        assert(fmt.indexOf('\nUNION ALL\nSELECT') !== -1, 'UNION ALL con SELECT en nueva línea');
+      });
+
+      // 82. SQL DML (UPDATE/INSERT/DELETE/MERGE) & Hibernate 6 parameters
+      test('SQL formatea UPDATE, INSERT multi-tupla, DELETE, MERGE y soporta parámetros Hibernate 6', function () {
+        var upd = MMF.formatter.formatSql('update clientes set nombre = ?, activo = true, updated_at = now() where id = ?', '  ', false);
+        assert(upd.indexOf('UPDATE clientes\nSET\n  nombre = ?,\n  activo = TRUE,') === 0, 'UPDATE SET multilínea');
+
+        var ins = MMF.formatter.formatSql("insert into logs (id, nivel, msg) values (1, 'INFO', 'ok'), (2, 'ERROR', 'fail')", '  ', false);
+        assert(ins.indexOf('VALUES\n  (1,') !== -1 && ins.indexOf("),\n  (2,") !== -1, 'INSERT multi-tupla en líneas separadas');
+
+        var del = MMF.formatter.formatSql('delete from sesiones where expira < now()', '  ', false);
+        assert(del.indexOf('DELETE FROM sesiones\nWHERE expira < NOW()') === 0, 'DELETE FROM en una línea');
+
+        var merge = MMF.formatter.formatSql('merge into destino d using origen o on (d.id = o.id) when matched then update set d.val = o.val, d.mod = 1 when not matched then insert (id, val) values (o.id, o.val)', '  ', false);
+        assert(merge.indexOf('\nUSING origen o') !== -1 && merge.indexOf('\nWHEN MATCHED THEN\n  UPDATE') !== -1, 'MERGE indentado');
+
+        var hib6 = [
+          'SELECT id, pais FROM clientes WHERE pais = ? AND activo = ?',
+          'binding parameter (1:VARCHAR) <- [ES]',
+          'binding parameter (2:BOOLEAN) <- [true]'
+        ].join('\n');
+        var tr = MMF.parseTrace(hib6);
+        assertEq(tr.detectedFormat, 'SQL');
+        assertEq(tr.segments[0].params.length, 2);
+        var exec = MMF.formatter.buildExecutableSql(tr.segments[0]);
+        assert(exec.indexOf("pais = 'ES'") !== -1 && exec.indexOf('activo = TRUE') !== -1, 'Reemplaza params Hibernate 6');
+      });
+
+      // 83. SQL blank line before UNION ALL & semicolon inside string literal
+      test('Parser SQL agrupa bloques con línea en blanco antes de UNION ALL y respeta ; dentro de comillas', function () {
+        var sqlBlank = [
+          'SELECT id, nombre FROM pedidos_a',
+          '',
+          'UNION ALL',
+          'SELECT id, nombre FROM pedidos_b;'
+        ].join('\n');
+        var trBlank = MMF.parseTrace(sqlBlank);
+        assertEq(trBlank.detectedFormat, 'SQL');
+        assertEq(trBlank.segments.length, 1);
+
+        var sqlSemi = "SELECT id, valor FROM config WHERE sep = ';' AND activo = 1;";
+        var trSemi = MMF.parseTrace(sqlSemi);
+        assertEq(trSemi.detectedFormat, 'SQL');
+        assertEq(trSemi.segments.length, 1);
+        assert(trSemi.segments[0].rawSql.indexOf("AND activo = 1;") !== -1, 'No corta en ; dentro de comillas');
+      });
+
+      // 84. CSV audit: ragged rows (>=80% match), trim issues, duplicate keys & numeric stats
+      test('Auditoría CSV detecta filas descuadradas, espacios sobrantes, duplicados y estadísticas numéricas', function () {
+        var dirtyCsv = [
+          'id;nombre;importe',
+          '101; Ana ;10,50',
+          '102;Luis;20,00',
+          '103;Eva;30,50',
+          '101;Ana2;40,00',
+          '104;SinImporte'
+        ].join('\n');
+        var res = MMF.decoders.tryParseCsv(dirtyCsv);
+        assert(res !== null, 'Debe tolerar 1 fila descuadrada en 6 líneas (>=80%)');
+        assert(res.audit.raggedRows.length === 1, 'Debe detectar 1 fila descuadrada');
+        assertEq(res.audit.raggedRows[0].actual, 2);
+        assertEq(res.audit.raggedRows[0].expected, 3);
+        assert(res.audit.trimIssues.count === 1, 'Debe detectar 1 celda con espacios sobrantes');
+        assert(res.audit.duplicateKeys && res.audit.duplicateKeys.count === 1, 'Debe detectar ID 101 duplicado');
+        var impStat = res.audit.colStats[2];
+        assertEq(impStat.type, 'number');
+        assertEq(impStat.sum, 101);
+        assertEq(impStat.avg, 25.25);
+        assertEq(impStat.min, 10.5);
+        assertEq(impStat.max, 40);
+        assertEq(impStat.empty, 1);
+      });
+
+      // 85. CSV manual override (delimiter, forceHeader, forceParse)
+      test('CSV soporta override manual de delimitador, cabecera y forceParse', function () {
+        var ambiguous = 'a|b|c\n1|2|3\n4|5|6';
+        var noHdr = MMF.decoders.tryParseCsv(ambiguous, { delimiter: '|', forceHeader: false, forceParse: true });
+        assertEq(noHdr.hasHeader, false);
+        assertEq(noHdr.headers[0], 'Col 1');
+        assertEq(noHdr.rows.length, 3);
+
+        var withHdr = MMF.decoders.tryParseCsv(ambiguous, { delimiter: '|', forceHeader: true, forceParse: true });
+        assertEq(withHdr.hasHeader, true);
+        assertEq(withHdr.headers[0], 'a');
+        assertEq(withHdr.rows.length, 2);
+      });
+
+      // 86. CSV export converters (Excel TSV, semicolon, SQL INSERT, Markdown, JSON)
+      test('Conversores CSV exportan a Excel (Tab), punto y coma, SQL INSERT, Markdown y JSON', function () {
+        var csv = MMF.decoders.tryParseCsv('id,nombre,importe,activo\n1,Ana,12.5,true\n2,"O\'Neil | VIP",,false');
+        var tsv = MMF.formatter.csvToDelimited(csv, '\t');
+        assert(tsv.indexOf('id\tnombre\timporte\tactivo') === 0, 'Exportación Excel separada por Tab');
+
+        var semi = MMF.formatter.csvToDelimited(csv, ';');
+        assert(semi.indexOf('id;nombre;importe;activo') === 0, 'Conversión a punto y coma');
+
+        var sql = MMF.formatter.csvToSqlInsert(csv, 'clientes');
+        assert(sql.indexOf('INSERT INTO clientes (id, nombre, importe, activo)') === 0, 'Cabecera SQL INSERT');
+        assert(sql.indexOf("(1, 'Ana', 12.5, TRUE)") !== -1, 'Fila 1 tipada correctamente');
+        assert(sql.indexOf("(2, 'O''Neil | VIP', NULL, FALSE)") !== -1, 'Escapa comilla simple y NULL');
+
+        var md = MMF.formatter.csvToMarkdown(csv);
+        assert(md.indexOf('| id | nombre | importe | activo |') === 0, 'Cabecera Markdown');
+        assert(md.indexOf('O\'Neil \\| VIP') !== -1, 'Escapa pipe en Markdown');
+
+        var json = JSON.parse(MMF.formatter.csvToJson(csv, '  '));
+        assertEq(json.length, 2);
+        assertEq(json[0].id, 1);
+        assertEq(json[0].activo, true);
+        assertEq(json[1].importe, null);
+      });
+
+      // 87. Fixed-Width auto-detection, manual spec and anti-false-positive
+      test('Parser Ancho fijo detecta columnas por espacios, acepta spec manual y evita falsos positivos', function () {
+        var aligned = [
+          'COD     NOMBRE          IMPORTE   ESTADO',
+          '0001    Ana Garcia      120.50    OK',
+          '0002    Luis Perez      45.00     ERR',
+          '0003    Eva Martinez    99.90     OK'
+        ].join('\n');
+        var fwAuto = MMF.decoders.tryParseFixedWidth(aligned, { strict: true });
+        assert(fwAuto !== null, 'Debe autodetectar columnas alineadas por espacios');
+        assertEq(fwAuto.delimiter, 'fixed');
+        assertEq(fwAuto.hasHeader, true);
+        assertEq(fwAuto.rows.length, 3);
+        assertEq(fwAuto.rows[0].cells[1].value, 'Ana Garcia');
+
+        var cobol = [
+          '0001ANAGARCIA 001205',
+          '0002LUISPEREZ 000450'
+        ].join('\n');
+        var fwManual = MMF.decoders.tryParseFixedWidth(cobol, { widths: '4,10,6', forceHeader: false });
+        assert(fwManual !== null, 'Debe parsear registros COBOL con spec manual');
+        assertEq(fwManual.rows[0].cells[0].value, '0001');
+        assertEq(fwManual.rows[0].cells[1].value, 'ANAGARCIA');
+        assertEq(fwManual.rows[0].cells[2].value, '001205');
+
+        var prose = [
+          'This is a regular sentence. It should not match.',
+          'Another normal sentence. Nothing columnar here.',
+          'Third normal sentence. Just plain prose.'
+        ].join('\n');
+        assertEq(MMF.decoders.tryParseFixedWidth(prose, { strict: true }), null);
+      });
+
+      // 88. MMF.parseTrace integrates Fixed-Width auto and explicit options
+      test('MMF.parseTrace detecta Ancho fijo y acepta opción { fixedWidths }', function () {
+        var aligned = [
+          'ID      SERVICIO        MS',
+          '01      PAGOS           120',
+          '02      STOCK           45',
+          '03      ENVIO           88'
+        ].join('\n');
+        var tr = MMF.parseTrace(aligned);
+        assertEq(tr.detectedFormat, 'Ancho fijo');
+        assertEq(tr.segments[0].type, 'csv-block');
+        assertEq(tr.segments[0].delimiter, 'fixed');
+
+        var trManual = MMF.parseTrace('AA1111BB\nCC2222DD', { fixedWidths: '2,4,2' });
+        assertEq(trManual.detectedFormat, 'Ancho fijo');
+        assertEq(trManual.segments[0].headers.length, 3);
+      });
+
+      // 89. Diff truncation warning & large line cap
+      test('Comparador avisa de truncado cuando supera maxLines y resuelve diffs largos', function () {
+        var linesA = [];
+        var linesB = [];
+        for (var i = 1; i <= 25; i++) {
+          linesA.push('linea_' + i + '=valor_' + i);
+          linesB.push('linea_' + i + '=valor_' + (i === 5 ? 'MOD' : i));
+        }
+        var res = MMF.diff.computeDiff(linesA.join('\n'), linesB.join('\n'), { formatBeforeDiff: false, maxLines: 10 });
+        assert(res.truncated !== null, 'Debe reportar truncado');
+        assertEq(res.truncated.limit, 10);
+        assertEq(res.truncated.leftTotal, 25);
+        assertEq(res.stats.modified, 1);
+
+        var ok = MMF.diff.computeDiff(linesA.join('\n'), linesB.join('\n'), { formatBeforeDiff: false });
+        assertEq(ok.truncated, null);
+        assertEq(ok.stats.modified, 1);
+      });
+
+      // 90. Smart list matching (JSON & XML) and numeric delta
+      test('Comparador Por campos empareja listas por clave natural y calcula delta numérico', function () {
+        var jsonA = JSON.stringify({
+          pedido: {
+            total: 60.00,
+            lineas: [
+              { sku: 'ART-001', qty: 2, precio: 14.95 },
+              { sku: 'ART-002', qty: 1, precio: 30.10 }
+            ]
+          }
+        });
+        var jsonB = JSON.stringify({
+          pedido: {
+            total: 74.95,
+            lineas: [
+              { sku: 'ART-NEW', qty: 1, precio: 14.95 },
+              { sku: 'ART-002', qty: 1, precio: 30.10 },
+              { sku: 'ART-001', qty: 2, precio: 14.95 }
+            ]
+          }
+        });
+        var fJson = MMF.diff.computeFieldDiff(jsonA, jsonB, { smartMatchLists: true });
+        var totalRow = fJson.rows.find(function (r) { return r.key === 'total'; });
+        assert(totalRow && totalRow.delta && totalRow.delta.formatted === '+14.95', 'Delta numérico esperado +14.95');
+        var addedRows = fJson.rows.filter(function (r) { return r.type === 'added'; });
+        assert(addedRows.length === 3 && addedRows.every(function (r) { return r.path.indexOf('ART-NEW') !== -1; }), 'Solo ART-NEW debe marcarse como añadido');
+
+        var xmlA = '<catalogo><producto><id>10</id><precio>20</precio></producto><producto><id>20</id><precio>50</precio></producto></catalogo>';
+        var xmlB = '<catalogo><producto><id>20</id><precio>45</precio></producto><producto><id>10</id><precio>20</precio></producto></catalogo>';
+        var fXml = MMF.diff.computeFieldDiff(xmlA, xmlB, { smartMatchLists: true });
+        var modXml = fXml.rows.filter(function (r) { return r.type === 'modified'; });
+        assertEq(modXml.length, 1);
+        assert(modXml[0].path.indexOf('id=20') !== -1, 'Debe emparejar nodo XML id=20');
+        assertEq(modXml[0].delta.formatted, '-5');
+      });
+
+      // 91. Ignore fields in Lines mode, Regex error handling, XML attrs & namespaces
+      test('Reglas del comparador: ignoreFields en líneas, Regex, Atributos y Namespaces XML', function () {
+        var jA = '{"id":1,"traceId":"AAA-111","msg":"ok"}';
+        var jB = '{"id":1,"traceId":"BBB-222","msg":"ok"}';
+        var dFields = MMF.diff.computeDiff(jA, jB, { ignoreFields: 'traceId' });
+        assertEq(dFields.stats.modified, 0);
+
+        var rA = 'TRX-1001 estado=OK';
+        var rB = 'TRX-9999 estado=OK';
+        var dRx = MMF.diff.computeDiff(rA, rB, { formatBeforeDiff: false, ignoreRegex: 'TRX-\\d+' });
+        assertEq(dRx.stats.modified, 0);
+        assertEq(dRx.regexError, null);
+
+        var dBadRx = MMF.diff.computeDiff(rA, rB, { formatBeforeDiff: false, ignoreRegex: '[unclosed' });
+        assert(typeof dBadRx.regexError === 'string' && dBadRx.regexError.length > 0, 'Debe informar regexError');
+
+        var xA = '<ns1:root xmlns:ns1="http://a" ver="1"><ns1:item id="1">Hola</ns1:item></ns1:root>';
+        var xB = '<ns2:root xmlns:ns2="http://b" ver="2"><ns2:item id="9">Hola</ns2:item></ns2:root>';
+        var dXml = MMF.diff.computeDiff(xA, xB, { ignoreXmlNs: true, ignoreXmlAttrs: true });
+        assertEq(dXml.stats.modified + dXml.stats.added + dXml.stats.removed, 0);
+        var fXml = MMF.diff.computeFieldDiff(xA, xB, { ignoreXmlNs: true, ignoreXmlAttrs: true });
+        assertEq(fXml.stats.modified + fXml.stats.added + fXml.stats.removed, 0);
+      });
+
+      // 92. Diff exporters: Markdown, CSV & standalone HTML report
+      test('Exportadores del comparador generan Markdown, CSV y HTML autocontenido', function () {
+        var fRes = MMF.diff.computeFieldDiff('{"sku":"A","precio":10}', '{"sku":"A","precio":15}');
+        var mdFields = MMF.diff.formatMarkdown(fRes, 'fields', { labelA: 'Pre', labelB: 'Pro' });
+        assert(mdFields.indexOf('| Estado | Campo | Ruta | Pre | Pro | Delta |') !== -1, 'Tabla Markdown de campos');
+        assert(mdFields.indexOf('`+5`') !== -1, 'Incluye delta en Markdown');
+
+        var csv = MMF.diff.formatFieldsCsv(fRes);
+        assert(csv.indexOf('Estado,Campo,Ruta,Valor A,Valor B,Delta') === 0, 'Cabecera CSV');
+        assert(csv.indexOf('MODIFICADO,precio') !== -1, 'Fila modificada en CSV');
+
+        var html = MMF.diff.formatHtmlReport(fRes, 'fields', { labelA: '<A>', labelB: 'B' });
+        assert(html.indexOf('<!DOCTYPE html>') === 0, 'HTML5 autocontenido');
+        assert(html.indexOf('&lt;A&gt;') !== -1, 'Escapa HTML en etiquetas');
+
+        var lRes = MMF.diff.computeDiff('a\nb', 'a\nc', { formatBeforeDiff: false });
+        var mdLines = MMF.diff.formatMarkdown(lRes, 'unified', { labelA: 'A', labelB: 'B' });
+        assert(mdLines.indexOf('```diff') !== -1 && mdLines.indexOf('- b') !== -1 && mdLines.indexOf('+ c') !== -1, 'Bloque diff Markdown');
+      });
+
+      // 93. extractComparableBlocks detects multiple blocks in mixed trace
+      test('extractComparableBlocks detecta múltiples bloques estructurados en una traza mixta', function () {
+        var mixed = [
+          'INFO inicio',
+          '<REQ><id>1</id></REQ>',
+          '{"estado":"OK","total":10}',
+          '<RES><id>1</id><ok>true</ok></RES>',
+          'SELECT id FROM pedidos WHERE id = 1;'
+        ].join('\n\n');
+        var blocks = MMF.diff.extractComparableBlocks(mixed);
+        assert(blocks.length >= 3, 'Debe detectar al menos 3 bloques estructurados');
+        assertEq(blocks[0].format, 'XML');
+        assertEq(blocks[0].hint, '<REQ>');
+        assertEq(blocks[1].format, 'JSON');
+        assertEq(blocks[2].format, 'XML');
+        assertEq(blocks[2].hint, '<RES>');
+      });
+
       // Render report
       var passCount = results.filter(function (r) { return r.ok; }).length;
       var failCount = results.length - passCount;

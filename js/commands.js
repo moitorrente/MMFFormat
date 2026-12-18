@@ -51,14 +51,14 @@
     },
     {
       category: 'formatos',
-      title: 'CSV, TSV y PSV (Rainbow CSV)',
-      desc: 'Reconoce tablas delimitadas por <code>,</code>, <code>;</code>, tabulador o <code>|</code> con coloreado por columna y comillas RFC-4180.',
+      title: 'CSV, TSV, PSV y Ancho fijo (Rainbow CSV)',
+      desc: 'Colorea columnas, fija cabecera, audita calidad (filas descuadradas, espacios, duplicados), calcula estadísticas y soporta ficheros planos de ancho fijo.',
       steps: [
-        'Cambia entre <strong>Alinear</strong> (columnas en vertical con scroll horizontal) y <strong>Compacto</strong> desde la cabecera del bloque.',
-        'Usa el botón <strong>Copiar</strong> de la cabecera CSV para copiar el bloque limpio.',
-        'Consulta filas ordenables y exportables en <strong>Extractor → Vista tabular</strong>.'
+        'Alterna <strong>Texto | Tabla</strong> en la cabecera del bloque para ordenar, filtrar y copiar celdas con doble clic.',
+        'Cambia delimitador (<code>,</code>, <code>;</code>, <code>|</code>, <code>Tab</code>, <strong>Ancho fijo</strong>) o activa/desactiva <strong>Cabecera</strong> al vuelo.',
+        'Pulsa <strong>Copiar ▾</strong> para sacar <strong>Excel (Tab)</strong>, <strong>SQL INSERT</strong>, <strong>Markdown</strong>, <strong>JSON</strong> o convertir <code>,</code> ↔ <code>;</code>.'
       ],
-      keywords: 'csv tsv psv rainbow alinear compacto columnas'
+      keywords: 'csv tsv psv rainbow alinear compacto tabla ancho fijo fixed width excel sql markdown json auditoria stats'
     },
     {
       category: 'formatos',
@@ -103,14 +103,14 @@
     },
     {
       category: 'entrada',
-      title: 'Limpieza previa (Ajustar ▾)',
-      desc: 'Transforma el texto antes o después de pegarlo para rescatar trazas doblemente escapadas o sucias.',
+      title: 'Transformar texto y preferencias',
+      desc: 'Decodifica, limpia o formatea el texto antes de analizarlo y configura cómo se comporta el pegado.',
       steps: [
-        'Abre <strong>Ajustar ▾</strong>: <strong>Desescapar</strong> (<code>\\n</code>, <code>\\"</code>), <strong>Decodificar XML</strong> (<code>&amp;lt;</code>), <strong>URL</strong>, <strong>Base64</strong> o <strong>Quitar prefijos de log</strong>.',
-        'Pulsa <strong>Formatear en el input</strong> para reescribir el propio texto de entrada ya indentado.',
-        'Activa <strong>Auto-plegar al pegar</strong> para ganar espacio automáticamente en el visor. Todas las acciones incluyen <strong>Deshacer</strong> en el aviso.'
+        'Abre <strong>Transformar ▾</strong> (visible cuando hay texto): <strong>Decodificar</strong> (<code>\\n</code>, XML, URL, Base64) o <strong>Limpiar y formatear</strong> (prefijos de log, caracteres incorrectos, formatear en el input).',
+        'Cuando se detectan <code>BOM</code>, espacios raros (<code>NBSP</code>), comillas tipográficas o mojibake UTF-8/Latin-1, aparece un aviso arriba del visor con <strong>Detalle</strong> y botón <strong>Corregir</strong>.',
+        'Pulsa <strong>⚙</strong> en la cabecera de Entrada para activar <strong>Auto-plegar al pegar</strong> o <strong>Pegar en pestaña nueva</strong> (cuando aplica, el botón muestra <strong>+ Pegar</strong>).'
       ],
-      keywords: 'ajustar desescapar unescape base64 url xml prefijos deshacer'
+      keywords: 'transformar ajustar desescapar unescape base64 url xml prefijos caracteres bom nbsp mojibake deshacer pestana nueva preferencias'
     },
     {
       category: 'visor',
@@ -139,7 +139,7 @@
       title: 'Pestañas, plegado y marcadores',
       desc: 'Trabaja con hasta 8 trazas simultáneas, navega por niveles y marca líneas clave.',
       steps: [
-        'Crea pestañas con <strong>+</strong> o <kbd>Alt+T</kbd>; haz <strong>doble clic</strong> para renombrar y <strong>clic central</strong> para cerrar.',
+        'Crea pestañas con <strong>+</strong> o <kbd>Alt+T</kbd>; haz <strong>doble clic</strong> para renombrar, <strong>clic central</strong> para cerrar y <strong>clic derecho</strong> para abrir su menú (Proteger pestaña, Renombrar, Duplicar, Enviar a Traza A/B, Cerrar otras).',
         'Usa los botones de plegado, selector de <strong>Nivel</strong>, sangría (<code>2/3/4 sp</code>, <code>Tab</code>, <code>0 sp</code>) y <strong>Wrap</strong> / <strong>A-</strong> <strong>A+</strong>.',
         'Marca una línea con <kbd>Ctrl+F2</kbd> (o clic en el número de línea) y salta entre marcadores con <kbd>F2</kbd> / <kbd>Shift+F2</kbd>.'
       ],
@@ -181,20 +181,21 @@
     {
       category: 'herramientas',
       title: 'Comparador (Diff) e Historial',
-      desc: 'Compara dos trazas o divide Request/Response automáticamente y guarda trazas localmente en el navegador.',
+      desc: 'Compara dos trazas o bloques de la misma traza con vistas lado a lado, unificada o por campos y guarda trazas localmente.',
       steps: [
-        'En <strong>Comparar</strong>, cambia entre vista por <strong>Líneas</strong> y <strong>Por campos</strong>, usa <strong>Auto-dividir</strong> o filtra reglas en <strong>Opciones ▾</strong> (ignorar fechas, UUIDs, ordenar claves).',
-        'Navega por los cambios con <kbd>F7</kbd> / <kbd>Shift+F7</kbd> o haciendo clic en el minimapa lateral.',
-        'En <strong>Historial</strong>, busca, filtra por formato/fijadas, renombra entradas y ábrelas en una pestaña con un clic.'
+        'En <strong>Comparar</strong>, alterna entre <strong>Lado a lado</strong>, <strong>Unificado</strong> y <strong>Por campos</strong> (con emparejado inteligente por clave y delta numérico), activa <strong>Wrap</strong> o haz clic en las píldoras de estadísticas (<code>=</code>, <code>~</code>, <code>+</code>, <code>-</code>) para filtrar.',
+        'Usa <strong>Auto-dividir</strong>, <strong>Bloques ▾</strong> (en trazas mixtas) o clic derecho en una pestaña → <strong>Comparar con…</strong>. En <strong>Reglas ▾</strong> ignora fechas, UUIDs, atributos/namespaces XML, campos (en ambos modos) o una expresión <strong>Regex</strong>.',
+        'Exporta el resultado con <strong>Exportar ▾</strong> (texto, tabla <strong>Markdown</strong>, <strong>CSV</strong> o informe <strong>HTML</strong> autocontenido) y navega los cambios con <kbd>F7</kbd> / <kbd>Shift+F7</kbd> o el minimapa lateral.',
+        'En <strong>Historial</strong>, busca, filtra por formato/fijadas, renombra entradas y ábrelas con doble clic en una pestaña.'
       ],
-      keywords: 'comparador diff historial f7 autodividir normalizar'
+      keywords: 'comparador diff unificado markdown html csv regex bloques historial f7 autodividir normalizar delta'
     },
     {
       category: 'atajos',
       title: 'Paleta de comandos y Atajos',
       desc: 'Controla toda la aplicación sin soltar el teclado mediante la paleta rápida o accesos directos.',
       steps: [
-        '<kbd>Ctrl+K</kbd>: Paleta de comandos · <kbd>Ctrl+F</kbd>: Buscador rápido flotante · <kbd>?</kbd>: Ventana de atajos.',
+        '<kbd>Ctrl+K</kbd>: Paleta de comandos · <kbd>Ctrl+F</kbd>: Buscador rápido · <kbd>Ctrl+B</kbd>: Mostrar/ocultar entrada · <kbd>?</kbd>: Atajos.',
         '<kbd>Ctrl+Enter</kbd>: Formatear y guardar en historial · <kbd>Alt+T</kbd>: Nueva pestaña · <kbd>Esc</kbd>: Cerrar modal o buscador.',
         '<kbd>Ctrl+F2</kbd> / <kbd>F2</kbd> / <kbd>Shift+F2</kbd>: Marcadores · <kbd>F7</kbd> / <kbd>Shift+F7</kbd>: Cambios en el Comparador.'
       ],

@@ -103,7 +103,7 @@
       }
       _selectedNode = null;
       _warningsExpanded = !!(traceAst && traceAst.warnings && traceAst.warnings.length > 0 && traceAst.warnings.length <= 5);
-      _tableState = { datasetIdx: 0, sortCol: null, sortAsc: true, filterText: '' };
+      _tableState = { datasetIdx: 0, sortCol: null, sortAsc: true, filterText: '', flatten: false };
 
       renderFieldsPane();
       renderExtractorPane();
@@ -111,6 +111,25 @@
       if (_searchState.query.trim()) {
         runSearch(false);
       }
+    }
+
+    function resetTransientState() {
+      _searchState = {
+        query: '',
+        mode: 'text',
+        caseSensitive: false,
+        useRegex: false,
+        filterOnly: false,
+        result: null,
+        activeIdx: -1
+      };
+      _watchOnly = false;
+      _collapsedGroups = {};
+      _selectedNode = null;
+      _tableState = { datasetIdx: 0, sortCol: null, sortAsc: true, filterText: '', flatten: false };
+
+      var tableModal = document.getElementById('modal-table');
+      if (tableModal) tableModal.classList.remove('is-open');
     }
 
     // 1. CAMPOS
@@ -152,9 +171,9 @@
         '<span id="mmf-search-count" class="search-inline-count"></span>' +
         '<button type="button" id="mmf-search-case" class="search-icon-btn' + (_searchState.caseSensitive ? ' is-active' : '') + '" title="Distinguir mayúsculas/minúsculas">Aa</button>' +
         '<button type="button" id="mmf-search-regex" class="search-icon-btn' + (_searchState.useRegex ? ' is-active' : '') + '" title="Buscar con expresión regular (Regex)">.*</button>' +
-        '<button type="button" id="mmf-search-clear" class="search-icon-btn" title="Limpiar búsqueda">✕</button>' +
-        '<button type="button" id="mmf-search-prev" class="search-icon-btn" title="Coincidencia anterior">↑</button>' +
-        '<button type="button" id="mmf-search-next" class="search-icon-btn" title="Siguiente coincidencia">↓</button>' +
+        '<button type="button" id="mmf-search-clear" class="search-icon-btn" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">' + MMF.icons.close + '</button>' +
+        '<button type="button" id="mmf-search-prev" class="search-icon-btn" title="Coincidencia anterior" aria-label="Coincidencia anterior">' + MMF.icons.arrowUp + '</button>' +
+        '<button type="button" id="mmf-search-next" class="search-icon-btn" title="Siguiente coincidencia" aria-label="Siguiente coincidencia">' + MMF.icons.arrowDown + '</button>' +
         '</div>' +
         '<div class="search-bar-sub">' +
         '<div class="search-scope-pills" role="group" aria-label="Ámbito de búsqueda">' +
@@ -1041,7 +1060,11 @@
         '</div>' +
         auditHtml +
         '<div class="table-filter-row">' +
-        '<input type="text" ' + (isModal ? '' : 'id="mmf-table-filter" ') + 'class="input input-sm js-table-filter" placeholder="Filtrar filas..." value="' + MMF.escapeHtml(_tableState.filterText) + '">' +
+        '<div class="search-box table-filter-box">' +
+        '<span class="search-box-icon" aria-hidden="true">' + MMF.icons.search + '</span>' +
+        '<input type="text" ' + (isModal ? '' : 'id="mmf-table-filter" ') + 'class="search-box-input js-table-filter" placeholder="Filtrar filas..." value="' + MMF.escapeHtml(_tableState.filterText) + '">' +
+        '<button type="button" class="search-icon-btn js-table-filter-clear" title="Limpiar filtro" aria-label="Limpiar filtro">' + MMF.icons.close + '</button>' +
+        '</div>' +
         '<span class="table-row-count js-table-count">' + formatTableCountLabel(visibleEntries.length, totalRows) + '</span>' +
         '</div>' +
         '<div class="data-table-wrap">' + renderDatasetTableHtml(ds, visibleEntries) + '</div>' +
@@ -1140,6 +1163,13 @@
     function bindTableEvents(container) {
       var dsSel = container.querySelector('.js-ds-select');
       if (dsSel) {
+        if (MMF.enhanceSelect) {
+          MMF.enhanceSelect(dsSel, {
+            btnClass: 'btn btn-sm ds-select-btn',
+            menuClass: 'dropdown-menu-compact',
+            wrapClass: 'ds-select-wrap'
+          });
+        }
         dsSel.addEventListener('change', function () {
           _tableState.datasetIdx = parseInt(this.value, 10) || 0;
           _tableState.sortCol = null;
@@ -1189,21 +1219,37 @@
       if (expandBtn) {
         expandBtn.addEventListener('click', openTableModal);
       }
+      function syncTableFilterValue(val) {
+        _tableState.filterText = val;
+        refreshDatasetTable(container);
+        var pane = document.getElementById('pane-extractor');
+        var modal = document.getElementById('modal-table');
+        if (pane && container !== pane) {
+          var paneInp = pane.querySelector('.js-table-filter');
+          if (paneInp) paneInp.value = val;
+          refreshDatasetTable(pane);
+        } else if (modal && modal.classList.contains('is-open')) {
+          var modalBody = document.getElementById('modal-table-body');
+          if (modalBody && container !== modalBody) {
+            var modalInp = modalBody.querySelector('.js-table-filter');
+            if (modalInp) modalInp.value = val;
+            refreshDatasetTable(modalBody);
+          }
+        }
+      }
+
       var filterInp = container.querySelector('.js-table-filter');
       if (filterInp) {
         filterInp.addEventListener('input', function () {
-          _tableState.filterText = this.value;
-          refreshDatasetTable(container);
-          var pane = document.getElementById('pane-extractor');
-          var modal = document.getElementById('modal-table');
-          if (pane && container !== pane) {
-            var paneInp = pane.querySelector('.js-table-filter');
-            if (paneInp) paneInp.value = _tableState.filterText;
-            refreshDatasetTable(pane);
-          } else if (modal && modal.classList.contains('is-open')) {
-            var modalBody = document.getElementById('modal-table-body');
-            if (modalBody && container !== modalBody) refreshDatasetTable(modalBody);
-          }
+          syncTableFilterValue(this.value);
+        });
+      }
+      var filterClearBtn = container.querySelector('.js-table-filter-clear');
+      if (filterClearBtn) {
+        filterClearBtn.addEventListener('click', function () {
+          if (filterInp) filterInp.value = '';
+          syncTableFilterValue('');
+          if (filterInp) filterInp.focus();
         });
       }
       var tableWrap = container.querySelector('.data-table-wrap');
@@ -1338,6 +1384,7 @@
       },
       setViewFilter: setViewFilter,
       updateData: updateData,
+      resetTransientState: resetTransientState,
       refreshFields: renderFieldsList,
       renderLargeTraceNotice: renderLargeTraceNotice,
       applyExternalSearch: applyExternalSearch,

@@ -23,7 +23,11 @@
     var _activeTabId = '';
     var _prevActiveTabId = '';
     var _tabSeq = 1;
+    var _tabScrollState = {};
+  var _tabFixedWidthSpecs = {};
     var _inputProcessTimer = null;
+    var _dismissedCharSuggestionRaw = null;
+    var _charSuggestionExpanded = false;
     var _largeTraceState = {
       active: false,
       forcedFull: false,
@@ -45,6 +49,33 @@
       useRegex: false,
       filterOnly: false
     };
+
+    function setInputWithUndo(nextText, toastLabel, saveHist) {
+      var inputEl = document.getElementById('trace-input');
+      if (!inputEl) return;
+      var prevText = inputEl.value;
+      inputEl.value = nextText;
+      MMF.renderer.resetState();
+      updateInputStats();
+      syncActiveTabContent(true);
+      processInput(!!saveHist);
+      if (prevText !== nextText) {
+        showToast(toastLabel, {
+          actionLabel: 'Deshacer',
+          duration: 5000,
+          onAction: function () {
+            inputEl.value = prevText;
+            MMF.renderer.resetState();
+            updateInputStats();
+            syncActiveTabContent(true);
+            processInput(false);
+            inputEl.focus();
+          }
+        });
+      } else {
+        showToast(toastLabel);
+      }
+    }
 
     function init() {
       if (_initialized) return;
@@ -75,9 +106,11 @@
       var indentSel = document.getElementById('indent-select');
       if (indentSel) {
         indentSel.value = indentToSelectValue(_prefs.indent);
+        if (MMF.syncCustomSelect) MMF.syncCustomSelect(indentSel);
         indentSel.addEventListener('change', function () {
           _prefs.indent = selectValueToIndent(indentSel.value);
           MMF.storage.savePrefs(_prefs);
+          if (MMF.syncCustomSelect) MMF.syncCustomSelect(indentSel);
           reRenderViewer();
           var labels = { '2': '2 espacios', '3': '3 espacios', '4': '4 espacios', tab: 'Tabs', '0': 'Sin sangría' };
           showToast('Sangría: ' + (labels[indentSel.value] || '2 espacios'));
@@ -103,7 +136,26 @@
         scheduleInputProcess();
       });
 
-      inputEl.addEventListener('paste', function () {
+      inputEl.addEventListener('paste', function (e) {
+        var clip = e.clipboardData ? e.clipboardData.getData('text') : '';
+        var curTab = getActiveTab();
+        var prev = inputEl.value;
+        var hasPrev = !!(prev && prev.trim());
+        var isFullReplace =
+          hasPrev &&
+          (inputEl.selectionStart || 0) === 0 &&
+          (inputEl.selectionEnd || 0) === prev.length;
+
+        if (clip && ((curTab && curTab.locked) || isFullReplace)) {
+          e.preventDefault();
+          applyIncomingTrace(clip, {
+            label: 'Traza reemplazada',
+            saveHist: true,
+            collapseOnPaste: true
+          });
+          return;
+        }
+
         setTimeout(function () {
           updateInputStats();
           syncActiveTabContent(true);
@@ -153,38 +205,18 @@
         scheduleInputProcess();
       });
 
-      function setInputWithUndo(nextText, toastLabel, saveHist) {
-        var prevText = inputEl.value;
-        inputEl.value = nextText;
-        MMF.renderer.resetState();
-        updateInputStats();
-        syncActiveTabContent(true);
-        processInput(!!saveHist);
-        if (prevText !== nextText) {
-          showToast(toastLabel, {
-            actionLabel: 'Deshacer',
-            duration: 5000,
-            onAction: function () {
-              inputEl.value = prevText;
-              MMF.renderer.resetState();
-              updateInputStats();
-              syncActiveTabContent(true);
-              processInput(false);
-              inputEl.focus();
-            }
-          });
-        } else {
-          showToast(toastLabel);
-        }
-      }
-
       document.getElementById('btn-clear').addEventListener('click', function () {
+        var curTab = getActiveTab();
         var prev = inputEl.value;
+        if (curTab && curTab.locked && prev.trim()) {
+          showToast('Pestaña protegida: desprotégela desde clic derecho para limpiar');
+          return;
+        }
+        resetTransientTabState();
         setViewFilter('all', false);
         if (prev.length > 0) {
           setInputWithUndo('', 'Entrada limpiada', false);
         } else {
-          MMF.renderer.resetState();
           updateInputStats();
           processInput(false);
         }
@@ -192,6 +224,12 @@
       });
 
       var pasteInputBtn = document.getElementById('btn-input-paste');
+      var emptyPasteBtn = document.getElementById('btn-empty-paste');
+      if (emptyPasteBtn && pasteInputBtn) {
+        emptyPasteBtn.addEventListener('click', function () {
+          pasteInputBtn.click();
+        });
+      }
       if (pasteInputBtn) {
         pasteInputBtn.addEventListener('click', function () {
           if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
@@ -205,8 +243,11 @@
                 showToast('Portapapeles vacío');
                 return;
               }
-              setInputWithUndo(clipText, 'Pegado desde portapapeles', true);
-              maybeAutoCollapseOnPaste();
+              applyIncomingTrace(clipText, {
+                label: 'Pegado desde portapapeles',
+                saveHist: true,
+                collapseOnPaste: true
+              });
             },
             function () {
               showToast('Permiso denegado: usa Ctrl+V');
@@ -217,7 +258,13 @@
       }
 
       var openInputBtn = document.getElementById('btn-input-open');
+      var emptyOpenBtn = document.getElementById('btn-empty-open');
       var filePickerEl = document.getElementById('input-file-picker');
+      if (emptyOpenBtn && filePickerEl) {
+        emptyOpenBtn.addEventListener('click', function () {
+          filePickerEl.click();
+        });
+      }
       if (openInputBtn && filePickerEl) {
         openInputBtn.addEventListener('click', function () {
           filePickerEl.click();
@@ -228,8 +275,12 @@
           var file = files[0];
           var reader = new FileReader();
           reader.onload = function (ev) {
-            setInputWithUndo(ev.target.result || '', 'Archivo cargado: ' + file.name, true);
-            maybeAutoCollapseOnPaste();
+            applyIncomingTrace(ev.target.result || '', {
+              label: 'Archivo cargado: ' + file.name,
+              suggestedTitle: file.name,
+              saveHist: true,
+              collapseOnPaste: true
+            });
           };
           reader.readAsText(file);
           filePickerEl.value = '';
@@ -240,6 +291,34 @@
       if (collapseInputBtn) {
         collapseInputBtn.addEventListener('click', function () {
           _prefs.leftCollapsed = true;
+          MMF.storage.savePrefs(_prefs);
+          applyPanelLayout();
+        });
+      }
+
+      var expandLeftBtn = document.getElementById('btn-expand-left');
+      if (expandLeftBtn) {
+        expandLeftBtn.addEventListener('click', function () {
+          _prefs.leftCollapsed = false;
+          MMF.storage.savePrefs(_prefs);
+          applyPanelLayout();
+          inputEl.focus();
+        });
+      }
+
+      var collapseRightBtn = document.getElementById('btn-right-collapse');
+      if (collapseRightBtn) {
+        collapseRightBtn.addEventListener('click', function () {
+          _prefs.rightCollapsed = true;
+          MMF.storage.savePrefs(_prefs);
+          applyPanelLayout();
+        });
+      }
+
+      var expandRightBtn = document.getElementById('btn-expand-right');
+      if (expandRightBtn) {
+        expandRightBtn.addEventListener('click', function () {
+          _prefs.rightCollapsed = false;
           MMF.storage.savePrefs(_prefs);
           applyPanelLayout();
         });
@@ -260,7 +339,19 @@
         chkAutoCollapse.addEventListener('change', function () {
           _prefs.autoCollapseOnPaste = !!chkAutoCollapse.checked;
           MMF.storage.savePrefs(_prefs);
+          updateInputPanelControls();
           showToast(_prefs.autoCollapseOnPaste ? 'Auto-plegar al pegar activado' : 'Auto-plegar al pegar desactivado');
+        });
+      }
+
+      var chkPasteNewTab = document.getElementById('chk-paste-new-tab');
+      if (chkPasteNewTab) {
+        chkPasteNewTab.checked = !!_prefs.pasteInNewTab;
+        chkPasteNewTab.addEventListener('change', function () {
+          _prefs.pasteInNewTab = !!chkPasteNewTab.checked;
+          MMF.storage.savePrefs(_prefs);
+          updateInputPanelControls();
+          showToast(_prefs.pasteInNewTab ? 'Pegar en pestaña nueva activado' : 'Pegar en pestaña nueva desactivado');
         });
       }
 
@@ -289,6 +380,18 @@
             setInputWithUndo(bRes.text, 'Base64 decodificado', false);
           } else if (mode === 'strip-log') {
             setInputWithUndo(MMF.transforms.stripLogPrefixes(raw), 'Prefijos de log eliminados', false);
+          } else if (mode === 'fix-chars') {
+            runManualCharFix(raw);
+          } else if (mode === 'fixed-width') {
+            var curFw = _tabFixedWidthSpecs[_activeTabId] || '';
+            var fwPromptVal = curFw === 'auto' ? '' : curFw;
+            var spec = window.prompt('Anchos de columna separados por coma (ej. 8,14,8,7).\nDéjalo vacío para autodetección por espacios:', fwPromptVal);
+            if (spec !== null) {
+              var cleanSpec = spec.trim();
+              _tabFixedWidthSpecs[_activeTabId] = cleanSpec || 'auto';
+              processInput(false);
+              showToast(cleanSpec ? 'Ancho fijo aplicado (' + cleanSpec + ')' : 'Ancho fijo detectado automáticamente');
+            }
           } else if (mode === 'format-in-place') {
             var ast = _currentTraceAst || MMF.parseTrace(raw);
             var out = MMF.formatter.formatTrace(ast, {
@@ -322,6 +425,7 @@
           MMF.renderer.collapseToLevel(lvl);
         }
         this.value = '';
+        if (MMF.syncCustomSelect) MMF.syncCustomSelect(this);
       });
 
       // Copy / Export actions
@@ -541,6 +645,9 @@
       var openInBtn = document.getElementById('btn-input-open');
       var clearInBtn = document.getElementById('btn-clear');
       var colInBtn = document.getElementById('btn-input-collapse');
+      var expLeftBtn = document.getElementById('btn-expand-left');
+      var colRightBtn = document.getElementById('btn-right-collapse');
+      var expRightBtn = document.getElementById('btn-expand-right');
 
       var findBtn = document.getElementById('btn-viewer-find');
       if (findBtn) findBtn.innerHTML = MMF.icons.search;
@@ -554,9 +661,55 @@
       if (openInBtn) openInBtn.innerHTML = MMF.icons.folderOpen;
       if (clearInBtn) clearInBtn.innerHTML = MMF.icons.trash;
       if (colInBtn) colInBtn.innerHTML = MMF.icons.chevronLeft;
+      if (expLeftBtn) expLeftBtn.innerHTML = MMF.icons.chevronRight + '<span>Entrada</span>';
+      if (colRightBtn) colRightBtn.innerHTML = MMF.icons.chevronRight;
+      if (expRightBtn) expRightBtn.innerHTML = MMF.icons.chevronLeft + '<span>Análisis</span>';
+      var inPrefsBtn = document.getElementById('btn-input-prefs');
+      if (inPrefsBtn) inPrefsBtn.innerHTML = MMF.icons.settings;
+
+      // Unified crisp SVG icons for search/navigation/clear buttons
+      ['viewer-find-prev', 'btn-bm-prev', 'btn-diff-prev', 'btn-diff-search-prev'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.innerHTML = MMF.icons.arrowUp;
+      });
+      ['viewer-find-next', 'btn-bm-next', 'btn-diff-next', 'btn-diff-search-next'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.innerHTML = MMF.icons.arrowDown;
+      });
+      ['viewer-find-close', 'btn-bm-clear', 'btn-history-search-clear', 'btn-diff-search-clear', 'btn-guide-search-clear'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.innerHTML = MMF.icons.close;
+      });
 
       wireDropdown('btn-export-menu', 'export-menu');
       wireDropdown('btn-input-transform', 'input-transform-menu');
+      wireDropdown('btn-input-prefs', 'input-prefs-menu');
+
+      if (MMF.enhanceSelect) {
+        MMF.enhanceSelect(document.getElementById('collapse-level-select'), {
+          btnClass: 'btn',
+          menuClass: 'dropdown-menu-right dropdown-menu-compact'
+        });
+        MMF.enhanceSelect(document.getElementById('indent-select'), {
+          btnClass: 'viewer-indent-btn',
+          menuClass: 'dropdown-menu-right dropdown-menu-compact'
+        });
+        MMF.enhanceSelect(document.getElementById('syntax-theme-select'), {
+          btnClass: 'btn status-select-btn',
+          menuClass: 'dropdown-menu-right dropdown-menu-compact',
+          direction: 'up'
+        });
+        MMF.enhanceSelect(document.getElementById('diff-hist-a'), {
+          btnClass: 'btn btn-xs diff-hist-btn',
+          menuClass: 'dropdown-menu-right dropdown-menu-compact',
+          wrapClass: 'diff-hist-wrap'
+        });
+        MMF.enhanceSelect(document.getElementById('diff-hist-b'), {
+          btnClass: 'btn btn-xs diff-hist-btn',
+          menuClass: 'dropdown-menu-right dropdown-menu-compact',
+          wrapClass: 'diff-hist-wrap'
+        });
+      }
 
       document.addEventListener('click', function (e) {
         if (!e.target.closest('.dropdown-wrap')) {
@@ -593,6 +746,7 @@
 
       if (raw !== _lastRawInput) {
         _lastRawInput = raw;
+        delete _tabFixedWidthSpecs[_activeTabId];
         MMF.renderer.clearBookmarks();
         if (_largeTraceState.forcedRawRef !== raw) {
           _largeTraceState.forcedFull = false;
@@ -617,6 +771,7 @@
         _currentAnalysis = null;
         renderLargeTraceView();
         MMF.panels.renderLargeTraceNotice(ltCheck, forceFullLargeTrace);
+        updateCharSuggestionBanner('');
         updateContextualControls();
         updateBreadcrumb(null);
         updateStatusBar();
@@ -633,12 +788,14 @@
       _largeTraceState.searchMatches = [];
       _largeTraceState.searchIdx = -1;
 
-      _currentTraceAst = MMF.parseTrace(raw);
+      var parseOpts = _tabFixedWidthSpecs[_activeTabId] ? { fixedWidths: _tabFixedWidthSpecs[_activeTabId] } : undefined;
+      _currentTraceAst = MMF.parseTrace(raw, parseOpts);
       _currentAnalysis = MMF.analyzer.analyze(_currentTraceAst);
 
       syncActiveFilterWithAnalysis();
       reRenderViewer();
       MMF.panels.updateData(_currentTraceAst, _currentAnalysis, _viewFilter);
+      updateCharSuggestionBanner(raw);
       updateContextualControls();
       updateBreadcrumb(null);
       updateStatusBar();
@@ -758,7 +915,10 @@
         var hideAttrsLt = document.getElementById('btn-hide-xml-attrs');
         if (hideAttrsLt) hideAttrsLt.hidden = true;
         var indentLt = document.getElementById('indent-select');
-        if (indentLt) indentLt.hidden = true;
+        if (indentLt) {
+          indentLt.hidden = true;
+          if (MMF.syncCustomSelect) MMF.syncCustomSelect(indentLt);
+        }
         var foldLt = document.querySelector('.viewer-toolbar .topbar-segmented');
         if (foldLt) foldLt.hidden = true;
         var expLt = document.querySelectorAll('.js-export-ext');
@@ -795,7 +955,10 @@
       if (hideAttrsBtn) hideAttrsBtn.hidden = !caps.hasXmlAttrs;
 
       var indentSel = document.getElementById('indent-select');
-      if (indentSel) indentSel.hidden = hasTrace && !caps.hasIndentable;
+      if (indentSel) {
+        indentSel.hidden = hasTrace && !caps.hasIndentable;
+        if (MMF.syncCustomSelect) MMF.syncCustomSelect(indentSel);
+      }
 
       var foldGroup = document.querySelector('.viewer-toolbar .topbar-segmented');
       if (foldGroup) foldGroup.hidden = !caps.hasCollapsible;
@@ -830,6 +993,122 @@
         },
         onToast: showToast
       });
+    }
+
+    function runManualCharFix(raw) {
+      if (!MMF.transforms || !MMF.transforms.analyzeSuspiciousChars) return;
+      var report = MMF.transforms.analyzeSuspiciousChars(raw);
+      if (!report.hasIssues) {
+        showToast('No se detectaron caracteres incorrectos');
+        return;
+      }
+      if (report.fixableCount === 0) {
+        _dismissedCharSuggestionRaw = null;
+        _charSuggestionExpanded = true;
+        updateCharSuggestionBanner(raw);
+        showToast('Se detectó \\uFFFD: revisa el detalle para eliminar');
+        return;
+      }
+      var res = MMF.transforms.fixSuspiciousChars(raw);
+      if (res.changed) {
+        setInputWithUndo(res.text, 'Caracteres corregidos (' + res.totalFixed + ')', false);
+      } else {
+        showToast('Sin cambios aplicables');
+      }
+    }
+
+    function updateCharSuggestionBanner(raw) {
+      var bar = document.getElementById('viewer-char-suggestion');
+      if (!bar) return;
+      if (!raw || _largeTraceState.active || !MMF.transforms || !MMF.transforms.analyzeSuspiciousChars) {
+        bar.innerHTML = '';
+        bar.hidden = true;
+        return;
+      }
+      if (_dismissedCharSuggestionRaw === raw) {
+        bar.hidden = true;
+        return;
+      }
+      var report = MMF.transforms.analyzeSuspiciousChars(raw);
+      if (!report.hasIssues) {
+        _charSuggestionExpanded = false;
+        bar.innerHTML = '';
+        bar.hidden = true;
+        return;
+      }
+
+      var summaryParts = report.items.slice(0, 3).map(function (it) {
+        return it.label + ' (' + it.count + ')';
+      });
+      if (report.items.length > 3) summaryParts.push('+' + (report.items.length - 3) + ' más');
+
+      var detailsHtml = _charSuggestionExpanded
+        ? '<div class="char-sug-details">' +
+          report.items
+            .map(function (it) {
+              var chkAttr = it.defaultChecked ? ' checked' : '';
+              return (
+                '<label class="char-sug-item">' +
+                '<input type="checkbox" class="js-char-sug-chk" data-char-id="' + MMF.escapeHtml(it.id) + '"' + chkAttr + '>' +
+                '<span><strong>' + MMF.escapeHtml(it.label) + '</strong> · ' + MMF.escapeHtml(it.actionLabel) + '</span>' +
+                '<span class="char-sug-meta">' + it.count + ' · L' + it.firstLine + ':C' + it.firstCol + '</span>' +
+                '</label>'
+              );
+            })
+            .join('') +
+          '</div>'
+        : '';
+
+      bar.innerHTML =
+        '<div class="char-sug-main">' +
+        '<span class="char-sug-badge">Caracteres (' + report.totalCount + ')</span>' +
+        '<span class="char-sug-summary">Posibles caracteres incorrectos: ' + MMF.escapeHtml(summaryParts.join(', ')) + '</span>' +
+        '<span class="char-sug-actions">' +
+        '<button type="button" class="btn btn-xs js-char-sug-toggle">' + (_charSuggestionExpanded ? 'Ocultar' : 'Detalle') + '</button>' +
+        '<button type="button" class="btn btn-xs btn-primary js-char-sug-apply">Corregir</button>' +
+        '<button type="button" class="search-icon-btn js-char-sug-dismiss" title="Ocultar sugerencia" aria-label="Ocultar sugerencia">' + MMF.icons.close + '</button>' +
+        '</span>' +
+        '</div>' +
+        detailsHtml;
+      bar.hidden = false;
+
+      var toggleBtn = bar.querySelector('.js-char-sug-toggle');
+      if (toggleBtn) {
+        toggleBtn.addEventListener('click', function () {
+          _charSuggestionExpanded = !_charSuggestionExpanded;
+          updateCharSuggestionBanner(raw);
+        });
+      }
+
+      var applyBtn = bar.querySelector('.js-char-sug-apply');
+      if (applyBtn) {
+        applyBtn.addEventListener('click', function () {
+          var selectedIds = null;
+          if (_charSuggestionExpanded) {
+            selectedIds = [];
+            var chks = bar.querySelectorAll('.js-char-sug-chk');
+            for (var c = 0; c < chks.length; c++) {
+              if (chks[c].checked) selectedIds.push(chks[c].getAttribute('data-char-id'));
+            }
+          } else if (report.fixableCount === 0) {
+            selectedIds = report.items.map(function (x) { return x.id; });
+          }
+          var res = MMF.transforms.fixSuspiciousChars(raw, selectedIds);
+          if (!res.changed) {
+            showToast('Marca al menos una categoría para corregir');
+            return;
+          }
+          setInputWithUndo(res.text, 'Caracteres corregidos (' + res.totalFixed + ')', false);
+        });
+      }
+
+      var dismissBtn = bar.querySelector('.js-char-sug-dismiss');
+      if (dismissBtn) {
+        dismissBtn.addEventListener('click', function () {
+          _dismissedCharSuggestionRaw = raw;
+          bar.hidden = true;
+        });
+      }
     }
 
     function initContextMenuEvents() {
@@ -994,17 +1273,9 @@
       var val = inputEl.value;
       var start = inputEl.selectionStart || 0;
       var end = inputEl.selectionEnd || 0;
-      var line = 1;
-      var lastNl = -1;
-      var idx = 0;
-      while ((idx = val.indexOf('\n', idx)) !== -1 && idx < start) {
-        line += 1;
-        lastNl = idx;
-        idx += 1;
-      }
-      var col = lastNl === -1 ? start + 1 : start - lastNl;
+      var lc = MMF.lineColFromOffset(val, start);
       var sel = end > start ? ' · ' + (end - start) + ' sel.' : '';
-      el.textContent = 'Lín ' + line + ', Col ' + col + sel;
+      el.textContent = 'Lín ' + lc.line + ', Col ' + lc.col + sel;
     }
 
     function syncInputToNode(node) {
@@ -1046,6 +1317,43 @@
       });
     }
 
+    function updateInputPanelControls() {
+      var inputEl = document.getElementById('trace-input');
+      if (!inputEl) return;
+      var hasText = inputEl.value.length > 0;
+      var hasTrimmed = !!(hasText && inputEl.value.trim());
+
+      var trWrap = document.getElementById('input-transform-dropdown');
+      var clearBtn = document.getElementById('btn-clear');
+      var openBtn = document.getElementById('btn-input-open');
+      var pasteBtn = document.getElementById('btn-input-paste');
+      var emptyEl = document.getElementById('input-empty-state');
+      if (trWrap) trWrap.hidden = !hasText;
+      if (clearBtn) clearBtn.hidden = !hasText;
+      if (openBtn) openBtn.hidden = !hasText;
+      if (pasteBtn) pasteBtn.hidden = !hasText;
+      if (emptyEl) emptyEl.hidden = hasText;
+
+      var curTab = getActiveTab();
+      var willOpenNewTab =
+        hasTrimmed &&
+        ((curTab && curTab.locked) || (_prefs && _prefs.pasteInNewTab && _tabs.length < 8));
+      if (pasteBtn) {
+        pasteBtn.innerHTML = willOpenNewTab ? '<span class="paste-plus">+</span> Pegar' : 'Pegar';
+        pasteBtn.classList.toggle('is-new-tab', willOpenNewTab);
+        pasteBtn.title = willOpenNewTab
+          ? (curTab && curTab.locked
+            ? 'Pestaña protegida: pega el portapapeles en una pestaña nueva'
+            : 'Pegar del portapapeles en una pestaña nueva')
+          : 'Pegar del portapapeles';
+      }
+
+      var prefsBtn = document.getElementById('btn-input-prefs');
+      if (prefsBtn && _prefs) {
+        prefsBtn.classList.toggle('has-active-prefs', !!_prefs.autoCollapseOnPaste || !!_prefs.pasteInNewTab);
+      }
+    }
+
     function updateInputStats() {
       var inputEl = document.getElementById('trace-input');
       var el = document.getElementById('input-meta');
@@ -1055,6 +1363,7 @@
       el.textContent = lines + ' líneas · ' + MMF.formatBytes(text.length);
       updateInputGutter(lines);
       updateInputCursorStatus();
+      updateInputPanelControls();
     }
 
     function updateStatusBar() {
@@ -1106,7 +1415,10 @@
       if (_prefs) _prefs.syntaxTheme = val;
       document.documentElement.setAttribute('data-syntax', val);
       var sel = document.getElementById('syntax-theme-select');
-      if (sel && sel.value !== val) sel.value = val;
+      if (sel) {
+        if (sel.value !== val) sel.value = val;
+        if (MMF.syncCustomSelect) MMF.syncCustomSelect(sel);
+      }
     }
 
     function applyViewerDisplayPrefs() {
@@ -1153,6 +1465,7 @@
       if (editorWrap) editorWrap.classList.toggle('is-wrap', inWrap);
       if (inputEl) inputEl.setAttribute('wrap', inWrap ? 'soft' : 'off');
       if (inputWrapBtn) {
+        inputWrapBtn.innerHTML = MMF.icons.wrap + ' Wrap';
         inputWrapBtn.classList.toggle('is-active', inWrap);
         inputWrapBtn.title = inWrap ? 'Ajuste de línea activado en entrada' : 'Ajuste de línea desactivado en entrada (números visibles)';
       }
@@ -1183,8 +1496,12 @@
       rightBtn.classList.toggle('is-active', !_prefs.rightCollapsed);
       leftBtn.innerHTML = _prefs.leftCollapsed ? MMF.icons.panelLeftOff : MMF.icons.panelLeft;
       rightBtn.innerHTML = _prefs.rightCollapsed ? MMF.icons.panelRightOff : MMF.icons.panelRight;
-      leftBtn.title = _prefs.leftCollapsed ? 'Mostrar panel de entrada' : 'Ocultar panel de entrada';
+      leftBtn.title = _prefs.leftCollapsed ? 'Mostrar panel de entrada (Ctrl+B)' : 'Ocultar panel de entrada (Ctrl+B)';
       rightBtn.title = _prefs.rightCollapsed ? 'Mostrar panel de análisis' : 'Ocultar panel de análisis';
+      var expLeftReopen = document.getElementById('btn-expand-left');
+      var expRightReopen = document.getElementById('btn-expand-right');
+      if (expLeftReopen) expLeftReopen.hidden = !_prefs.leftCollapsed;
+      if (expRightReopen) expRightReopen.hidden = !_prefs.rightCollapsed;
       syncViewerFindAvailability();
     }
 
@@ -1268,11 +1585,12 @@
         var file = files[0];
         var reader = new FileReader();
         reader.onload = function (ev) {
-          inputEl.value = ev.target.result || '';
-          MMF.renderer.resetState();
-          updateInputStats();
-          processInput(true);
-          showToast('Archivo cargado: ' + file.name);
+          applyIncomingTrace(ev.target.result || '', {
+            label: 'Archivo cargado: ' + file.name,
+            suggestedTitle: file.name,
+            saveHist: true,
+            collapseOnPaste: true
+          });
         };
         reader.readAsText(file);
       });
@@ -1306,6 +1624,7 @@
 
       var _editingId = null;
       var _selectedId = null;
+      var _visibleEntries = [];
       var _filter = 'all';
       var _search = '';
 
@@ -1313,6 +1632,10 @@
         _editingId = null;
         renderHistoryModal();
         modal.classList.add('is-open');
+        if (searchInp) {
+          searchInp.focus();
+          searchInp.select();
+        }
       }
 
       function matchesFilter(entry) {
@@ -1346,27 +1669,27 @@
         }
         var cur = getActiveTab();
         var nextTitle = entry.title ? entry.title : 'Traza ' + (_tabs.length + 1);
-        if (cur && !cur.content.trim()) {
+        if (cur && !cur.content.trim() && !cur.locked) {
           cur.content = entry.content;
           if (entry.title) cur.title = entry.title;
           document.getElementById('trace-input').value = entry.content;
-          MMF.renderer.resetState();
+          resetTransientTabState();
+          setViewFilter('all', false);
           updateInputStats();
           processInput(false);
           renderTabsBar();
           persistTabsNow();
         } else if (_tabs.length < 8) {
-          var num = _tabs.length + 1;
-          while (_tabs.some(function (t) { return t.title === 'Traza ' + num; })) num++;
-          var finalTitle = entry.title ? entry.title : 'Traza ' + num;
-          var newId = nextTabId();
-          _tabs.push({ id: newId, title: finalTitle, content: entry.content, viewFilter: 'all' });
-          switchTraceTab(newId);
-          nextTitle = finalTitle;
+          var created = createTabWithContent(entry.content, entry.title, true);
+          if (created) nextTitle = created.title;
+        } else if (cur && cur.locked) {
+          showToast('Pestaña protegida (máximo 8 pestañas abiertas)');
+          return;
         } else {
           if (cur && entry.title) cur.title = entry.title;
           document.getElementById('trace-input').value = entry.content;
-          MMF.renderer.resetState();
+          resetTransientTabState();
+          setViewFilter('all', false);
           updateInputStats();
           processInput(false);
           syncActiveTabContent(false);
@@ -1376,11 +1699,29 @@
         showToast('Cargada en "' + nextTitle + '"');
       }
 
+      function selectHistoryEntryById(id, scrollIntoView) {
+        var found = _visibleEntries.find(function (x) { return x.id === id; });
+        if (!found) return;
+        _selectedId = found.id;
+        _editingId = null;
+
+        var rows = listEl.querySelectorAll('.history-item');
+        for (var i = 0; i < rows.length; i++) {
+          var isSel = rows[i].getAttribute('data-id') === _selectedId;
+          rows[i].classList.toggle('is-selected', isSel);
+          if (isSel && scrollIntoView) {
+            rows[i].scrollIntoView({ block: 'nearest' });
+          }
+        }
+        renderHistoryPreview(found);
+      }
+
       function renderHistoryModal() {
         var allEntries = MMF.storage.getHistory();
         var visible = allEntries.filter(function (it) {
           return matchesFilter(it) && matchesSearch(it);
         });
+        _visibleEntries = visible;
 
         if (countBadge) {
           if (allEntries.length === 0) {
@@ -1414,23 +1755,23 @@
             var selCls = it.id === _selectedId ? ' is-selected' : '';
             var pinCls = it.pinned ? ' is-pinned' : '';
             var rel = formatRelativeTime(it.timestamp);
-            var lineCnt = it.lines || (it.content ? it.content.split(/\r?\n/).length : 0);
+            var lineCnt = it.lines || (it.content ? MMF.countLines(it.content) : 0);
             var itemLabel = it.title || it.format || 'Sin título';
             var shortFmt = /^Mixto\b/i.test(it.format || '') ? 'Mixto' : (it.format || 'Texto');
+            var isOpenInTab = _tabs.some(function (t) { return t.content === it.content && t.content.trim(); });
             return (
-              '<div class="history-item' + selCls + pinCls + '" data-id="' + it.id + '">' +
+              '<div class="history-item' + selCls + pinCls + '" data-id="' + it.id + '" title="Doble clic para abrir en el visor">' +
               '<div class="history-item-main">' +
-              '<div class="history-item-title">' + MMF.escapeHtml(itemLabel) + '</div>' +
+              '<div class="history-item-title-row">' +
+              '<span class="history-item-title">' + MMF.escapeHtml(itemLabel) + '</span>' +
+              (isOpenInTab ? '<span class="history-open-pill">Abierta</span>' : '') +
+              '</div>' +
               '<div class="history-item-top">' +
               '<span class="mmf-inline-badge badge-info history-fmt-badge" title="' + MMF.escapeHtml(it.format || '') + '">' + MMF.escapeHtml(shortFmt) + '</span>' +
               '<span class="history-item-meta">' + MMF.escapeHtml(rel) + ' · ' + lineCnt + ' lín. · ' + MMF.formatBytes(it.bytes) + '</span>' +
               '</div>' +
               '</div>' +
-              '<div class="history-item-actions">' +
-              '<button type="button" class="btn btn-xs js-hist-to-a" data-id="' + it.id + '" title="Traza A">→ A</button>' +
-              '<button type="button" class="btn btn-xs js-hist-to-b" data-id="' + it.id + '" title="Traza B">→ B</button>' +
-              '<button type="button" class="btn btn-xs history-pin-btn' + pinCls + ' js-hist-pin" data-id="' + it.id + '" title="' + (it.pinned ? 'Desfijar' : 'Fijar') + '">' + (it.pinned ? MMF.icons.starFilled : MMF.icons.star) + '</button>' +
-              '</div>' +
+              '<button type="button" class="btn btn-xs btn-icon history-pin-btn' + pinCls + ' js-hist-pin" data-id="' + it.id + '" title="' + (it.pinned ? 'Desfijar' : 'Fijar') + '">' + (it.pinned ? MMF.icons.starFilled : MMF.icons.star) + '</button>' +
               '</div>'
             );
           })
@@ -1446,10 +1787,11 @@
         }
         var isEditing = _editingId === entry.id;
         var dt = new Date(entry.timestamp).toLocaleString();
-        var lineCount = entry.lines || entry.content.split(/\r?\n/).length;
+        var lineCount = entry.lines || MMF.countLines(entry.content);
+        var isOpenInTab = _tabs.some(function (t) { return t.content === entry.content && t.content.trim(); });
         var titleBlock = isEditing
           ? '<input type="text" class="input input-sm history-rename-input" data-id="' + entry.id + '" value="' + MMF.escapeHtml(entry.title || '') + '" placeholder="Nombre (Enter para guardar)">'
-          : '<div class="history-preview-title">' + MMF.escapeHtml(entry.title || entry.preview) + '</div>';
+          : '<div class="history-preview-title" title="Doble clic para renombrar">' + MMF.escapeHtml(entry.title || entry.preview) + '</div>';
 
         var codeSnippet = entry.content.length > 25000 ? entry.content.slice(0, 25000) + '\n…' : entry.content;
         var q = _search.trim();
@@ -1459,23 +1801,33 @@
 
         previewEl.innerHTML =
           '<div class="history-preview-head">' +
-          '<div class="history-preview-title-row">' + titleBlock + '</div>' +
+          '<div class="history-preview-top">' +
+          '<div class="history-preview-id">' +
+          titleBlock +
           '<div class="history-preview-meta">' +
           '<span class="mmf-inline-badge badge-info">' + MMF.escapeHtml(entry.format) + '</span>' +
           '<span>' + dt + '</span>' +
           '<span>' + lineCount + ' lín. · ' + MMF.formatBytes(entry.bytes) + '</span>' +
           '</div>' +
+          '</div>' +
+          '<div class="history-preview-tools">' +
+          '<button type="button" class="btn btn-xs btn-icon history-pin-btn' + (entry.pinned ? ' is-pinned' : '') + ' js-hist-pin" data-id="' + entry.id + '" title="' + (entry.pinned ? 'Desfijar favorita' : 'Fijar como favorita') + '">' + (entry.pinned ? MMF.icons.starFilled : MMF.icons.star) + '</button>' +
+          '<button type="button" class="btn btn-xs btn-icon js-hist-rename" data-id="' + entry.id + '" title="Renombrar">' + MMF.icons.edit + '</button>' +
+          '<button type="button" class="btn btn-xs btn-icon btn-danger js-del-hist" data-id="' + entry.id + '" title="Eliminar del historial">' + MMF.icons.trash + '</button>' +
+          '</div>' +
+          '</div>' +
           '<div class="history-preview-actions">' +
-          '<button type="button" class="btn btn-xs btn-primary js-prev-load" data-id="' + entry.id + '">Cargar</button>' +
+          '<button type="button" class="btn btn-xs btn-primary js-prev-load" data-id="' + entry.id + '">' + (isOpenInTab ? 'Ir a pestaña' : 'Abrir en pestaña') + '</button>' +
           '<button type="button" class="btn btn-xs js-prev-copy" data-id="' + entry.id + '">' + MMF.icons.copy + ' Copiar</button>' +
-          '<button type="button" class="btn btn-xs js-hist-to-a" data-id="' + entry.id + '">→ A</button>' +
-          '<button type="button" class="btn btn-xs js-hist-to-b" data-id="' + entry.id + '">→ B</button>' +
-          '<button type="button" class="btn btn-xs js-hist-rename" data-id="' + entry.id + '" title="Renombrar">' + MMF.icons.edit + '</button>' +
-          '<button type="button" class="btn btn-xs history-pin-btn' + (entry.pinned ? ' is-pinned' : '') + ' js-hist-pin" data-id="' + entry.id + '" title="' + (entry.pinned ? 'Desfijar' : 'Fijar') + '">' + (entry.pinned ? MMF.icons.starFilled : MMF.icons.star) + '</button>' +
-          '<button type="button" class="btn btn-xs btn-danger js-del-hist" data-id="' + entry.id + '" title="Eliminar">' + MMF.icons.trash + '</button>' +
+          '<div class="history-cmp-group">' +
+          '<span class="history-cmp-label">Comparar:</span>' +
+          '<button type="button" class="btn btn-xs js-hist-to-a" data-id="' + entry.id + '" title="Cargar como Traza A en el Comparador">Traza A</button>' +
+          '<button type="button" class="btn btn-xs js-hist-to-b" data-id="' + entry.id + '" title="Cargar como Traza B en el Comparador">Traza B</button>' +
           '</div>' +
           '</div>' +
-          '<pre class="history-preview-code">' + codeHtml + '</pre>';
+          '</div>' +
+          '<pre class="history-preview-code">' + codeHtml + '</pre>' +
+          '<div class="history-preview-foot">Doble clic en la lista o Enter para abrir · ↑↓ navegar</div>';
 
         if (isEditing) {
           var renameInp = previewEl.querySelector('.history-rename-input');
@@ -1575,9 +1927,7 @@
         if (handleHistoryContainerAction(e)) return;
         var item = e.target.closest('.history-item');
         if (item) {
-          _selectedId = item.getAttribute('data-id');
-          _editingId = null;
-          renderHistoryModal();
+          selectHistoryEntryById(item.getAttribute('data-id'), false);
         }
       });
 
@@ -1592,6 +1942,36 @@
 
       previewEl.addEventListener('click', function (e) {
         handleHistoryContainerAction(e);
+      });
+
+      previewEl.addEventListener('dblclick', function (e) {
+        if (e.target.closest('.history-preview-title') && _selectedId) {
+          _editingId = _selectedId;
+          renderHistoryModal();
+        }
+      });
+
+      modal.addEventListener('keydown', function (e) {
+        if (!modal.classList.contains('is-open')) return;
+        var ae = document.activeElement;
+        if (ae && ae.classList && ae.classList.contains('history-rename-input')) return;
+        if (_visibleEntries.length === 0) return;
+
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          var curIdx = _visibleEntries.findIndex(function (x) { return x.id === _selectedId; });
+          if (curIdx === -1) curIdx = 0;
+          var nextIdx = e.key === 'ArrowDown'
+            ? (curIdx + 1) % _visibleEntries.length
+            : (curIdx - 1 + _visibleEntries.length) % _visibleEntries.length;
+          selectHistoryEntryById(_visibleEntries[nextIdx].id, true);
+        } else if (e.key === 'Enter' && (!ae || ae.tagName !== 'BUTTON')) {
+          var sel = _visibleEntries.find(function (x) { return x.id === _selectedId; });
+          if (sel) {
+            e.preventDefault();
+            loadEntryIntoWorkspace(sel);
+          }
+        }
       });
 
       if (searchInp) {
@@ -1666,37 +2046,60 @@
       var optionsBtn = document.getElementById('btn-diff-options');
       var optionsBadge = document.getElementById('diff-options-badge');
       var chkOnlyChanges = document.getElementById('diff-opt-only-changes');
+      var wrapBtn = document.getElementById('btn-diff-wrap');
       var chkSortKeys = document.getElementById('diff-opt-sort-keys');
+      var chkSmartMatch = document.getElementById('diff-opt-smart-match');
       var chkFmt = document.getElementById('diff-opt-format');
       var chkTs = document.getElementById('diff-opt-ts');
       var chkUuid = document.getElementById('diff-opt-uuid');
       var chkWs = document.getElementById('diff-opt-ws');
       var chkCase = document.getElementById('diff-opt-case');
+      var chkXmlAttrs = document.getElementById('diff-opt-xml-attrs');
+      var chkXmlNs = document.getElementById('diff-opt-xml-ns');
       var ignoreFieldsInp = document.getElementById('diff-opt-ignore-fields');
+      var ignoreRegexInp = document.getElementById('diff-opt-ignore-regex');
+      var regexErrEl = document.getElementById('diff-regex-err');
+      var blocksDropEl = document.getElementById('diff-blocks-dropdown');
+      var blocksMenuEl = document.getElementById('diff-blocks-menu');
+      var exportDropEl = document.getElementById('diff-export-dropdown');
+      var expTextBtn = document.getElementById('btn-diff-exp-text');
+      var expMdBtn = document.getElementById('btn-diff-exp-md');
+      var expCsvBtn = document.getElementById('btn-diff-exp-csv');
+      var expHtmlBtn = document.getElementById('btn-diff-exp-html');
       var outEl = document.getElementById('diff-output');
       var minimapEl = document.getElementById('diff-minimap');
       var statsEl = document.getElementById('diff-stats');
       var navCountEl = document.getElementById('diff-nav-count');
       var swapBtn = document.getElementById('btn-diff-swap');
-      var copyChangesBtn = document.getElementById('btn-diff-copy-changes');
+      var clearABtn = document.getElementById('btn-diff-clear-a');
+      var clearBBtn = document.getElementById('btn-diff-clear-b');
+      var optFootEl = document.getElementById('diff-opt-foot');
+      var resetRulesBtn = document.getElementById('btn-diff-reset-rules');
+      var navGroupEl = document.getElementById('diff-nav-group');
       var diffSearchIcon = document.getElementById('diff-search-icon');
       var diffSearchInp = document.getElementById('diff-search-input');
       var diffSearchCountEl = document.getElementById('diff-search-count');
       var viewBtns = modal.querySelectorAll('.diff-view-btn');
 
       if (swapBtn) swapBtn.innerHTML = MMF.icons.swap + ' A ↔ B';
-      if (copyChangesBtn) copyChangesBtn.innerHTML = MMF.icons.copy + ' Copiar cambios';
+      if (clearABtn) clearABtn.innerHTML = MMF.icons.trash;
+      if (clearBBtn) clearBBtn.innerHTML = MMF.icons.trash;
       if (diffSearchIcon) diffSearchIcon.innerHTML = MMF.icons.search;
       if (optionsBtn) {
         var optCaret = optionsBtn.querySelector('.dropdown-caret');
         optionsBtn.insertAdjacentHTML('afterbegin', MMF.icons.sliders + ' ');
-        if (!optCaret) optionsBtn.innerHTML = MMF.icons.sliders + ' Opciones <span id="diff-options-badge" class="tab-badge"></span> <span class="dropdown-caret">▾</span>';
+        if (!optCaret) optionsBtn.innerHTML = MMF.icons.sliders + ' Reglas <span id="diff-options-badge" class="tab-badge"></span> <span class="dropdown-caret">▾</span>';
         optionsBadge = document.getElementById('diff-options-badge');
       }
       if (fullscreenBtn) fullscreenBtn.innerHTML = MMF.icons.maximize;
       wireDropdown('btn-diff-options', 'diff-options-menu');
+      wireDropdown('btn-diff-export', 'diff-export-menu');
+      wireDropdown('btn-diff-blocks', 'diff-blocks-menu');
 
       var _viewMode = 'lines';
+      var _typeFilter = null;
+      var _diffWrap = true;
+      var _cachedBlocks = [];
       var _expandedSkips = new Set();
       var _isFullscreen = false;
       var _changeRowIds = [];
@@ -1717,7 +2120,7 @@
       }
 
       function syncPillStates() {
-        var chks = [chkOnlyChanges, chkSortKeys, chkFmt, chkTs, chkUuid, chkWs, chkCase];
+        var chks = [chkOnlyChanges, chkSortKeys, chkSmartMatch, chkFmt, chkTs, chkUuid, chkWs, chkCase, chkXmlAttrs, chkXmlNs];
         for (var i = 0; i < chks.length; i++) {
           var pill = chks[i] && chks[i].closest('.chk-pill');
           if (pill) pill.classList.toggle('is-checked', chks[i].checked);
@@ -1728,20 +2131,133 @@
         if (!optionsBadge) return;
         var count = 0;
         if (chkSortKeys && chkSortKeys.checked) count += 1;
+        if (chkSmartMatch && !chkSmartMatch.checked) count += 1;
         if (chkTs && chkTs.checked) count += 1;
         if (chkUuid && chkUuid.checked) count += 1;
         if (chkWs && chkWs.checked) count += 1;
         if (chkCase && chkCase.checked) count += 1;
+        if (chkXmlAttrs && chkXmlAttrs.checked) count += 1;
+        if (chkXmlNs && chkXmlNs.checked) count += 1;
         if (chkFmt && !chkFmt.checked) count += 1;
         if (ignoreFieldsInp && ignoreFieldsInp.value.trim()) count += 1;
+        if (ignoreRegexInp && ignoreRegexInp.value.trim()) count += 1;
         optionsBadge.textContent = count > 0 ? String(count) : '';
         optionsBadge.style.display = count > 0 ? 'inline-flex' : 'none';
+        if (optFootEl) optFootEl.hidden = count === 0;
+      }
+
+      if (resetRulesBtn) {
+        resetRulesBtn.addEventListener('click', function () {
+          if (chkFmt) chkFmt.checked = true;
+          if (chkSortKeys) chkSortKeys.checked = false;
+          if (chkSmartMatch) chkSmartMatch.checked = true;
+          if (chkTs) chkTs.checked = false;
+          if (chkUuid) chkUuid.checked = false;
+          if (chkWs) chkWs.checked = false;
+          if (chkCase) chkCase.checked = false;
+          if (chkXmlAttrs) chkXmlAttrs.checked = false;
+          if (chkXmlNs) chkXmlNs.checked = false;
+          if (ignoreFieldsInp) ignoreFieldsInp.value = '';
+          if (ignoreRegexInp) ignoreRegexInp.value = '';
+          if (regexErrEl) { regexErrEl.hidden = true; regexErrEl.textContent = ''; }
+          runDiff(false);
+          showToast('Reglas restablecidas');
+        });
+      }
+
+      if (wrapBtn) {
+        wrapBtn.addEventListener('click', function () {
+          _diffWrap = !_diffWrap;
+          wrapBtn.classList.toggle('is-active', _diffWrap);
+          outEl.classList.toggle('is-nowrap', !_diffWrap);
+        });
+      }
+
+      function refreshDiffBlocksMenu() {
+        if (!blocksDropEl || !blocksMenuEl) return;
+        var cur = document.getElementById('trace-input').value;
+        _cachedBlocks = cur && cur.trim() ? MMF.diff.extractComparableBlocks(cur) : [];
+        if (_cachedBlocks.length < 2) {
+          blocksDropEl.hidden = true;
+          blocksMenuEl.innerHTML = '';
+          return;
+        }
+        blocksDropEl.hidden = false;
+        var html = '<div class="dropdown-group-title">Bloques en la traza activa</div>';
+        if (_cachedBlocks.length >= 2) {
+          var maxPairs = Math.min(3, _cachedBlocks.length - 1);
+          html += '<div class="diff-block-pairs">';
+          for (var p = 0; p < maxPairs; p++) {
+            html +=
+              '<button type="button" class="btn btn-xs js-diff-blk-pair" data-a="' + p + '" data-b="' + (p + 1) + '">' +
+              MMF.escapeHtml(_cachedBlocks[p].shortLabel) + ' ↔ ' + MMF.escapeHtml(_cachedBlocks[p + 1].shortLabel) +
+              '</button>';
+          }
+          html += '</div><div class="dropdown-sep"></div>';
+        }
+        for (var i = 0; i < _cachedBlocks.length; i++) {
+          var b = _cachedBlocks[i];
+          html +=
+            '<div class="diff-block-row">' +
+            '<div class="diff-block-info" title="' + MMF.escapeHtml(b.label) + '">' +
+            '<span class="diff-block-name">' + MMF.escapeHtml(b.label) + '</span>' +
+            '<span class="diff-block-meta">' + b.lines + ' lín.</span>' +
+            '</div>' +
+            '<div class="diff-block-btns">' +
+            '<button type="button" class="btn btn-xs js-diff-blk-load" data-side="a" data-idx="' + i + '" title="Cargar en Traza A">A</button>' +
+            '<button type="button" class="btn btn-xs js-diff-blk-load" data-side="b" data-idx="' + i + '" title="Cargar en Traza B">B</button>' +
+            '</div>' +
+            '</div>';
+        }
+        blocksMenuEl.innerHTML = html;
+      }
+
+      if (blocksMenuEl) {
+        blocksMenuEl.addEventListener('click', function (e) {
+          var pairBtn = e.target.closest('.js-diff-blk-pair');
+          if (pairBtn) {
+            var ia = parseInt(pairBtn.getAttribute('data-a'), 10);
+            var ib = parseInt(pairBtn.getAttribute('data-b'), 10);
+            var ba = _cachedBlocks[ia];
+            var bb = _cachedBlocks[ib];
+            if (ba && bb) {
+              textA.value = ba.content;
+              textB.value = bb.content;
+              _labelA = ba.shortLabel;
+              _labelB = bb.shortLabel;
+              closeAllDropdowns();
+              updateDiffHeaders();
+              runDiff(false);
+              showToast('Comparando ' + ba.shortLabel + ' ↔ ' + bb.shortLabel);
+            }
+            return;
+          }
+          var loadBtn = e.target.closest('.js-diff-blk-load');
+          if (loadBtn) {
+            var idx = parseInt(loadBtn.getAttribute('data-idx'), 10);
+            var side = loadBtn.getAttribute('data-side');
+            var blk = _cachedBlocks[idx];
+            if (blk) {
+              if (side === 'b') {
+                textB.value = blk.content;
+                _labelB = blk.shortLabel;
+              } else {
+                textA.value = blk.content;
+                _labelA = blk.shortLabel;
+              }
+              closeAllDropdowns();
+              updateDiffHeaders();
+              runDiff(false);
+              showToast('Cargado ' + blk.shortLabel + ' en Traza ' + (side === 'b' ? 'B' : 'A'));
+            }
+          }
+        });
       }
 
       function updateInputMetas() {
         function fmtMeta(raw) {
           if (!raw || !raw.trim()) return '';
-          var lines = raw.split(/\r\n|\r|\n/).length;
+          var lines = MMF.countLines(raw);
           return '· ' + lines + ' lín. · ' + MMF.formatBytes(raw.length);
         }
         if (metaA) metaA.textContent = fmtMeta(textA.value);
@@ -1769,10 +2285,12 @@
         if (histSelA) {
           histSelA.innerHTML = optsHtml;
           histSelA.value = '';
+          if (MMF.syncCustomSelect) MMF.syncCustomSelect(histSelA);
         }
         if (histSelB) {
           histSelB.innerHTML = optsHtml;
           histSelB.value = '';
+          if (MMF.syncCustomSelect) MMF.syncCustomSelect(histSelB);
         }
       }
 
@@ -1780,11 +2298,15 @@
         return {
           formatBeforeDiff: chkFmt ? chkFmt.checked : true,
           sortKeys: chkSortKeys && chkSortKeys.checked,
+          smartMatchLists: chkSmartMatch ? chkSmartMatch.checked : true,
           ignoreTimestamps: chkTs && chkTs.checked,
           ignoreUuids: chkUuid && chkUuid.checked,
           ignoreWhitespace: chkWs && chkWs.checked,
           ignoreCase: chkCase && chkCase.checked,
+          ignoreXmlAttrs: chkXmlAttrs && chkXmlAttrs.checked,
+          ignoreXmlNs: chkXmlNs && chkXmlNs.checked,
           ignoreFields: ignoreFieldsInp ? ignoreFieldsInp.value : '',
+          ignoreRegex: ignoreRegexInp ? ignoreRegexInp.value : '',
           indent: typeof _prefs.indent === 'string' ? _prefs.indent : '  '
         };
       }
@@ -1792,17 +2314,68 @@
       function getActiveFilterSummary() {
         var tags = [];
         if (chkSortKeys && chkSortKeys.checked) tags.push('Ordenar A-Z');
+        if (chkSmartMatch && !chkSmartMatch.checked) tags.push('Sin emparejado por clave');
         if (chkTs && chkTs.checked) tags.push('Sin fechas');
         if (chkUuid && chkUuid.checked) tags.push('Sin UUIDs');
         if (chkWs && chkWs.checked) tags.push('Sin espacios');
         if (chkCase && chkCase.checked) tags.push('Sin mayús.');
+        if (chkXmlAttrs && chkXmlAttrs.checked) tags.push('Sin @');
+        if (chkXmlNs && chkXmlNs.checked) tags.push('Sin ns:');
         if (ignoreFieldsInp && ignoreFieldsInp.value.trim()) tags.push('Campos excluidos');
+        if (ignoreRegexInp && ignoreRegexInp.value.trim()) tags.push('Regex activa');
         return tags.length > 0 ? tags.join(' · ') : '';
       }
 
+      function updateRegexErrorBanner(errMsg) {
+        if (!regexErrEl) return;
+        if (errMsg) {
+          regexErrEl.textContent = 'Regex inválida: ' + errMsg;
+          regexErrEl.hidden = false;
+        } else {
+          regexErrEl.textContent = '';
+          regexErrEl.hidden = true;
+        }
+      }
+
+      function renderTruncBanner(trunc) {
+        if (!trunc) return '';
+        var over = [];
+        if (trunc.leftTotal > trunc.limit) over.push('A: ' + trunc.leftTotal + ' lín.');
+        if (trunc.rightTotal > trunc.limit) over.push('B: ' + trunc.rightTotal + ' lín.');
+        return (
+          '<div class="diff-trunc-banner">' +
+          'Mostrando las primeras <strong>' + trunc.limit + '</strong> líneas por lado (' +
+          MMF.escapeHtml(over.join(' · ')) +
+          '). Usa <strong>Por campos</strong> o <strong>Bloques ▾</strong> para comparar el resto con precisión.' +
+          '</div>'
+        );
+      }
+
+      function renderFilteredEmptyBanner() {
+        var labels = {
+          equal: 'iguales',
+          modified: 'modificadas',
+          added: 'añadidas',
+          removed: 'eliminadas'
+        };
+        return (
+          '<div class="diff-identical-banner diff-filter-empty">' +
+          '<div class="diff-identical-title">Sin filas ' + MMF.escapeHtml(labels[_typeFilter] || '') + '</div>' +
+          '<button type="button" class="btn btn-xs js-diff-clear-filter" style="margin-top:8px;">Mostrar todo</button>' +
+          '</div>'
+        );
+      }
+
       function collapseContextRows(rows) {
-        if (!chkOnlyChanges.checked) return rows;
-        var ctx = 2;
+        if (_typeFilter) {
+          return rows.filter(function (r) { return r.type === _typeFilter; });
+        }
+        var onlyChg = chkOnlyChanges.checked;
+        var autoCollapse = !onlyChg && rows.length > 40;
+        if (!onlyChg && !autoCollapse) return rows;
+
+        var ctx = 3;
+        var minSkip = onlyChg ? 1 : 12;
         var keep = new Array(rows.length);
         for (var i = 0; i < rows.length; i++) {
           if (rows[i].type !== 'equal') {
@@ -1818,7 +2391,7 @@
         function flushSkip() {
           if (skipItems.length === 0) return;
           var sKey = 'sk_' + skipStart + '_' + (skipStart + skipItems.length);
-          if (_expandedSkips.has(sKey)) {
+          if (_expandedSkips.has(sKey) || skipItems.length < minSkip) {
             for (var s = 0; s < skipItems.length; s++) out.push(skipItems[s]);
           } else {
             out.push({ type: 'skip', count: skipItems.length, key: sKey });
@@ -1876,6 +2449,33 @@
         );
       }
 
+      function renderStatsButtons(s) {
+        var eq = s ? (s.equal || 0) : 0;
+        var mod = s ? (s.modified || 0) : 0;
+        var add = s ? (s.added || 0) : 0;
+        var rem = s ? (s.removed || 0) : 0;
+        statsEl.classList.toggle('has-filter', !!_typeFilter);
+        return (
+          '<button type="button" class="diff-stat-pill diff-stat-eq' + (_typeFilter === 'equal' ? ' is-active' : '') + '" data-stat-filter="equal" title="Filtrar solo iguales">= ' + eq + '</button>' +
+          '<button type="button" class="diff-stat-pill diff-stat-mod' + (_typeFilter === 'modified' ? ' is-active' : '') + '" data-stat-filter="modified" title="Filtrar solo modificadas">~ ' + mod + '</button>' +
+          '<button type="button" class="diff-stat-pill diff-stat-add' + (_typeFilter === 'added' ? ' is-active' : '') + '" data-stat-filter="added" title="Filtrar solo añadidas">+' + add + '</button>' +
+          '<button type="button" class="diff-stat-pill diff-stat-rem' + (_typeFilter === 'removed' ? ' is-active' : '') + '" data-stat-filter="removed" title="Filtrar solo eliminadas">-' + rem + '</button>'
+        );
+      }
+
+      function renderCurrentResultView() {
+        _changeRowIds = [];
+        _activeChangeIdx = -1;
+        if (_viewMode === 'fields') {
+          if (_lastFieldDiff) renderFieldDiffView(_lastFieldDiff);
+          return;
+        }
+        if (_lastLineDiff) {
+          if (_viewMode === 'unified') renderUnifiedDiffView(_lastLineDiff);
+          else renderLineDiffView(_lastLineDiff);
+        }
+      }
+
       function runDiff(keepExpandedSkips) {
         if (!keepExpandedSkips) {
           _expandedSkips.clear();
@@ -1892,12 +2492,12 @@
         if (!hasAnyInput) {
           _lastLineDiff = null;
           _lastFieldDiff = null;
-          statsEl.innerHTML =
-            '<span class="diff-stat-pill diff-stat-eq">= 0</span>' +
-            '<span class="diff-stat-pill diff-stat-mod">~ 0</span>' +
-            '<span class="diff-stat-pill diff-stat-add">+0</span>' +
-            '<span class="diff-stat-pill diff-stat-rem">-0</span>';
+          _typeFilter = null;
+          updateRegexErrorBanner(null);
+          statsEl.innerHTML = renderStatsButtons(null);
           navCountEl.textContent = '0/0';
+          if (navGroupEl) navGroupEl.hidden = true;
+          if (exportDropEl) exportDropEl.hidden = true;
           outEl.innerHTML = '<div class="panel-empty" style="padding:28px;text-align:center;">Pega dos trazas para comparar</div>';
           renderMinimap([]);
           applyDiffSearch(false);
@@ -1907,21 +2507,35 @@
         if (_viewMode === 'fields') {
           var fRes = MMF.diff.computeFieldDiff(textA.value, textB.value, opts);
           _lastFieldDiff = fRes;
+          updateRegexErrorBanner(fRes.regexError);
           renderFieldDiffView(fRes);
           return;
         }
 
         var res = MMF.diff.computeDiff(textA.value, textB.value, opts);
         _lastLineDiff = res;
-        renderLineDiffView(res);
+        updateRegexErrorBanner(res.regexError);
+        if (_viewMode === 'unified') {
+          renderUnifiedDiffView(res);
+        } else {
+          renderLineDiffView(res);
+        }
       }
 
       function updateStatsPills(s) {
-        statsEl.innerHTML =
-          '<span class="diff-stat-pill diff-stat-eq">= ' + s.equal + '</span>' +
-          '<span class="diff-stat-pill diff-stat-mod">~ ' + s.modified + '</span>' +
-          '<span class="diff-stat-pill diff-stat-add">+' + s.added + '</span>' +
-          '<span class="diff-stat-pill diff-stat-rem">-' + s.removed + '</span>';
+        var totalChg = (s.modified || 0) + (s.added || 0) + (s.removed || 0);
+        if (exportDropEl) exportDropEl.hidden = totalChg === 0;
+        statsEl.innerHTML = renderStatsButtons(s);
+      }
+
+      if (statsEl) {
+        statsEl.addEventListener('click', function (e) {
+          var pill = e.target.closest('[data-stat-filter]');
+          if (!pill) return;
+          var kind = pill.getAttribute('data-stat-filter');
+          _typeFilter = _typeFilter === kind ? null : kind;
+          renderCurrentResultView();
+        });
       }
 
       function renderLineDiffView(res) {
@@ -1929,9 +2543,19 @@
         var visibleRows = collapseContextRows(res.rows);
         var totalChanges = res.stats.modified + res.stats.added + res.stats.removed;
 
-        if (chkOnlyChanges.checked && totalChanges === 0) {
+        if (_typeFilter && visibleRows.length === 0) {
           navCountEl.textContent = '0/0';
-          outEl.innerHTML = renderIdenticalBanner();
+          if (navGroupEl) navGroupEl.hidden = true;
+          outEl.innerHTML = renderTruncBanner(res.truncated) + renderFilteredEmptyBanner();
+          renderMinimap([]);
+          applyDiffSearch(false);
+          return;
+        }
+
+        if (chkOnlyChanges.checked && !_typeFilter && totalChanges === 0) {
+          navCountEl.textContent = '0/0';
+          if (navGroupEl) navGroupEl.hidden = true;
+          outEl.innerHTML = renderTruncBanner(res.truncated) + renderIdenticalBanner();
           renderMinimap([]);
           applyDiffSearch(false);
           return;
@@ -1959,16 +2583,17 @@
             return (
               '<tr' + rowIdAttr + ' class="diff-row diff-' + r.type + '">' +
               '<td class="diff-ln">' + (r.leftLine || '') + '</td>' +
-              '<td class="diff-code diff-left">' + lHtml + '</td>' +
+              '<td class="diff-code diff-left" title="Doble clic para copiar línea">' + lHtml + '</td>' +
               '<td class="diff-sym">' + sym + '</td>' +
               '<td class="diff-ln">' + (r.rightLine || '') + '</td>' +
-              '<td class="diff-code diff-right">' + rHtml + '</td>' +
+              '<td class="diff-code diff-right" title="Doble clic para copiar línea">' + rHtml + '</td>' +
               '</tr>'
             );
           })
           .join('');
 
         outEl.innerHTML =
+          renderTruncBanner(res.truncated) +
           '<table class="diff-table">' +
           '<thead><tr><th style="width:38px;">A</th><th style="width:calc(50% - 49px);">Traza A · ' + MMF.escapeHtml(_labelA) + '</th><th style="width:22px;"></th><th style="width:38px;">B</th><th style="width:calc(50% - 49px);">Traza B · ' + MMF.escapeHtml(_labelB) + '</th></tr></thead>' +
           '<tbody>' + bodyHtml + '</tbody>' +
@@ -1980,22 +2605,127 @@
         applyDiffSearch(false);
       }
 
+      function renderUnifiedDiffView(res) {
+        updateStatsPills(res.stats);
+        var visibleRows = collapseContextRows(res.rows);
+        var totalChanges = res.stats.modified + res.stats.added + res.stats.removed;
+
+        if (_typeFilter && visibleRows.length === 0) {
+          navCountEl.textContent = '0/0';
+          if (navGroupEl) navGroupEl.hidden = true;
+          outEl.innerHTML = renderTruncBanner(res.truncated) + renderFilteredEmptyBanner();
+          renderMinimap([]);
+          applyDiffSearch(false);
+          return;
+        }
+
+        if (chkOnlyChanges.checked && !_typeFilter && totalChanges === 0) {
+          navCountEl.textContent = '0/0';
+          if (navGroupEl) navGroupEl.hidden = true;
+          outEl.innerHTML = renderTruncBanner(res.truncated) + renderIdenticalBanner();
+          renderMinimap([]);
+          applyDiffSearch(false);
+          return;
+        }
+
+        var changeIdxCounter = 0;
+        var minimapSource = [];
+        var parts = [];
+        for (var i = 0; i < visibleRows.length; i++) {
+          var r = visibleRows[i];
+          if (r.type === 'skip') {
+            minimapSource.push(r);
+            parts.push('<tr class="diff-skip-row" data-skip-key="' + r.key + '" title="Clic para expandir estas ' + r.count + ' líneas"><td colspan="4">··· ' + r.count + ' líneas iguales ocultas (clic para mostrar) ···</td></tr>');
+            continue;
+          }
+          if (r.type === 'modified') {
+            var cid = 'diff_chg_' + changeIdxCounter;
+            changeIdxCounter += 1;
+            _changeRowIds.push(cid);
+            minimapSource.push(r);
+            var lHtml = r.inlineLeft ? renderInlineTokens(r.inlineLeft, 'rem') : MMF.escapeHtml(r.leftText);
+            var rHtml = r.inlineRight ? renderInlineTokens(r.inlineRight, 'add') : MMF.escapeHtml(r.rightText);
+            parts.push(
+              '<tr id="' + cid + '" class="diff-row diff-removed diff-unified-mod-rem">' +
+              '<td class="diff-ln">' + (r.leftLine || '') + '</td>' +
+              '<td class="diff-ln"></td>' +
+              '<td class="diff-sym">-</td>' +
+              '<td class="diff-code" title="Doble clic para copiar línea">' + lHtml + '</td>' +
+              '</tr>' +
+              '<tr class="diff-row diff-added diff-unified-mod-add">' +
+              '<td class="diff-ln"></td>' +
+              '<td class="diff-ln">' + (r.rightLine || '') + '</td>' +
+              '<td class="diff-sym">+</td>' +
+              '<td class="diff-code" title="Doble clic para copiar línea">' + rHtml + '</td>' +
+              '</tr>'
+            );
+            continue;
+          }
+          var rowIdAttr = '';
+          if (r.type !== 'equal') {
+            var cid2 = 'diff_chg_' + changeIdxCounter;
+            changeIdxCounter += 1;
+            _changeRowIds.push(cid2);
+            rowIdAttr = ' id="' + cid2 + '"';
+          }
+          minimapSource.push(r);
+          var sym = r.type === 'added' ? '+' : r.type === 'removed' ? '-' : '';
+          var codeText = r.type === 'added' ? r.rightText : r.leftText;
+          var extraCls = r.type === 'added' ? ' diff-unified-mod-add' : r.type === 'removed' ? ' diff-unified-mod-rem' : '';
+          parts.push(
+            '<tr' + rowIdAttr + ' class="diff-row diff-' + r.type + extraCls + '">' +
+            '<td class="diff-ln">' + (r.leftLine || '') + '</td>' +
+            '<td class="diff-ln">' + (r.rightLine || '') + '</td>' +
+            '<td class="diff-sym">' + sym + '</td>' +
+            '<td class="diff-code" title="Doble clic para copiar línea">' + MMF.escapeHtml(codeText) + '</td>' +
+            '</tr>'
+          );
+        }
+
+        outEl.innerHTML =
+          renderTruncBanner(res.truncated) +
+          '<table class="diff-table diff-unified-table">' +
+          '<thead><tr><th style="width:38px;">A</th><th style="width:38px;">B</th><th style="width:22px;">±</th><th>' +
+          MMF.escapeHtml(_labelA) + ' → ' + MMF.escapeHtml(_labelB) + '</th></tr></thead>' +
+          '<tbody>' + parts.join('') + '</tbody>' +
+          '</table>';
+
+        renderMinimap(minimapSource);
+        _activeChangeIdx = _changeRowIds.length > 0 ? 0 : -1;
+        updateChangeFocus(false);
+        applyDiffSearch(false);
+      }
+
       function renderFieldDiffView(fRes) {
         updateStatsPills(fRes.stats);
-        var rows = chkOnlyChanges.checked
-          ? fRes.rows.filter(function (r) { return r.type !== 'equal'; })
-          : fRes.rows;
+        var rows = fRes.rows;
+        if (_typeFilter) {
+          rows = rows.filter(function (r) { return r.type === _typeFilter; });
+        } else if (chkOnlyChanges.checked) {
+          rows = rows.filter(function (r) { return r.type !== 'equal'; });
+        }
 
         if (fRes.rows.length === 0) {
           navCountEl.textContent = '0/0';
+          if (navGroupEl) navGroupEl.hidden = true;
           outEl.innerHTML = '<div class="panel-empty" style="padding:24px;text-align:center;">Sin campos comparables</div>';
           renderMinimap([]);
           applyDiffSearch(false);
           return;
         }
 
-        if (chkOnlyChanges.checked && rows.length === 0) {
+        if (_typeFilter && rows.length === 0) {
           navCountEl.textContent = '0/0';
+          if (navGroupEl) navGroupEl.hidden = true;
+          outEl.innerHTML = renderFilteredEmptyBanner();
+          renderMinimap([]);
+          applyDiffSearch(false);
+          return;
+        }
+
+        if (chkOnlyChanges.checked && !_typeFilter && rows.length === 0) {
+          navCountEl.textContent = '0/0';
+          if (navGroupEl) navGroupEl.hidden = true;
           outEl.innerHTML = renderIdenticalBanner();
           renderMinimap([]);
           applyDiffSearch(false);
@@ -2015,15 +2745,22 @@
             }
             var lHtml = r.inlineLeft ? renderInlineTokens(r.inlineLeft, 'rem') : MMF.escapeHtml(r.leftValue);
             var rHtml = r.inlineRight ? renderInlineTokens(r.inlineRight, 'add') : MMF.escapeHtml(r.rightValue);
+            var deltaHtml = r.delta
+              ? ' <span class="diff-delta-badge is-' + r.delta.sign + '" title="Diferencia numérica">' + MMF.escapeHtml(r.delta.formatted) + '</span>'
+              : '';
+            var cleanIgnoreKey = String(r.key || '').replace(/^@/, '');
             return (
               '<tr' + rowIdAttr + ' class="diff-row diff-' + r.type + '">' +
               '<td class="diff-sym">' + sym + '</td>' +
               '<td class="diff-field-key-cell" title="' + MMF.escapeHtml(r.path) + '">' +
-              '<div class="diff-field-key-name">' + MMF.escapeHtml(r.key) + '</div>' +
+              '<div class="diff-field-key-head">' +
+              '<span class="diff-field-key-name">' + MMF.escapeHtml(r.key) + '</span>' +
+              '<button type="button" class="diff-ignore-field-btn" data-ignore-key="' + MMF.escapeHtml(cleanIgnoreKey) + '" title="Ignorar este campo">Ignorar</button>' +
+              '</div>' +
               '<div class="diff-field-path">' + MMF.escapeHtml(r.path) + '</div>' +
               '</td>' +
               '<td class="diff-code diff-left diff-field-val" data-copy-val="' + MMF.escapeHtml(r.leftValue) + '" title="Clic para copiar valor A">' + lHtml + '</td>' +
-              '<td class="diff-code diff-right diff-field-val" data-copy-val="' + MMF.escapeHtml(r.rightValue) + '" title="Clic para copiar valor B">' + rHtml + '</td>' +
+              '<td class="diff-code diff-right diff-field-val" data-copy-val="' + MMF.escapeHtml(r.rightValue) + '" title="Clic para copiar valor B">' + rHtml + deltaHtml + '</td>' +
               '</tr>'
             );
           })
@@ -2106,8 +2843,10 @@
 
         if (_changeRowIds.length === 0 || _activeChangeIdx < 0) {
           navCountEl.textContent = '0/0';
+          if (navGroupEl) navGroupEl.hidden = true;
           return;
         }
+        if (navGroupEl) navGroupEl.hidden = false;
         navCountEl.textContent = (_activeChangeIdx + 1) + '/' + _changeRowIds.length;
         var target = document.getElementById(_changeRowIds[_activeChangeIdx]);
         if (target) {
@@ -2179,6 +2918,7 @@
         selEl.addEventListener('change', function () {
           var val = this.value;
           this.value = '';
+          if (MMF.syncCustomSelect) MMF.syncCustomSelect(this);
           if (!val) return;
           if (val.indexOf('tab:') === 0) {
             var tabId = val.slice(4);
@@ -2231,11 +2971,33 @@
       }
 
       outEl.addEventListener('click', function (e) {
+        var clearFBtn = e.target.closest('.js-diff-clear-filter');
+        if (clearFBtn) {
+          _typeFilter = null;
+          renderCurrentResultView();
+          return;
+        }
+        var ignBtn = e.target.closest('.diff-ignore-field-btn');
+        if (ignBtn) {
+          e.stopPropagation();
+          var key = ignBtn.getAttribute('data-ignore-key');
+          if (key && ignoreFieldsInp) {
+            var existing = ignoreFieldsInp.value.split(/[,;\s]+/).filter(Boolean);
+            var low = key.toLowerCase();
+            if (!existing.some(function (x) { return x.toLowerCase() === low; })) {
+              existing.push(key);
+              ignoreFieldsInp.value = existing.join(', ');
+            }
+            runDiff(false);
+            showToast('Campo "' + key + '" ignorado');
+          }
+          return;
+        }
         var skipRow = e.target.closest('.diff-skip-row');
         if (skipRow) {
-          var key = skipRow.getAttribute('data-skip-key');
-          if (key) {
-            _expandedSkips.add(key);
+          var sKey = skipRow.getAttribute('data-skip-key');
+          if (sKey) {
+            _expandedSkips.add(sKey);
             runDiff(true);
           }
           return;
@@ -2248,6 +3010,17 @@
               showToast('Valor copiado');
             });
           }
+        }
+      });
+
+      outEl.addEventListener('dblclick', function (e) {
+        var cell = e.target.closest('.diff-code');
+        if (!cell || cell.classList.contains('diff-field-val')) return;
+        var txt = cell.textContent;
+        if (txt !== '') {
+          MMF.copyToClipboard(txt).then(function () {
+            showToast('Línea copiada');
+          });
         }
       });
 
@@ -2273,6 +3046,7 @@
 
       document.getElementById('btn-diff').addEventListener('click', function () {
         populateDiffHistorySelects();
+        refreshDiffBlocksMenu();
         var cur = document.getElementById('trace-input').value;
         var actT = getActiveTab();
         if (!textA.value.trim() && !textB.value.trim() && cur.trim()) {
@@ -2364,8 +3138,9 @@
       document.getElementById('btn-diff-prev').addEventListener('click', function () { navigateChange(-1); });
       document.getElementById('btn-diff-next').addEventListener('click', function () { navigateChange(1); });
 
-      if (copyChangesBtn) {
-        copyChangesBtn.addEventListener('click', function () {
+      if (expTextBtn) {
+        expTextBtn.addEventListener('click', function () {
+          closeAllDropdowns();
           var txt = _viewMode === 'fields'
             ? MMF.diff.formatFieldChangesOnly(_lastFieldDiff)
             : MMF.diff.formatChangesOnly(_lastLineDiff);
@@ -2374,8 +3149,50 @@
             return;
           }
           MMF.copyToClipboard(txt).then(function () {
-            showToast('Cambios copiados');
+            showToast('Cambios copiados en texto');
           });
+        });
+      }
+      if (expMdBtn) {
+        expMdBtn.addEventListener('click', function () {
+          closeAllDropdowns();
+          var curRes = _viewMode === 'fields' ? _lastFieldDiff : _lastLineDiff;
+          var md = MMF.diff.formatMarkdown(curRes, _viewMode, { labelA: _labelA, labelB: _labelB });
+          if (!md) {
+            showToast('No hay diferencias que copiar');
+            return;
+          }
+          MMF.copyToClipboard(md).then(function () {
+            showToast('Tabla Markdown copiada');
+          });
+        });
+      }
+      if (expCsvBtn) {
+        expCsvBtn.addEventListener('click', function () {
+          closeAllDropdowns();
+          var fRes = _viewMode === 'fields' && _lastFieldDiff
+            ? _lastFieldDiff
+            : MMF.diff.computeFieldDiff(textA.value, textB.value, getDiffOptions());
+          var csv = MMF.diff.formatFieldsCsv(fRes);
+          if (!csv) {
+            showToast('No hay diferencias por campo para exportar');
+            return;
+          }
+          MMF.downloadFile('diff_campos.csv', csv, 'text/csv;charset=utf-8');
+          showToast('Descargado diff_campos.csv');
+        });
+      }
+      if (expHtmlBtn) {
+        expHtmlBtn.addEventListener('click', function () {
+          closeAllDropdowns();
+          var curRes = _viewMode === 'fields' ? _lastFieldDiff : _lastLineDiff;
+          var html = MMF.diff.formatHtmlReport(curRes, _viewMode, { labelA: _labelA, labelB: _labelB });
+          if (!html) {
+            showToast('No hay diferencias para exportar');
+            return;
+          }
+          MMF.downloadFile('informe_diff.html', html, 'text/html;charset=utf-8');
+          showToast('Descargado informe_diff.html');
         });
       }
 
@@ -2402,11 +3219,14 @@
         });
       }
 
-      [chkOnlyChanges, chkSortKeys, chkFmt, chkTs, chkUuid, chkWs, chkCase].forEach(function (el) {
+      [chkOnlyChanges, chkSortKeys, chkSmartMatch, chkFmt, chkTs, chkUuid, chkWs, chkCase, chkXmlAttrs, chkXmlNs].forEach(function (el) {
         if (el) el.addEventListener('change', function () { runDiff(false); });
       });
       if (ignoreFieldsInp) {
         ignoreFieldsInp.addEventListener('input', debouncedDiff);
+      }
+      if (ignoreRegexInp) {
+        ignoreRegexInp.addEventListener('input', debouncedDiff);
       }
 
       modal.querySelector('.js-close-modal').addEventListener('click', function () {
@@ -2419,6 +3239,7 @@
       _diffCtrl = {
         loadSide: function (side, content, label) {
           populateDiffHistorySelects();
+          refreshDiffBlocksMenu();
           if (side === 'b') {
             textB.value = content || '';
             _labelB = label || 'Nueva';
@@ -2437,6 +3258,7 @@
         },
         loadPair: function (contentA, labelA, contentB, labelB) {
           populateDiffHistorySelects();
+          refreshDiffBlocksMenu();
           textA.value = contentA || '';
           textB.value = contentB || '';
           _labelA = labelA || 'Original';
@@ -2811,6 +3633,16 @@
           e.preventDefault();
           processInput(true);
           showToast('Traza formateada');
+        } else if ((e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'B')) {
+          if (document.querySelector('.mmf-modal.is-open')) return;
+          e.preventDefault();
+          _prefs.leftCollapsed = !_prefs.leftCollapsed;
+          MMF.storage.savePrefs(_prefs);
+          applyPanelLayout();
+          if (!_prefs.leftCollapsed) {
+            var inElB = document.getElementById('trace-input');
+            if (inElB) inElB.focus();
+          }
         } else if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
           e.preventDefault();
           var diffModalEl = document.getElementById('modal-diff');
@@ -2883,10 +3715,15 @@
         .map(function (t) {
           var isAct = t.id === _activeTabId;
           var hasData = !!(t.content && t.content.trim());
+          var isLocked = !!t.locked;
+          var tipSuffix = isLocked
+            ? ' (protegida · doble clic renombrar · clic derecho opciones)'
+            : ' (doble clic renombrar · clic derecho opciones)';
           return (
-            '<div class="trace-tab' + (isAct ? ' is-active' : '') + (hasData ? ' has-data' : '') + '" data-tab-id="' + MMF.escapeHtml(t.id) + '" role="tab" aria-selected="' + (isAct ? 'true' : 'false') + '" title="' + MMF.escapeHtml(t.title) + ' (doble clic para renombrar)">' +
+            '<div class="trace-tab' + (isAct ? ' is-active' : '') + (hasData ? ' has-data' : '') + (isLocked ? ' is-locked' : '') + '" data-tab-id="' + MMF.escapeHtml(t.id) + '" role="tab" aria-selected="' + (isAct ? 'true' : 'false') + '" title="' + MMF.escapeHtml(t.title + tipSuffix) + '">' +
+            (isLocked ? '<span class="trace-tab-lock" aria-label="Pestaña protegida" title="Pestaña protegida">' + MMF.icons.lock + '</span>' : '') +
             '<span class="trace-tab-label">' + MMF.escapeHtml(t.title) + '</span>' +
-            (canClose ? '<button type="button" class="trace-tab-close" title="Cerrar pestaña" aria-label="Cerrar pestaña"><svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>' : '') +
+            (canClose && !isLocked ? '<button type="button" class="trace-tab-close" title="Cerrar pestaña" aria-label="Cerrar pestaña"><svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>' : '') +
             '</div>'
           );
         })
@@ -2894,6 +3731,7 @@
 
       var addBtn = document.getElementById('btn-tab-add');
       if (addBtn) addBtn.disabled = _tabs.length >= 8;
+      updateInputPanelControls();
     }
 
     function initTraceTabs() {
@@ -2946,10 +3784,397 @@
           e.preventDefault();
           closeTraceTab(tabEl.getAttribute('data-tab-id'));
         });
+
+        listEl.addEventListener('contextmenu', function (e) {
+          var tabEl = e.target.closest('.trace-tab');
+          if (!tabEl) return;
+          e.preventDefault();
+          closeAllDropdowns();
+          openTabContextMenu(e, tabEl, tabEl.getAttribute('data-tab-id'));
+        });
       }
 
       if (addBtn) addBtn.addEventListener('click', addTraceTab);
       renderTabsBar();
+    }
+
+    function openTabContextMenu(event, tabEl, tabId) {
+      syncActiveTabContent(false);
+      var menu = document.getElementById('viewer-context-menu');
+      var tab = _tabs.find(function (t) { return t.id === tabId; });
+      if (!menu || !tab) return;
+
+      var canAdd = _tabs.length < 8;
+      var canCloseOthers = _tabs.some(function (x) { return x.id !== tab.id && !x.locked; });
+      var isLocked = !!tab.locked;
+      var otherFilled = tab.content && tab.content.trim()
+        ? _tabs.filter(function (x) { return x.id !== tab.id && x.content && x.content.trim(); })
+        : [];
+      var compareHtml = '';
+      if (otherFilled.length === 1) {
+        compareHtml =
+          '<button type="button" class="ctx-menu-item js-tab-ctx-diff-pair" data-other-id="' +
+          MMF.escapeHtml(otherFilled[0].id) + '">Comparar con «' +
+          MMF.escapeHtml(MMF.truncate(otherFilled[0].title, 22)) + '»</button>';
+      } else if (otherFilled.length > 1) {
+        compareHtml = '<div class="ctx-menu-label">Comparar con…</div>' +
+          otherFilled.slice(0, 5).map(function (ot) {
+            return (
+              '<button type="button" class="ctx-menu-item js-tab-ctx-diff-pair" data-other-id="' +
+              MMF.escapeHtml(ot.id) + '">↔ ' +
+              MMF.escapeHtml(MMF.truncate(ot.title, 26)) + '</button>'
+            );
+          }).join('');
+      }
+      menu.innerHTML =
+        '<button type="button" class="ctx-menu-item js-tab-ctx-lock">' + (isLocked ? 'Desproteger pestaña' : 'Proteger pestaña') + '</button>' +
+        '<button type="button" class="ctx-menu-item js-tab-ctx-rename">Renombrar</button>' +
+        '<button type="button" class="ctx-menu-item js-tab-ctx-dup"' + (canAdd ? '' : ' disabled') + '>Duplicar</button>' +
+        '<div class="ctx-menu-sep"></div>' +
+        compareHtml +
+        '<button type="button" class="ctx-menu-item js-tab-ctx-diff-a">Enviar a Traza A (Comparador)</button>' +
+        '<button type="button" class="ctx-menu-item js-tab-ctx-diff-b">Enviar a Traza B (Comparador)</button>' +
+        (_tabs.length > 1
+          ? '<div class="ctx-menu-sep"></div>' +
+            '<button type="button" class="ctx-menu-item js-tab-ctx-close"' + (isLocked ? ' disabled' : '') + '>Cerrar pestaña</button>' +
+            (canCloseOthers ? '<button type="button" class="ctx-menu-item is-danger js-tab-ctx-close-others">Cerrar otras</button>' : '')
+          : '');
+
+      var x = Math.min(event.clientX, window.innerWidth - 220);
+      var y = Math.min(event.clientY, window.innerHeight - 300);
+      menu.style.left = Math.max(6, x) + 'px';
+      menu.style.top = Math.max(6, y) + 'px';
+      menu.classList.add('is-open');
+
+      menu.onclick = function (ev) {
+        var item = ev.target.closest('.ctx-menu-item');
+        if (!item || item.disabled) return;
+        menu.classList.remove('is-open');
+        if (item.classList.contains('js-tab-ctx-lock')) {
+          toggleLockTraceTab(tab.id);
+        } else if (item.classList.contains('js-tab-ctx-rename')) {
+          startTabRename(tabEl, tab.id);
+        } else if (item.classList.contains('js-tab-ctx-dup')) {
+          duplicateTraceTab(tab.id);
+        } else if (item.classList.contains('js-tab-ctx-diff-pair')) {
+          syncActiveTabContent(false);
+          var otherId = item.getAttribute('data-other-id');
+          var otherTab = _tabs.find(function (t) { return t.id === otherId; });
+          if (otherTab && _diffCtrl) {
+            _diffCtrl.loadPair(tab.content, tab.title, otherTab.content, otherTab.title);
+          }
+        } else if (item.classList.contains('js-tab-ctx-diff-a')) {
+          sendTabToDiff(tab.id, 'a');
+        } else if (item.classList.contains('js-tab-ctx-diff-b')) {
+          sendTabToDiff(tab.id, 'b');
+        } else if (item.classList.contains('js-tab-ctx-close')) {
+          closeTraceTab(tab.id);
+        } else if (item.classList.contains('js-tab-ctx-close-others')) {
+          closeOtherTraceTabs(tab.id);
+        }
+      };
+    }
+
+    function toggleLockTraceTab(tabId) {
+      var tab = _tabs.find(function (t) { return t.id === tabId; });
+      if (!tab) return;
+      tab.locked = !tab.locked;
+      renderTabsBar();
+      persistTabsNow();
+      showToast(tab.locked ? 'Pestaña protegida: "' + tab.title + '"' : 'Pestaña desprotegida: "' + tab.title + '"');
+    }
+
+    function makeUniqueTabTitle(titleHint) {
+      var raw = String(titleHint || '').trim();
+      if (!raw) {
+        var num = _tabs.length + 1;
+        while (_tabs.some(function (t) { return t.title === 'Traza ' + num; })) num++;
+        return 'Traza ' + num;
+      }
+      var base = raw.slice(0, 40);
+      if (!_tabs.some(function (t) { return t.title === base; })) return base;
+      var i = 2;
+      while (i < 50) {
+        var suffix = ' ' + i;
+        var candidate = base.slice(0, 40 - suffix.length) + suffix;
+        if (!_tabs.some(function (t) { return t.title === candidate; })) return candidate;
+        i += 1;
+      }
+      return base;
+    }
+
+    function createTabWithContent(content, titleHint, activate) {
+      if (_tabs.length >= 8) return null;
+      var id = nextTabId();
+      var title = makeUniqueTabTitle(titleHint);
+      var newTab = {
+        id: id,
+        title: title,
+        content: content || '',
+        viewFilter: 'all',
+        locked: false
+      };
+      _tabs.push(newTab);
+      if (activate) {
+        switchTraceTab(id);
+      } else {
+        renderTabsBar();
+        persistTabsNow();
+      }
+      return newTab;
+    }
+
+    function collapseLeftSilently() {
+      if (!_prefs || _prefs.leftCollapsed) return;
+      _prefs.leftCollapsed = true;
+      MMF.storage.savePrefs(_prefs);
+      applyPanelLayout();
+    }
+
+    function applyIncomingTrace(nextText, opts) {
+      var inputEl = document.getElementById('trace-input');
+      if (!inputEl) return false;
+      var options = opts || {};
+      var text = typeof nextText === 'string' ? nextText : String(nextText || '');
+      var curTab = getActiveTab();
+      var prevText = inputEl.value;
+      var hasPrev = !!(prevText && prevText.trim());
+      var prevTitle = curTab ? curTab.title : 'Traza';
+      var prevFormat = _currentTraceAst ? _currentTraceAst.detectedFormat : 'Texto';
+
+      // Protected tab: always route new incoming trace into a new tab
+      if (curTab && curTab.locked && hasPrev) {
+        if (_tabs.length >= 8) {
+          showToast('Pestaña protegida (máximo 8 pestañas abiertas)');
+          return false;
+        }
+        var lockedNew = createTabWithContent(text, options.suggestedTitle, true);
+        if (options.saveHist && text.trim() && !_largeTraceState.active) {
+          MMF.storage.saveHistoryEntry(text, _currentTraceAst ? _currentTraceAst.detectedFormat : 'Texto', lockedNew.title);
+        }
+        if (_prefs.autoCollapseOnPaste && options.collapseOnPaste) collapseLeftSilently();
+        showToast('Pestaña protegida · Abierta en "' + lockedNew.title + '"');
+        return true;
+      }
+
+      // Preference "Pegar en pestaña nueva": keep existing tab intact
+      if (_prefs.pasteInNewTab && hasPrev && text !== prevText && _tabs.length < 8) {
+        var newTab = createTabWithContent(text, options.suggestedTitle, true);
+        if (options.saveHist && text.trim() && !_largeTraceState.active) {
+          MMF.storage.saveHistoryEntry(text, _currentTraceAst ? _currentTraceAst.detectedFormat : 'Texto', newTab.title);
+        }
+        if (_prefs.autoCollapseOnPaste && options.collapseOnPaste) collapseLeftSilently();
+        showToast('Abierta en nueva pestaña "' + newTab.title + '"');
+        return true;
+      }
+
+      // Overwriting an occupied tab: auto-backup to history + rescue toast with 2 actions
+      if (hasPrev && text !== prevText) {
+        if (!_largeTraceState.active) {
+          MMF.storage.saveHistoryEntry(prevText, prevFormat, prevTitle);
+        }
+        inputEl.value = text;
+        resetTransientTabState();
+        setViewFilter('all', false);
+        updateInputStats();
+        syncActiveTabContent(true);
+        processInput(!!options.saveHist);
+        if (_prefs.autoCollapseOnPaste && options.collapseOnPaste) collapseLeftSilently();
+
+        showToast(options.label || 'Traza reemplazada', {
+          duration: 6500,
+          actions: [
+            {
+              label: 'Abrir anterior en pestaña',
+              onAction: function () {
+                var rescued = createTabWithContent(prevText, (prevTitle + ' (ant.)').slice(0, 40), false);
+                if (rescued) {
+                  showToast('Anterior recuperada en "' + rescued.title + '"');
+                } else {
+                  showToast('Máximo 8 pestañas (anterior guardada en Historial)');
+                }
+              }
+            },
+            {
+              label: 'Deshacer',
+              secondary: true,
+              onAction: function () {
+                inputEl.value = prevText;
+                resetTransientTabState();
+                updateInputStats();
+                syncActiveTabContent(true);
+                processInput(false);
+                inputEl.focus();
+              }
+            }
+          ]
+        });
+        return true;
+      }
+
+      // Empty tab or identical content
+      inputEl.value = text;
+      resetTransientTabState();
+      setViewFilter('all', false);
+      updateInputStats();
+      syncActiveTabContent(true);
+      processInput(!!options.saveHist);
+      if (_prefs.autoCollapseOnPaste && options.collapseOnPaste && text.trim()) {
+        collapseLeftSilently();
+        showToast('Entrada plegada al pegar', {
+          actionLabel: 'Abrir input',
+          duration: 4500,
+          onAction: function () {
+            _prefs.leftCollapsed = false;
+            MMF.storage.savePrefs(_prefs);
+            applyPanelLayout();
+          }
+        });
+      } else if (options.label) {
+        showToast(options.label);
+      }
+      return true;
+    }
+
+    function duplicateTraceTab(tabId) {
+      if (_tabs.length >= 8) {
+        showToast('Máximo 8 pestañas abiertas');
+        return;
+      }
+      syncActiveTabContent(false);
+      var src = _tabs.find(function (t) { return t.id === tabId; });
+      if (!src) return;
+      var baseTitle = (src.title || 'Traza').replace(/\s+\(copia(?:\s+\d+)?\)$/, '');
+      var candidate = (baseTitle + ' (copia)').slice(0, 40);
+      var n = 2;
+      while (_tabs.some(function (t) { return t.title === candidate; })) {
+        candidate = (baseTitle + ' (copia ' + n + ')').slice(0, 40);
+        n += 1;
+      }
+      var id = nextTabId();
+      _tabs.push({
+        id: id,
+        title: candidate,
+        content: src.content || '',
+        viewFilter: src.viewFilter || 'all'
+      });
+      switchTraceTab(id);
+      showToast('Pestaña duplicada: "' + candidate + '"');
+    }
+
+    function sendTabToDiff(tabId, side) {
+      syncActiveTabContent(false);
+      var tab = _tabs.find(function (t) { return t.id === tabId; });
+      if (!tab || !_diffCtrl) return;
+      if (!tab.content || !tab.content.trim()) {
+        showToast('La pestaña está vacía');
+        return;
+      }
+      _diffCtrl.loadSide(side, tab.content, tab.title);
+    }
+
+    function saveActiveTabScroll() {
+      if (!_activeTabId) return;
+      var viewer = document.getElementById('viewer-content');
+      var inputEl = document.getElementById('trace-input');
+      _tabScrollState[_activeTabId] = {
+        viewerTop: viewer ? viewer.scrollTop : 0,
+        viewerLeft: viewer ? viewer.scrollLeft : 0,
+        inputTop: inputEl ? inputEl.scrollTop : 0
+      };
+    }
+
+    function resetTransientTabState() {
+      if (_inputProcessTimer) {
+        clearTimeout(_inputProcessTimer);
+        _inputProcessTimer = null;
+      }
+      closeAllDropdowns();
+      var ctxMenu = document.getElementById('viewer-context-menu');
+      if (ctxMenu) ctxMenu.classList.remove('is-open');
+
+      _viewerFindState = {
+        open: false,
+        query: '',
+        caseSensitive: false,
+        useRegex: false,
+        filterOnly: false
+      };
+      updateViewerFindUi('', '');
+
+      _largeTraceState.forcedFull = false;
+      _largeTraceState.forcedRawRef = null;
+      _largeTraceState.searchMatches = [];
+      _largeTraceState.searchIdx = -1;
+      _largeTraceState.searchTruncated = false;
+
+      _charSuggestionExpanded = false;
+
+      if (MMF.panels && MMF.panels.resetTransientState) {
+        MMF.panels.resetTransientState();
+      }
+      MMF.renderer.resetState();
+    }
+
+    function activateTraceTab(targetTab) {
+      if (!targetTab) return;
+      _activeTabId = targetTab.id;
+
+      var inputEl = document.getElementById('trace-input');
+      if (inputEl) inputEl.value = targetTab.content || '';
+      resetTransientTabState();
+      setViewFilter(targetTab.viewFilter || 'all', false);
+      updateInputStats();
+      processInput(false);
+
+      var savedScroll = _tabScrollState[targetTab.id] || { viewerTop: 0, viewerLeft: 0, inputTop: 0 };
+      var viewer = document.getElementById('viewer-content');
+      var gutter = document.getElementById('input-gutter');
+      if (viewer) {
+        viewer.scrollTop = savedScroll.viewerTop;
+        viewer.scrollLeft = savedScroll.viewerLeft;
+      }
+      if (inputEl) inputEl.scrollTop = savedScroll.inputTop;
+      if (gutter) gutter.scrollTop = savedScroll.inputTop;
+
+      var fieldsWrap = document.querySelector('#pane-fields .fields-table-wrap');
+      if (fieldsWrap) fieldsWrap.scrollTop = 0;
+      var extPane = document.getElementById('pane-extractor');
+      if (extPane) extPane.scrollTop = 0;
+    }
+
+    function closeOtherTraceTabs(keepTabId) {
+      syncActiveTabContent(false);
+      var keep = _tabs.find(function (t) { return t.id === keepTabId; });
+      if (!keep || _tabs.length <= 1) return;
+      var nextTabs = [];
+      var closedCount = 0;
+      var keptLockedCount = 0;
+      for (var i = 0; i < _tabs.length; i++) {
+        var t = _tabs[i];
+        if (t.id === keepTabId || t.locked) {
+          nextTabs.push(t);
+          if (t.id !== keepTabId && t.locked) keptLockedCount += 1;
+        } else {
+          delete _tabScrollState[t.id];
+        delete _tabFixedWidthSpecs[t.id];
+          closedCount += 1;
+        }
+      }
+      if (closedCount === 0) {
+        showToast('No hay otras pestañas desprotegidas para cerrar');
+        return;
+      }
+      var wasDifferent = keep.id !== _activeTabId;
+      _tabs = nextTabs;
+      if (wasDifferent) {
+        activateTraceTab(keep);
+      } else {
+        _activeTabId = keep.id;
+      }
+      renderTabsBar();
+      persistTabsNow();
+      showToast(keptLockedCount > 0 ? 'Cerradas las pestañas no protegidas' : 'Otras pestañas cerradas');
     }
 
     function startTabRename(tabEl, tabId) {
@@ -3010,18 +4235,10 @@
       if (!tabId || tabId === _activeTabId) return;
       var target = _tabs.find(function (t) { return t.id === tabId; });
       if (!target) return;
+      saveActiveTabScroll();
       syncActiveTabContent(false);
       _prevActiveTabId = _activeTabId;
-      _activeTabId = target.id;
-
-      var inputEl = document.getElementById('trace-input');
-      if (inputEl) inputEl.value = target.content || '';
-      _largeTraceState.forcedFull = false;
-      _largeTraceState.forcedRawRef = null;
-      setViewFilter(target.viewFilter || 'all', false);
-      MMF.renderer.resetState();
-      updateInputStats();
-      processInput(false);
+      activateTraceTab(target);
       renderTabsBar();
       persistTabsNow();
     }
@@ -3030,20 +4247,17 @@
       if (_tabs.length <= 1) return;
       var idx = _tabs.findIndex(function (t) { return t.id === tabId; });
       if (idx === -1) return;
+      if (_tabs[idx].locked) {
+        showToast('Pestaña protegida: desprotégela con clic derecho para cerrar');
+        return;
+      }
+      delete _tabScrollState[tabId];
+    delete _tabFixedWidthSpecs[tabId];
       var wasActive = tabId === _activeTabId;
       _tabs.splice(idx, 1);
       if (wasActive) {
         var nextIdx = idx > 0 ? idx - 1 : 0;
-        var nextTab = _tabs[nextIdx];
-        _activeTabId = nextTab.id;
-        var inputEl = document.getElementById('trace-input');
-        if (inputEl) inputEl.value = nextTab.content || '';
-        _largeTraceState.forcedFull = false;
-        _largeTraceState.forcedRawRef = null;
-        setViewFilter(nextTab.viewFilter || 'all', false);
-        MMF.renderer.resetState();
-        updateInputStats();
-        processInput(false);
+        activateTraceTab(_tabs[nextIdx]);
       }
       renderTabsBar();
       persistTabsNow();
@@ -3091,6 +4305,7 @@
     function buildCommandList() {
       var cmds = [
         { category: 'Pestañas', title: 'Nueva pestaña de traza', shortcut: 'Alt+T', keywords: 'tab nueva abrir', run: addTraceTab },
+        { category: 'Pestañas', title: 'Proteger / desproteger pestaña activa', keywords: 'bloquear lock proteger fijar tab', run: function () { var t = getActiveTab(); if (t) toggleLockTraceTab(t.id); } },
         { category: 'Pestañas', title: 'Comparar pestañas abiertas (Diff)', keywords: 'diff comparar tabs', run: compareOpenTabs },
         { category: 'Visor', title: 'Buscar en el visor / Campos', shortcut: 'Ctrl+F', keywords: 'find search buscar visor flotante', run: triggerViewerOrCamposSearch },
         { category: 'Visor', title: 'Expandir todo', keywords: 'abrir nodos arbol', run: function () { MMF.renderer.expandAll(); } },
@@ -3106,6 +4321,9 @@
         { category: 'Copiar', title: 'Copiar salida anonimizada (ocultar secretos)', keywords: 'mask password token jwt email iban', run: copyAnonymizedOutput },
         { category: 'Copiar', title: 'Copiar salida minificada', keywords: 'compacto min', run: function () { var b = document.getElementById('btn-copy-minified'); if (b) b.click(); } },
         { category: 'Entrada', title: 'Desescapar texto de entrada (\\n, \\t, \\")', keywords: 'unescape limpiar json java', run: function () { var b = document.querySelector('.js-input-transform[data-transform="unescape"]'); if (b) b.click(); } },
+        { category: 'Entrada', title: 'Quitar prefijos de log en entrada', keywords: 'log prefijo limpiar input', run: function () { var b = document.querySelector('.js-input-transform[data-transform="strip-log"]'); if (b) b.click(); } },
+        { category: 'Entrada', title: 'Corregir posibles caracteres incorrectos', keywords: 'caracteres comillas nbsp bom mojibake reparar limpiar', run: function () { var b = document.querySelector('.js-input-transform[data-transform="fix-chars"]'); if (b) b.click(); } },
+        { category: 'Entrada', title: 'Interpretar entrada como ancho fijo (Fixed-Width)…', keywords: 'csv ancho fijo fixed width cobol mainframe columnas', run: function () { var b = document.querySelector('.js-input-transform[data-transform="fixed-width"]'); if (b) b.click(); } },
         { category: 'Entrada', title: 'Formatear texto dentro del input', keywords: 'formatear input sustituir', run: function () { var b = document.querySelector('.js-input-transform[data-transform="format-in-place"]'); if (b) b.click(); } },
         { category: 'Entrada', title: 'Alternar Wrap en el panel de entrada', keywords: 'wrap lineas input', run: function () { var b = document.getElementById('btn-input-wrap'); if (b) b.click(); } },
         { category: 'Análisis', title: 'Buscar en Campos', keywords: 'search filtrar', run: function () { if (_prefs.rightCollapsed) { _prefs.rightCollapsed = false; applyPanelLayout(); } MMF.panels.focusSearch(); } },
@@ -3113,7 +4331,7 @@
         { category: 'Herramientas', title: 'Abrir Comparador (Diff)', keywords: 'diff comparar', run: function () { var b = document.getElementById('btn-diff'); if (b) b.click(); } },
         { category: 'Herramientas', title: 'Abrir Historial local', keywords: 'history guardados', run: function () { var b = document.getElementById('btn-history'); if (b) b.click(); } },
         { category: 'Interfaz', title: 'Cambiar tema Oscuro / Claro', keywords: 'theme dark light', run: function () { var b = document.getElementById('btn-theme'); if (b) b.click(); } },
-        { category: 'Interfaz', title: 'Mostrar/ocultar panel de entrada', keywords: 'panel izquierdo', run: function () { var b = document.getElementById('btn-toggle-left'); if (b) b.click(); } },
+        { category: 'Interfaz', title: 'Mostrar/ocultar panel de entrada', shortcut: 'Ctrl+B', keywords: 'panel izquierdo', run: function () { var b = document.getElementById('btn-toggle-left'); if (b) b.click(); } },
         { category: 'Interfaz', title: 'Mostrar/ocultar panel de análisis', keywords: 'panel derecho', run: function () { var b = document.getElementById('btn-toggle-right'); if (b) b.click(); } },
         { category: 'Ayuda', title: 'Guía de funcionalidades y cómo se usan', keywords: 'guia ayuda manual funcionalidades formatos uso', run: function () { if (MMF.commands) MMF.commands.openGuide(); } },
         { category: 'Ayuda', title: 'Ver guía de atajos de teclado', shortcut: '?', keywords: 'shortcuts teclas ayuda', run: function () { if (MMF.commands) MMF.commands.openShortcuts(); } }
@@ -3135,6 +4353,7 @@
             var sel = document.getElementById('indent-select');
             if (sel) {
               sel.value = item.val;
+              if (MMF.syncCustomSelect) MMF.syncCustomSelect(sel);
               sel.dispatchEvent(new Event('change'));
             }
           }
@@ -3194,18 +4413,29 @@
       toast.appendChild(span);
 
       var duration = 2400;
-      if (actionOpts && actionOpts.actionLabel && typeof actionOpts.onAction === 'function') {
+      var actions = [];
+      if (actionOpts && Array.isArray(actionOpts.actions) && actionOpts.actions.length > 0) {
+        actions = actionOpts.actions;
+        duration = actionOpts.duration || 6500;
+      } else if (actionOpts && actionOpts.actionLabel && typeof actionOpts.onAction === 'function') {
+        actions = [{ label: actionOpts.actionLabel, onAction: actionOpts.onAction }];
         duration = actionOpts.duration || 4500;
-        var actBtn = document.createElement('button');
-        actBtn.type = 'button';
-        actBtn.className = 'toast-action-btn';
-        actBtn.textContent = actionOpts.actionLabel;
-        actBtn.addEventListener('click', function () {
-          toast.classList.remove('is-visible');
-          if (_toastTimer) clearTimeout(_toastTimer);
-          actionOpts.onAction();
-        });
-        toast.appendChild(actBtn);
+      }
+
+      for (var i = 0; i < actions.length; i++) {
+        (function (act) {
+          if (!act || !act.label || typeof act.onAction !== 'function') return;
+          var actBtn = document.createElement('button');
+          actBtn.type = 'button';
+          actBtn.className = 'toast-action-btn' + (act.secondary ? ' is-secondary' : '');
+          actBtn.textContent = act.label;
+          actBtn.addEventListener('click', function () {
+            toast.classList.remove('is-visible');
+            if (_toastTimer) clearTimeout(_toastTimer);
+            act.onAction();
+          });
+          toast.appendChild(actBtn);
+        })(actions[i]);
       }
 
       toast.classList.add('is-visible');

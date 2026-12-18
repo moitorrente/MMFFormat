@@ -938,131 +938,284 @@
     return identScore === row0.length;
   }
 
-  /**
-   * Attempts strict detection and parsing of CSV/TSV/PSV data.
-   */
-  function tryParseCsv(text, options) {
-    if (typeof text !== 'string') return null;
-    var opts = options || {};
-    var minRows = opts.minRows || 1;
-    var strictEmbedded = !!opts.strictEmbedded;
-    var trimmed = text.replace(/^\uFEFF/, '').trim();
-    if (!trimmed) return null;
-    var isSingleLine = trimmed.indexOf('\n') === -1 && trimmed.indexOf('\r') === -1;
-    if (isSingleLine && minRows > 1) return null;
-
-    if (looksLikeXmlStart(trimmed) || looksLikeJsonStart(trimmed)) return null;
-    var firstLineTrimmed = trimmed.split(/\r?\n/, 1)[0].trim();
-    if (/^(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+\S+(?:\s+HTTP\/\d(?:\.\d)?)?$/i.test(firstLineTrimmed)) {
-      return null;
-    }
-    if (/^HTTP\/\d(?:\.\d)?\s+\d{3}/i.test(firstLineTrimmed)) {
-      return null;
-    }
-    if (isSingleLine) {
-      if (strictEmbedded && opts.sourceType === 'http-header') return null;
-      if (/^(?:[A-Za-z0-9-]+:\s+\S|Mozilla\/|\[?(?:INFO|WARN(?:ING)?|ERROR|DEBUG|TRACE|FATAL)\]?[:\s])/i.test(trimmed)) {
-        return null;
+  function parseFixedWidthSpec(spec) {
+    if (Array.isArray(spec)) {
+      var arr = [];
+      for (var i = 0; i < spec.length; i++) {
+        var n = parseInt(spec[i], 10);
+        if (!isNaN(n) && n >= 1 && n <= 500) arr.push(n);
       }
-      if (/[{}]|=>/.test(trimmed)) return null;
+      return arr.length >= 2 ? arr : null;
+    }
+    if (typeof spec !== 'string') return null;
+    var parts = spec.split(/[\s,;]+/);
+    var out = [];
+    for (var j = 0; j < parts.length; j++) {
+      if (!parts[j]) continue;
+      var num = parseInt(parts[j], 10);
+      if (isNaN(num) || num < 1 || num > 500) return null;
+      out.push(num);
+    }
+    return out.length >= 2 ? out : null;
+  }
+
+  function detectFixedWidthColumns(lines, strict) {
+    if (!lines || lines.length < (strict ? 3 : 2)) return null;
+    var maxLen = 0;
+    var proseHits = 0;
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i];
+      if (ln.length > maxLen) maxLen = ln.length;
+      if (strict) {
+        var tr = ln.trim();
+        if (i === 0 && /^(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|HTTP\/\d)/i.test(tr)) return null;
+        if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}.*\b(?:INFO|WARN|ERROR|DEBUG|TRACE|FATAL)\b/i.test(tr)) return null;
+        if (looksLikeXmlStart(tr) || looksLikeJsonStart(tr)) return null;
+        if (/\.\s+[A-ZÁÉÍÓÚÑ]/.test(tr)) proseHits += 1;
+      }
+    }
+    if (maxLen < 6 || (strict && proseHits > 0)) return null;
+
+    var minMatch = strict ? 1.0 : (lines.length >= 4 ? 0.9 : 1.0);
+    var isSpaceCol = new Array(maxLen);
+    for (var col = 0; col < maxLen; col++) {
+      var spCount = 0;
+      for (var r = 0; r < lines.length; r++) {
+        var ch = col < lines[r].length ? lines[r].charAt(col) : ' ';
+        if (ch === ' ') spCount += 1;
+      }
+      isSpaceCol[col] = (spCount / lines.length) >= minMatch;
     }
 
-    var candidates = opts.delimiter ? [opts.delimiter] : [';', '\t', '|', ','];
-    var best = null;
-    var kvCellRe = /^[A-Za-z_][A-Za-z0-9_.:-]*\s*=\s*\S/;
+    // Find gutter runs of spaces (require >= 2 consecutive spaces in strict mode)
+    var minRun = strict ? 2 : 1;
+    var gutters = [];
+    var c = 0;
+    while (c < maxLen) {
+      if (!isSpaceCol[c]) { c += 1; continue; }
+      var start = c;
+      while (c < maxLen && isSpaceCol[c]) c += 1;
+      var runLen = c - start;
+      if (start > 0 && c < maxLen && runLen >= minRun) {
+        gutters.push({ start: start, end: c });
+      }
+    }
+    if (gutters.length < (strict ? 2 : 1)) return null;
 
-    for (var dIdx = 0; dIdx < candidates.length; dIdx++) {
-      var delim = candidates[dIdx];
-      if (trimmed.indexOf(delim) === -1) continue;
+    var widths = [];
+    var prev = 0;
+    for (var g = 0; g < gutters.length; g++) {
+      var cut = gutters[g].end;
+      if (cut > prev) widths.push(cut - prev);
+      prev = cut;
+    }
+    if (maxLen > prev) widths.push(maxLen - prev);
+    if (widths.length < (strict ? 3 : 2)) return null;
+    if (strict) {
+      // Avoid matching aligned single-column text or indented code
+      var nonEmptyCols = 0;
+      for (var k = 0; k < widths.length; k++) {
+        if (widths[k] >= 1) nonEmptyCols += 1;
+      }
+      if (nonEmptyCols < 3) return null;
+      // Reject lines that are pure KV lists or SQL/stack traces
+      var kvLines = 0;
+      for (var m = 0; m < lines.length; m++) {
+        if (/[A-Za-z_][A-Za-z0-9_]*\s*=\s*\S/.test(lines[m])) kvLines += 1;
+      }
+      if (kvLines === lines.length) return null;
+      if (/^\s*(?:SELECT|INSERT|UPDATE|DELETE|MERGE|WITH)\b/i.test(lines[0])) return null;
+    }
+    return widths;
+  }
 
-      var records = parseCsvRecords(trimmed, delim);
-      if (!records || records.length < minRows) continue;
+  function parseCsvNumber(raw, delim) {
+    var s = String(raw || '').trim();
+    if (!s) return null;
+    // Allow European decimal comma when delimiter isn't comma (e.g. 14,95 or 1.234,56)
+    var norm = s;
+    if (delim !== ',') {
+      if (/^-?\d{1,3}(?:\.\d{3})*,\d+$/.test(s)) {
+        norm = s.replace(/\./g, '').replace(',', '.');
+      } else if (/^-?\d+,\d+$/.test(s)) {
+        norm = s.replace(',', '.');
+      }
+    }
+    if (!/^-?\d+(?:\.\d+)?$/.test(norm)) return null;
+    var val = parseFloat(norm);
+    return isFinite(val) ? val : null;
+  }
 
-      var colCount = records[0].length;
-      if (colCount < 2 || colCount > 200) continue;
+  function roundCsvStat(n) {
+    if (!isFinite(n)) return 0;
+    return Math.round(n * 100) / 100;
+  }
 
-      var consistent = true;
-      var hasBadRow = false;
-      var kvCells = 0;
-      var totalSampleCells = 0;
-      var cellLenSum = 0;
-      var proseHits = 0;
-      var scalarHits = 0;
-      var parenHits = 0;
+  function analyzeCsvQuality(csvObj) {
+    if (!csvObj || !csvObj.rows) {
+      return { raggedRows: [], trimIssues: { count: 0, sampleRows: [] }, emptyRows: 0, duplicateKeys: null, totalWarnings: 0, colStats: [] };
+    }
+    var rows = csvObj.rows;
+    var headers = csvObj.headers || [];
+    var delim = csvObj.delimiter || ',';
+    var colCount = headers.length;
+    var raggedRows = [];
+    var trimCount = 0;
+    var trimSampleRows = [];
+    var trimSeen = {};
+    var emptyRows = 0;
 
-      for (var r = 0; r < records.length; r++) {
-        if (records[r].length !== colCount) {
-          consistent = false;
-          break;
+    for (var c0 = 0; c0 < rows.length; c0++) {
+      if (rows[c0].cells && rows[c0].cells.length > colCount) {
+        colCount = rows[c0].cells.length;
+      }
+    }
+
+    var colBuckets = new Array(colCount);
+    for (var b = 0; b < colCount; b++) {
+      colBuckets[b] = {
+        index: b,
+        name: headers[b] || ('Col ' + (b + 1)),
+        total: rows.length,
+        nonEmpty: 0,
+        empty: 0,
+        uniqueSet: Object.create(null),
+        uniqueCount: 0,
+        numCount: 0,
+        dateCount: 0,
+        boolCount: 0,
+        sum: 0,
+        min: Infinity,
+        max: -Infinity,
+        dupCounts: Object.create(null)
+      };
+    }
+
+    for (var r = 0; r < rows.length; r++) {
+      var row = rows[r];
+      if (row.colMismatch) {
+        raggedRows.push({
+          rowIndex: row.rowIndex,
+          rowId: row.id,
+          expected: row.colMismatch.expected,
+          actual: row.colMismatch.actual
+        });
+      }
+      var cells = row.cells || [];
+      var allEmpty = true;
+      for (var c = 0; c < colCount; c++) {
+        var cell = cells[c];
+        var val = cell ? String(cell.value || '') : '';
+        if (val.trim()) allEmpty = false;
+        if (cell && cell.hasTrimDiff) {
+          trimCount += 1;
+          if (!trimSeen[row.rowIndex] && trimSampleRows.length < 5) {
+            trimSeen[row.rowIndex] = true;
+            trimSampleRows.push(row.rowIndex);
+          }
         }
-        var firstCell = String(records[r][0].value || '').trim();
-        if (r === 0 && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}.*\b(INFO|WARN|ERROR|DEBUG|TRACE|FATAL)\b/.test(firstCell)) {
-          hasBadRow = true;
-          break;
+        var bk = colBuckets[c];
+        var tv = val.trim();
+        if (!tv) {
+          bk.empty += 1;
+          continue;
         }
-        if (looksLikeXmlStart(firstCell) || looksLikeJsonStart(firstCell)) {
-          hasBadRow = true;
-          break;
+        bk.nonEmpty += 1;
+        if (!bk.uniqueSet[tv]) {
+          bk.uniqueSet[tv] = 1;
+          bk.uniqueCount += 1;
         }
-        if (r < 6) {
-          for (var c = 0; c < colCount; c++) {
-            var cv = String(records[r][c].value || '').trim();
-            cellLenSum += cv.length;
-            if (/[.?!]\s+\S/.test(cv) || (delim === ',' && /[.?!]$/.test(cv))) proseHits += 1;
-            if (/[()]/.test(cv)) parenHits += 1;
-            if (cv) {
-              totalSampleCells += 1;
-              if (kvCellRe.test(cv)) kvCells += 1;
-              if (isScalarCsvValue(cv)) scalarHits += 1;
+        if (c === 0) {
+          bk.dupCounts[tv] = (bk.dupCounts[tv] || 0) + 1;
+        }
+        var num = parseCsvNumber(tv, delim);
+        if (num !== null) {
+          bk.numCount += 1;
+          bk.sum += num;
+          if (num < bk.min) bk.min = num;
+          if (num > bk.max) bk.max = num;
+        } else if (/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}|$)/.test(tv)) {
+          bk.dateCount += 1;
+        } else if (/^(?:true|false|si|sí|no)$/i.test(tv)) {
+          bk.boolCount += 1;
+        }
+      }
+      if (allEmpty) emptyRows += 1;
+    }
+
+    var duplicateKeys = null;
+    if (colCount > 0 && rows.length >= 2) {
+      var kBk = colBuckets[0];
+      if (kBk.nonEmpty >= 2) {
+        var uniqRatio = kBk.uniqueCount / kBk.nonEmpty;
+        if (uniqRatio >= 0.5 && uniqRatio < 1.0) {
+          var dupSamples = [];
+          var dupTotal = 0;
+          for (var kv in kBk.dupCounts) {
+            if (kBk.dupCounts[kv] > 1) {
+              dupTotal += kBk.dupCounts[kv] - 1;
+              if (dupSamples.length < 5) dupSamples.push(kv + ' (×' + kBk.dupCounts[kv] + ')');
             }
+          }
+          if (dupTotal > 0) {
+            duplicateKeys = { colName: kBk.name, count: dupTotal, samples: dupSamples };
           }
         }
       }
-
-      if (!consistent || hasBadRow) continue;
-      if (totalSampleCells > 0 && kvCells / totalSampleCells >= 0.5) continue;
-
-      if (records.length === 1) {
-        if (proseHits > 0) continue;
-        if (colCount > 0 && cellLenSum / colCount > 40) continue;
-        if (parenHits > 0) continue;
-        if (delim === ',') {
-          if (strictEmbedded || colCount < 4 || scalarHits < 2) continue;
-        } else {
-          if (colCount < 3) continue;
-          if (strictEmbedded && scalarHits < 1) continue;
-        }
-      }
-
-      var hasHeader = records.length >= 2 ? detectCsvHeaderRow(records) : false;
-      if (delim === ',' && records.length >= 2) {
-        if (proseHits > 0 && (!hasHeader || records.length <= 3)) continue;
-        var sampleCellCount = Math.min(records.length, 6) * colCount;
-        if (!hasHeader && sampleCellCount > 0 && cellLenSum / sampleCellCount > 45) continue;
-      }
-
-      var score = colCount * records.length + (hasHeader ? 25 : 0) + (delim !== ',' ? 5 : 0);
-      if (!best || score > best.score) {
-        best = {
-          delimiter: delim,
-          records: records,
-          colCount: colCount,
-          hasHeader: hasHeader,
-          score: score
-        };
-      }
     }
 
-    if (!best) return null;
+    var colStats = colBuckets.map(function (bk) {
+      var type = 'string';
+      var isNumeric = bk.nonEmpty > 0 && bk.numCount >= 1 && bk.numCount / bk.nonEmpty >= 0.8;
+      if (isNumeric) type = 'number';
+      else if (bk.nonEmpty > 0 && bk.dateCount / bk.nonEmpty >= 0.8) type = 'date';
+      else if (bk.nonEmpty > 0 && bk.boolCount / bk.nonEmpty >= 0.8) type = 'boolean';
+      var stat = {
+        index: bk.index,
+        name: bk.name,
+        type: type,
+        total: bk.total,
+        nonEmpty: bk.nonEmpty,
+        empty: bk.empty,
+        unique: bk.uniqueCount
+      };
+      if (isNumeric && bk.numCount > 0) {
+        stat.sum = roundCsvStat(bk.sum);
+        stat.avg = roundCsvStat(bk.sum / bk.numCount);
+        stat.min = roundCsvStat(bk.min);
+        stat.max = roundCsvStat(bk.max);
+      }
+      return stat;
+    });
 
-    var recs = best.records;
+    var totalWarnings =
+      raggedRows.length +
+      (trimCount > 0 ? 1 : 0) +
+      (emptyRows > 0 ? 1 : 0) +
+      (duplicateKeys ? 1 : 0);
+
+    return {
+      raggedRows: raggedRows,
+      trimIssues: { count: trimCount, sampleRows: trimSampleRows },
+      emptyRows: emptyRows,
+      duplicateKeys: duplicateKeys,
+      totalWarnings: totalWarnings,
+      colStats: colStats
+    };
+  }
+
+  function buildCsvObject(recs, delim, hasHeader, extra) {
+    var colCount = extra && extra.colCount ? extra.colCount : (recs[0] ? recs[0].length : 0);
+    var expectedCols = extra && extra.expectedCols ? extra.expectedCols : colCount;
     var headers = [];
     var headerRow = null;
 
-    if (best.hasHeader) {
+    if (hasHeader && recs.length > 0) {
       var hCells = [];
-      for (var hc = 0; hc < best.colCount; hc++) {
-        var hVal = String(recs[0][hc].value || '').trim();
+      for (var hc = 0; hc < colCount; hc++) {
+        var hRaw = recs[0][hc] ? recs[0][hc].rawValue : '';
+        var hVal = recs[0][hc] ? String(recs[0][hc].value || '').trim() : ('Col ' + (hc + 1));
+        if (!hVal) hVal = 'Col ' + (hc + 1);
         headers.push(hVal);
         hCells.push({
           id: MMF.uid('csvc'),
@@ -1072,7 +1225,7 @@
           colIndex: hc,
           header: hVal,
           value: hVal,
-          rawValue: recs[0][hc].rawValue
+          rawValue: hRaw
         });
       }
       headerRow = {
@@ -1080,22 +1233,29 @@
         type: 'csv-row',
         isHeader: true,
         rowIndex: 0,
-        delimiter: best.delimiter,
+        delimiter: delim,
         cells: hCells
       };
     } else {
-      for (var gc = 0; gc < best.colCount; gc++) {
+      for (var gc = 0; gc < colCount; gc++) {
         headers.push('Col ' + (gc + 1));
       }
     }
 
-    var startDataIdx = best.hasHeader ? 1 : 0;
+    var startDataIdx = hasHeader ? 1 : 0;
     var rows = [];
     for (var dr = startDataIdx; dr < recs.length; dr++) {
+      var rowRec = recs[dr];
+      var origLen = rowRec.length;
       var rowIdxNum = rows.length + 1;
       var rowCells = [];
-      for (var dc = 0; dc < best.colCount; dc++) {
-        var cellVal = String(recs[dr][dc].value || '').trim();
+      for (var dc = 0; dc < colCount; dc++) {
+        var recCell = dc < origLen ? rowRec[dc] : { value: '', rawValue: '' };
+        var rawV = String(recCell.value || '');
+        var cellVal = rawV.trim();
+        var rawStr = String(recCell.rawValue || '');
+        var isQuoted = rawStr.length >= 2 && rawStr.charAt(0) === '"' && rawStr.charAt(rawStr.length - 1) === '"';
+        var hasTrimDiff = delim !== 'fixed' && !isQuoted && rawStr !== cellVal && rawStr.trim() === cellVal && (rawStr.length > cellVal.length);
         rowCells.push({
           id: MMF.uid('csvc'),
           type: 'csv-cell',
@@ -1104,27 +1264,250 @@
           colIndex: dc,
           header: headers[dc],
           value: cellVal,
-          rawValue: recs[dr][dc].rawValue
+          rawValue: rawStr,
+          hasTrimDiff: hasTrimDiff
         });
       }
-      rows.push({
+      var rowObj = {
         id: MMF.uid('csvr'),
         type: 'csv-row',
         isHeader: false,
         rowIndex: rowIdxNum,
-        delimiter: best.delimiter,
+        delimiter: delim,
         cells: rowCells
-      });
+      };
+      if (origLen !== expectedCols) {
+        rowObj.colMismatch = { expected: expectedCols, actual: origLen };
+      }
+      rows.push(rowObj);
     }
 
-    return {
-      delimiter: best.delimiter,
-      hasHeader: best.hasHeader,
+    var result = {
+      delimiter: delim,
+      hasHeader: !!hasHeader,
       headers: headers,
       headerRow: headerRow,
       rows: rows,
-      colCount: best.colCount
+      colCount: colCount,
+      rawText: (extra && extra.rawText) || '',
+      fixedWidths: (extra && extra.fixedWidths) || null
     };
+    result.audit = analyzeCsvQuality(result);
+    return result;
+  }
+
+  function tryParseFixedWidth(text, options) {
+    if (typeof text !== 'string') return null;
+    var opts = options || {};
+    var strict = opts.strict !== false && !opts.widths;
+    var cleaned = text.replace(/^\uFEFF/, '');
+    var rawLines = cleaned.split(/\r?\n/);
+    var lines = [];
+    for (var i = 0; i < rawLines.length; i++) {
+      if (rawLines[i].length > 0 && rawLines[i].trim().length > 0) {
+        lines.push(rawLines[i]);
+      }
+    }
+    if (lines.length === 0) return null;
+
+    var widths = opts.widths ? parseFixedWidthSpec(opts.widths) : null;
+    if (!widths) {
+      widths = detectFixedWidthColumns(lines, strict);
+    }
+    if (!widths || widths.length < 2) return null;
+
+    var totalSpecW = 0;
+    for (var w = 0; w < widths.length; w++) totalSpecW += widths[w];
+    var maxLineLen = 0;
+    for (var l = 0; l < lines.length; l++) {
+      if (lines[l].length > maxLineLen) maxLineLen = lines[l].length;
+    }
+    var effectiveWidths = widths.slice();
+    if (opts.widths && maxLineLen > totalSpecW) {
+      effectiveWidths.push(maxLineLen - totalSpecW);
+    }
+
+    var recs = [];
+    for (var r = 0; r < lines.length; r++) {
+      var line = lines[r];
+      var pos = 0;
+      var recRow = [];
+      for (var c = 0; c < effectiveWidths.length; c++) {
+        var cw = effectiveWidths[c];
+        var slice = line.slice(pos, pos + cw);
+        pos += cw;
+        recRow.push({ value: slice, rawValue: slice });
+      }
+      recs.push(recRow);
+    }
+
+    var hasHeader = typeof opts.forceHeader === 'boolean'
+      ? opts.forceHeader
+      : (recs.length >= 2 ? detectCsvHeaderRow(recs) : false);
+
+    return buildCsvObject(recs, 'fixed', hasHeader, {
+      colCount: effectiveWidths.length,
+      expectedCols: effectiveWidths.length,
+      rawText: cleaned,
+      fixedWidths: effectiveWidths
+    });
+  }
+
+  /**
+   * Attempts strict detection and parsing of CSV/TSV/PSV (and optional Fixed-Width) data.
+   */
+  function tryParseCsv(text, options) {
+    if (typeof text !== 'string') return null;
+    var opts = options || {};
+    if (opts.delimiter === 'fixed') {
+      return tryParseFixedWidth(text, {
+        widths: opts.fixedWidths,
+        forceHeader: opts.forceHeader,
+        strict: false
+      });
+    }
+    var forceParse = !!opts.forceParse;
+    var minRows = forceParse ? 1 : (opts.minRows || 1);
+    var strictEmbedded = !!opts.strictEmbedded;
+    var trimmed = text.replace(/^\uFEFF/, '').trim();
+    if (!trimmed) return null;
+    var isSingleLine = trimmed.indexOf('\n') === -1 && trimmed.indexOf('\r') === -1;
+    if (isSingleLine && minRows > 1 && !forceParse) return null;
+
+    if (!forceParse) {
+      if (looksLikeXmlStart(trimmed) || looksLikeJsonStart(trimmed)) return null;
+      var firstLineTrimmed = trimmed.split(/\r?\n/, 1)[0].trim();
+      if (/^(?:GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+\S+(?:\s+HTTP\/\d(?:\.\d)?)?$/i.test(firstLineTrimmed)) {
+        return null;
+      }
+      if (/^HTTP\/\d(?:\.\d)?\s+\d{3}/i.test(firstLineTrimmed)) {
+        return null;
+      }
+      if (isSingleLine) {
+        if (strictEmbedded && opts.sourceType === 'http-header') return null;
+        if (/^(?:[A-Za-z0-9-]+:\s+\S|Mozilla\/|\[?(?:INFO|WARN(?:ING)?|ERROR|DEBUG|TRACE|FATAL)\]?[:\s])/i.test(trimmed)) {
+          return null;
+        }
+        if (/[{}]|=>/.test(trimmed)) return null;
+      }
+    }
+
+    var candidates = opts.delimiter ? [opts.delimiter] : [';', '\t', '|', ','];
+    var best = null;
+    var kvCellRe = /^[A-Za-z_][A-Za-z0-9_.:-]*\s*=\s*\S/;
+
+    for (var dIdx = 0; dIdx < candidates.length; dIdx++) {
+      var delim = candidates[dIdx];
+      if (!forceParse && trimmed.indexOf(delim) === -1) continue;
+
+      var records = parseCsvRecords(trimmed, delim);
+      if (!records || records.length < minRows) continue;
+
+      var expectedCols = records[0].length;
+      if (forceParse && records.length >= 2) {
+        var freq = {};
+        var bestLen = expectedCols;
+        var bestFreq = 0;
+        for (var fi = 0; fi < records.length; fi++) {
+          var fl = records[fi].length;
+          freq[fl] = (freq[fl] || 0) + 1;
+          if (freq[fl] > bestFreq) { bestFreq = freq[fl]; bestLen = fl; }
+        }
+        expectedCols = bestLen;
+      }
+      var maxCols = expectedCols;
+      var matchCount = 0;
+      var allAtLeastTwo = true;
+      var hasBadRow = false;
+      var kvCells = 0;
+      var totalSampleCells = 0;
+      var cellLenSum = 0;
+      var proseHits = 0;
+      var scalarHits = 0;
+      var parenHits = 0;
+
+      for (var r = 0; r < records.length; r++) {
+        var rLen = records[r].length;
+        if (rLen > maxCols) maxCols = rLen;
+        if (rLen === expectedCols) matchCount += 1;
+        if (rLen < 2) allAtLeastTwo = false;
+
+        if (!forceParse) {
+          var firstCell = String(records[r][0].value || '').trim();
+          if (r === 0 && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}.*\b(INFO|WARN|ERROR|DEBUG|TRACE|FATAL)\b/.test(firstCell)) {
+            hasBadRow = true;
+            break;
+          }
+          if (looksLikeXmlStart(firstCell) || looksLikeJsonStart(firstCell)) {
+            hasBadRow = true;
+            break;
+          }
+          if (r < 6) {
+            for (var c = 0; c < rLen; c++) {
+              var cv = String(records[r][c].value || '').trim();
+              cellLenSum += cv.length;
+              if (/[.?!]\s+\S/.test(cv) || (delim === ',' && /[.?!]$/.test(cv))) proseHits += 1;
+              if (/[()]/.test(cv)) parenHits += 1;
+              if (cv) {
+                totalSampleCells += 1;
+                if (kvCellRe.test(cv)) kvCells += 1;
+                if (isScalarCsvValue(cv)) scalarHits += 1;
+              }
+            }
+          }
+        }
+      }
+
+      if (!forceParse) {
+        if (expectedCols < 2 || expectedCols > 200 || hasBadRow) continue;
+        var consistent = (matchCount === records.length);
+        var raggedOk = records.length >= 3 && allAtLeastTwo && (matchCount / records.length >= 0.8);
+        if (!consistent && !raggedOk) continue;
+        if (totalSampleCells > 0 && kvCells / totalSampleCells >= 0.5) continue;
+
+        if (records.length === 1) {
+          if (proseHits > 0) continue;
+          if (expectedCols > 0 && cellLenSum / expectedCols > 40) continue;
+          if (parenHits > 0) continue;
+          if (delim === ',') {
+            if (strictEmbedded || expectedCols < 4 || scalarHits < 2) continue;
+          } else {
+            if (expectedCols < 3) continue;
+            if (strictEmbedded && scalarHits < 1) continue;
+          }
+        }
+      }
+
+      var hasHeader = typeof opts.forceHeader === 'boolean'
+        ? opts.forceHeader
+        : (records.length >= 2 ? detectCsvHeaderRow(records) : false);
+
+      if (!forceParse && delim === ',' && records.length >= 2) {
+        if (proseHits > 0 && (!hasHeader || records.length <= 3)) continue;
+        var sampleCellCount = Math.min(records.length, 6) * expectedCols;
+        if (!hasHeader && sampleCellCount > 0 && cellLenSum / sampleCellCount > 45) continue;
+      }
+
+      var score = expectedCols * matchCount + (hasHeader ? 25 : 0) + (delim !== ',' ? 5 : 0);
+      if (!best || score > best.score) {
+        best = {
+          delimiter: delim,
+          records: records,
+          expectedCols: expectedCols,
+          maxCols: maxCols,
+          hasHeader: hasHeader,
+          score: score
+        };
+      }
+    }
+
+    if (!best) return null;
+
+    return buildCsvObject(best.records, best.delimiter, best.hasHeader, {
+      colCount: best.maxCols,
+      expectedCols: best.expectedCols,
+      rawText: trimmed
+    });
   }
 
   function stripSqlCommentsAndStrings(sql) {
@@ -1241,7 +1624,7 @@
     var tables = [];
     var tblRe = /\b(?:FROM|JOIN|INTO|UPDATE)\s+([A-Za-z_"`\[][A-Za-z0-9_.$"`\[\]]*)/gi;
     var tm;
-    var skipTbl = /^(SELECT|VALUES|SET|WHERE|ON|AS|LATERAL|UNNEST|DUAL)$/i;
+    var skipTbl = /^(SELECT|VALUES|SET|WHERE|ON|AS|LATERAL|UNNEST|DUAL|ONLY)$/i;
     while ((tm = tblRe.exec(codeOnly)) !== null) {
       var tbl = tm[1].replace(/["`\[\]]/g, '');
       if (!skipTbl.test(tbl) && !tableSet[tbl]) {
@@ -1252,7 +1635,8 @@
 
     var qMarks = codeOnly.match(/\?/g);
     var dollarParams = codeOnly.match(/\$\d+\b/g);
-    var placeholderCount = qMarks ? qMarks.length : dollarParams ? dollarParams.length : 0;
+    var namedParams = codeOnly.match(/(?:^|[^:])(:[A-Za-z_][A-Za-z0-9_]*|:\d+)\b/g);
+    var placeholderCount = qMarks ? qMarks.length : dollarParams ? dollarParams.length : namedParams ? namedParams.length : 0;
 
     return {
       operation: op,
@@ -1282,6 +1666,22 @@
           sqlType: hibM[2].trim(),
           value: hibIsNull ? 'null' : hibRaw,
           rawValue: hibRaw
+        });
+        continue;
+      }
+
+      // 1b. Hibernate 6: binding parameter (1:VARCHAR) <- [ES]
+      var hib6M = /binding parameter\s+\((\d+):([^)]+)\)\s*<-\s*\[([\s\S]*)\]$/i.exec(line);
+      if (hib6M) {
+        var hib6Raw = hib6M[3];
+        var hib6IsNull = /^null$/i.test(hib6Raw.trim());
+        params.push({
+          id: MMF.uid('sqlp'),
+          type: 'sql-param',
+          index: parseInt(hib6M[1], 10),
+          sqlType: hib6M[2].trim(),
+          value: hib6IsNull ? 'null' : hib6Raw,
+          rawValue: hib6Raw
         });
         continue;
       }
@@ -1537,6 +1937,10 @@
     isKeyValueLine: isKeyValueLine,
     parseCsvRecords: parseCsvRecords,
     tryParseCsv: tryParseCsv,
+    tryParseFixedWidth: tryParseFixedWidth,
+    parseFixedWidthSpec: parseFixedWidthSpec,
+    detectFixedWidthColumns: detectFixedWidthColumns,
+    analyzeCsvQuality: analyzeCsvQuality,
     tryParseSql: tryParseSql,
     parseSqlParamLines: parseSqlParamLines,
     isStackFrameLine: isStackFrameLine,

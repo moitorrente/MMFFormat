@@ -43,24 +43,38 @@
             <button type="button" id="btn-input-paste" class="btn btn-xs" title="Pegar del portapapeles">Pegar</button>
             <button type="button" id="btn-input-open" class="btn btn-xs btn-icon" title="Abrir archivo (.txt, .log, .xml, .json, .csv)" aria-label="Abrir archivo"></button>
             <input type="file" id="input-file-picker" hidden accept=".txt,.log,.xml,.json,.ndjson,.jsonl,.csv,.tsv,.sql,.cpy,.fd,*/*">
-            <div class="dropdown-wrap" id="input-transform-dropdown">
-              <button type="button" id="btn-input-transform" class="btn btn-xs" aria-haspopup="true" aria-expanded="false" title="Limpiar, decodificar o formatear la entrada">Ajustar <span class="dropdown-caret">▾</span></button>
+            <div class="dropdown-wrap" id="input-transform-dropdown" hidden>
+              <button type="button" id="btn-input-transform" class="btn btn-xs" aria-haspopup="true" aria-expanded="false" title="Decodificar, limpiar o formatear la entrada">Transformar <span class="dropdown-caret">▾</span></button>
               <div id="input-transform-menu" class="dropdown-menu dropdown-menu-right" role="menu">
+                <div class="dropdown-group-title">Decodificar</div>
                 <button type="button" class="dropdown-item js-input-transform" data-transform="unescape" role="menuitem"><span class="dropdown-item-title">Desescapar \n, \t, \"</span></button>
-                <button type="button" class="dropdown-item js-input-transform" data-transform="xml-unescape" role="menuitem"><span class="dropdown-item-title">Decodificar XML (&amp;lt;, &amp;quot;)</span></button>
-                <button type="button" class="dropdown-item js-input-transform" data-transform="url-decode" role="menuitem"><span class="dropdown-item-title">Decodificar URL (%7B%22...)</span></button>
-                <button type="button" class="dropdown-item js-input-transform" data-transform="base64-decode" role="menuitem"><span class="dropdown-item-title">Decodificar Base64</span></button>
-                <button type="button" class="dropdown-item js-input-transform" data-transform="strip-log" role="menuitem"><span class="dropdown-item-title">Quitar prefijos de log</span></button>
-                <button type="button" class="dropdown-item js-input-transform" data-transform="format-in-place" role="menuitem"><span class="dropdown-item-title">Formatear en el input</span></button>
+                <button type="button" class="dropdown-item js-input-transform" data-transform="xml-unescape" role="menuitem"><span class="dropdown-item-title">Entidades XML (&amp;lt;, &amp;quot;)</span></button>
+                <button type="button" class="dropdown-item js-input-transform" data-transform="url-decode" role="menuitem"><span class="dropdown-item-title">URL (%7B%22...)</span></button>
+                <button type="button" class="dropdown-item js-input-transform" data-transform="base64-decode" role="menuitem"><span class="dropdown-item-title">Base64</span></button>
                 <div class="dropdown-sep"></div>
+                <div class="dropdown-group-title">Limpiar y formatear</div>
+                <button type="button" class="dropdown-item js-input-transform" data-transform="strip-log" role="menuitem"><span class="dropdown-item-title">Quitar prefijos de log</span></button>
+                <button type="button" class="dropdown-item js-input-transform" data-transform="fix-chars" role="menuitem"><span class="dropdown-item-title">Corregir caracteres incorrectos</span></button>
+                <button type="button" class="dropdown-item js-input-transform" data-transform="fixed-width" role="menuitem"><span class="dropdown-item-title">Interpretar como ancho fijo…</span></button>
+                <button type="button" class="dropdown-item js-input-transform" data-transform="format-in-place" role="menuitem"><span class="dropdown-item-title">Formatear en el input</span></button>
+              </div>
+            </div>
+            <div class="dropdown-wrap" id="input-prefs-dropdown">
+              <button type="button" id="btn-input-prefs" class="btn btn-xs btn-icon input-prefs-btn" aria-haspopup="true" aria-expanded="false" title="Preferencias de entrada" aria-label="Preferencias de entrada"></button>
+              <div id="input-prefs-menu" class="dropdown-menu dropdown-menu-right" role="menu">
+                <div class="dropdown-group-title">Comportamiento al pegar</div>
                 <label class="dropdown-check-item" title="Oculta automáticamente este panel al pegar una traza">
                   <input type="checkbox" id="chk-auto-collapse-paste">
                   <span>Auto-plegar al pegar</span>
                 </label>
+                <label class="dropdown-check-item" title="Al pegar o abrir un archivo en una pestaña con contenido, crea automáticamente una pestaña nueva">
+                  <input type="checkbox" id="chk-paste-new-tab">
+                  <span>Pegar en pestaña nueva</span>
+                </label>
               </div>
             </div>
-            <button type="button" id="btn-clear" class="btn btn-xs btn-icon" title="Limpiar entrada" aria-label="Limpiar entrada"></button>
-            <button type="button" id="btn-input-collapse" class="btn btn-xs btn-icon" title="Plegar panel de entrada" aria-label="Plegar panel de entrada"></button>
+            <button type="button" id="btn-clear" class="btn btn-xs btn-icon" title="Limpiar entrada" aria-label="Limpiar entrada" hidden></button>
+            <button type="button" id="btn-input-collapse" class="btn btn-xs btn-icon" title="Plegar panel de entrada (Ctrl+B)" aria-label="Plegar panel de entrada"></button>
           </span>
         </div>
         <div id="input-editor-wrap" class="input-editor-wrap">
@@ -70,14 +84,22 @@
             class="trace-textarea"
             spellcheck="false"
             wrap="off"
-            placeholder="Pega una traza (XML, JSON, CSV, SQL, logs) o arrastra un archivo..."
+            aria-label="Entrada de traza"
+            placeholder=""
           ></textarea>
+          <div id="input-empty-state" class="input-empty-state">
+            <div class="input-empty-actions">
+              <button type="button" id="btn-empty-paste" class="btn btn-xs">Pegar</button>
+              <button type="button" id="btn-empty-open" class="btn btn-xs">Abrir archivo</button>
+            </div>
+            <span class="input-empty-hint">o pulsa Ctrl+V / arrastra un archivo</span>
+          </div>
         </div>
         <div class="input-footer">
           <span id="input-meta" class="input-footer-meta">0 líneas · 0 B</span>
           <span id="input-cursor" class="input-footer-meta">Lín 1, Col 1</span>
           <span class="toolbar-spacer"></span>
-          <button type="button" id="btn-input-wrap" class="viewer-tool-btn" title="Ajuste de línea en la entrada">Wrap</button>
+          <button type="button" id="btn-input-wrap" class="btn btn-xs input-wrap-btn" title="Ajuste de línea en la entrada">Wrap</button>
         </div>
       </section>
 
@@ -85,6 +107,7 @@
 
       <section id="pane-center" class="pane pane-center">
         <div class="pane-header viewer-toolbar" role="toolbar" aria-label="Herramientas del visor">
+          <button type="button" id="btn-expand-left" class="pane-reopen-btn" hidden title="Mostrar panel de entrada (Ctrl+B)" aria-label="Mostrar panel de entrada"></button>
           <div id="viewer-format-filter" class="viewer-format-filter" role="group" aria-label="Filtrar formato visible">
             <button type="button" class="fmt-pill is-active" data-filter="all">Todo</button>
             <button type="button" class="fmt-pill" data-filter="xml">XML <span class="fmt-pill-count"></span></button>
@@ -139,9 +162,10 @@
               <button type="button" id="btn-font-dec" class="viewer-tool-btn" title="Reducir tamaño de fuente">A-</button>
               <button type="button" id="btn-font-inc" class="viewer-tool-btn" title="Aumentar tamaño de fuente">A+</button>
             </div>
+            <button type="button" id="btn-expand-right" class="pane-reopen-btn" hidden title="Mostrar panel de análisis" aria-label="Mostrar panel de análisis"></button>
           </div>
         </div>
-        <div id="viewer-breadcrumb" class="viewer-breadcrumb" hidden></div>
+        <div id="viewer-char-suggestion" class="char-suggestion-bar" hidden role="region" aria-label="Sugerencia de corrección de caracteres"></div>
         <div class="viewer-stage">
           <div id="viewer-find-bar" class="viewer-find-bar" hidden role="search" aria-label="Buscar en el visor">
             <div class="viewer-find-row">
@@ -150,7 +174,7 @@
               <span id="viewer-find-count" class="search-inline-count"></span>
               <button type="button" id="viewer-find-case" class="search-icon-btn" title="Distinguir mayúsculas/minúsculas">Aa</button>
               <button type="button" id="viewer-find-regex" class="search-icon-btn" title="Expresión regular (Regex)">.*</button>
-              <button type="button" id="viewer-find-filter" class="only-matches-btn" title="Ocultar líneas sin coincidencias">Solo</button>
+              <button type="button" id="viewer-find-filter" class="search-icon-btn search-filter-btn" title="Ocultar líneas sin coincidencias">Solo</button>
               <button type="button" id="viewer-find-prev" class="search-icon-btn" title="Coincidencia anterior (Shift+Enter)">↑</button>
               <button type="button" id="viewer-find-next" class="search-icon-btn" title="Siguiente coincidencia (Enter)">↓</button>
               <button type="button" id="viewer-find-close" class="search-icon-btn" title="Cerrar buscador (Esc)">✕</button>
@@ -159,6 +183,7 @@
           </div>
           <div id="viewer-content" class="viewer-scroll"></div>
         </div>
+        <div id="viewer-breadcrumb" class="viewer-breadcrumb" hidden></div>
       </section>
 
       <div id="splitter-right" class="splitter" title="Arrastra para redimensionar"></div>
@@ -167,6 +192,7 @@
         <nav class="analysis-tabs" aria-label="Módulos de análisis">
           <button type="button" class="analysis-tab-btn is-active" data-tab="fields">Campos <span class="tab-badge"></span></button>
           <button type="button" class="analysis-tab-btn" data-tab="extractor">Extractor <span class="tab-badge"></span></button>
+          <button type="button" id="btn-right-collapse" class="btn btn-xs btn-icon pane-right-collapse" title="Plegar panel de análisis" aria-label="Plegar panel de análisis"></button>
         </nav>
         <div class="analysis-body">
           <div id="pane-fields" class="analysis-tab-pane is-active" data-pane="fields"></div>
@@ -218,8 +244,8 @@
   <div id="modal-history" class="mmf-modal" role="dialog" aria-modal="true" aria-label="Historial local">
     <div class="mmf-modal-card mmf-modal-history">
       <div class="mmf-modal-header">
-        <span style="display:inline-flex;align-items:center;gap:7px;">Historial <span id="history-count-badge" class="tab-badge"></span></span>
-        <div style="display:flex;gap:6px;">
+        <span class="modal-header-title">Historial <span id="history-count-badge" class="tab-badge"></span></span>
+        <div class="modal-header-actions">
           <button type="button" id="btn-save-history" class="btn btn-sm btn-primary">Guardar actual</button>
           <button type="button" id="btn-clear-history" class="btn btn-sm btn-danger">Vaciar</button>
           <button type="button" class="btn btn-sm js-close-modal">Cerrar</button>
@@ -255,46 +281,96 @@
         <div class="diff-header-left">
           <span>Comparador</span>
           <div class="diff-view-switch" role="group" aria-label="Modo de comparación">
-            <button type="button" class="diff-view-btn is-active" data-diff-view="lines">Líneas</button>
+            <button type="button" class="diff-view-btn is-active" data-diff-view="lines">Lado a lado</button>
+            <button type="button" class="diff-view-btn" data-diff-view="unified">Unificado</button>
             <button type="button" class="diff-view-btn" data-diff-view="fields">Por campos</button>
           </div>
         </div>
         <div class="diff-header-meta">
-          <div id="diff-stats" class="diff-stats"></div>
-          <div class="diff-nav-group">
-            <button type="button" id="btn-diff-prev" class="search-icon-btn" title="Cambio anterior (Shift+F7)">↑</button>
-            <span id="diff-nav-count">0/0</span>
-            <button type="button" id="btn-diff-next" class="search-icon-btn" title="Siguiente cambio (F7)">↓</button>
-          </div>
           <button type="button" id="btn-diff-toggle-inputs" class="btn btn-sm">Ocultar entradas</button>
           <button type="button" id="btn-diff-fullscreen" class="btn btn-sm btn-icon" title="Pantalla completa"></button>
           <button type="button" class="btn btn-sm js-close-modal">Cerrar</button>
         </div>
       </div>
       <div class="mmf-modal-body">
-        <div class="diff-toolbar">
-          <div class="diff-toolbar-group">
-            <button type="button" id="btn-diff-autosplit" class="btn btn-sm" title="Divide automáticamente una traza con Request y Response">Auto-dividir</button>
-            <button type="button" id="btn-diff-swap" class="btn btn-sm" title="Intercambiar Traza A y Traza B">A ↔ B</button>
-            <button type="button" id="btn-diff-copy-changes" class="btn btn-sm" title="Copiar solo los cambios detectados">Copiar cambios</button>
-            <button type="button" id="btn-diff-clear-all" class="btn btn-sm" title="Vaciar ambas trazas">Limpiar</button>
-            <div class="dropdown-wrap" id="diff-options-dropdown">
-              <button type="button" id="btn-diff-options" class="btn btn-sm" aria-haspopup="true" aria-expanded="false" title="Opciones de normalización y filtros">Opciones <span id="diff-options-badge" class="tab-badge"></span> <span class="dropdown-caret">▾</span></button>
-              <div id="diff-options-menu" class="dropdown-menu diff-options-popover" role="menu">
-                <label class="chk-pill"><input type="checkbox" id="diff-opt-format" checked> Formatear antes de comparar</label>
-                <label class="chk-pill"><input type="checkbox" id="diff-opt-sort-keys"> Ordenar claves A-Z (JSON / XML / KV)</label>
-                <label class="chk-pill"><input type="checkbox" id="diff-opt-ts"> Ignorar fechas / timestamps</label>
-                <label class="chk-pill"><input type="checkbox" id="diff-opt-uuid"> Ignorar UUIDs</label>
-                <label class="chk-pill"><input type="checkbox" id="diff-opt-ws"> Ignorar espacios extra</label>
-                <label class="chk-pill"><input type="checkbox" id="diff-opt-case"> Ignorar mayúsculas/minúsculas</label>
-                <div class="dropdown-sep"></div>
-                <label for="diff-opt-ignore-fields" class="diff-ignore-fields-label">Ignorar campos (separados por coma)</label>
-                <input type="text" id="diff-opt-ignore-fields" class="input input-sm" placeholder="timestamp, traceId...">
+        <div id="diff-inputs-wrap" class="diff-inputs-section">
+          <div class="diff-inputs-bar">
+            <div class="diff-inputs-meta-left">
+              <span class="diff-inputs-label">Entradas</span>
+              <span class="diff-inputs-hint">Pega, arrastra archivos o elige una pestaña / historial</span>
+            </div>
+            <div class="diff-inputs-actions">
+              <button type="button" id="btn-diff-swap" class="btn btn-xs" title="Intercambiar Traza A y Traza B">A ↔ B</button>
+              <button type="button" id="btn-diff-autosplit" class="btn btn-xs" title="Divide automáticamente una traza con Request y Response">Auto-dividir</button>
+              <div class="dropdown-wrap" id="diff-blocks-dropdown" hidden>
+                <button type="button" id="btn-diff-blocks" class="btn btn-xs" aria-haspopup="true" aria-expanded="false" title="Elegir qué bloques de la traza activa comparar">Bloques <span class="dropdown-caret">▾</span></button>
+                <div id="diff-blocks-menu" class="dropdown-menu dropdown-menu-right diff-blocks-popover" role="menu"></div>
               </div>
+              <button type="button" id="btn-diff-clear-all" class="btn btn-xs btn-danger" title="Vaciar ambas trazas">Vaciar</button>
+            </div>
+          </div>
+          <div class="diff-inputs-grid">
+            <div id="diff-card-a" class="diff-input-card">
+              <div class="diff-input-head">
+                <span class="diff-input-title"><span id="diff-label-a">Traza A · Original</span> <span id="diff-meta-a" class="diff-input-meta"></span></span>
+                <span class="diff-input-actions">
+                  <select id="diff-hist-a" class="select select-xs diff-hist-select" title="Cargar pestaña o historial en Traza A"><option value="">Cargar…</option></select>
+                  <button type="button" id="btn-diff-use-cur-a" class="btn btn-xs" title="Cargar la traza activa en A">Actual</button>
+                  <button type="button" id="btn-diff-clear-a" class="btn btn-xs btn-icon" title="Limpiar Traza A" aria-label="Limpiar Traza A"></button>
+                </span>
+              </div>
+              <textarea id="diff-input-a" spellcheck="false" placeholder="Traza A..."></textarea>
+            </div>
+            <div id="diff-card-b" class="diff-input-card">
+              <div class="diff-input-head">
+                <span class="diff-input-title"><span id="diff-label-b">Traza B · Nueva</span> <span id="diff-meta-b" class="diff-input-meta"></span></span>
+                <span class="diff-input-actions">
+                  <select id="diff-hist-b" class="select select-xs diff-hist-select" title="Cargar pestaña o historial en Traza B"><option value="">Cargar…</option></select>
+                  <button type="button" id="btn-diff-use-cur-b" class="btn btn-xs" title="Cargar la traza activa en B">Actual</button>
+                  <button type="button" id="btn-diff-clear-b" class="btn btn-xs btn-icon" title="Limpiar Traza B" aria-label="Limpiar Traza B"></button>
+                </span>
+              </div>
+              <textarea id="diff-input-b" spellcheck="false" placeholder="Traza B..."></textarea>
+            </div>
+          </div>
+        </div>
+        <div class="diff-result-bar">
+          <div class="diff-toolbar-group">
+            <div id="diff-stats" class="diff-stats"></div>
+            <div id="diff-nav-group" class="diff-nav-group" hidden>
+              <button type="button" id="btn-diff-prev" class="search-icon-btn" title="Cambio anterior (Shift+F7)">↑</button>
+              <span id="diff-nav-count">0/0</span>
+              <button type="button" id="btn-diff-next" class="search-icon-btn" title="Siguiente cambio (F7)">↓</button>
             </div>
           </div>
           <div class="diff-toolbar-group">
             <label class="chk-pill"><input type="checkbox" id="diff-opt-only-changes"> Solo diferencias</label>
+            <button type="button" id="btn-diff-wrap" class="btn btn-sm is-active" title="Ajustar líneas largas">Wrap</button>
+            <div class="dropdown-wrap" id="diff-options-dropdown">
+              <button type="button" id="btn-diff-options" class="btn btn-sm" aria-haspopup="true" aria-expanded="false" title="Reglas de preparación e ignorado">Reglas <span id="diff-options-badge" class="tab-badge"></span> <span class="dropdown-caret">▾</span></button>
+              <div id="diff-options-menu" class="dropdown-menu dropdown-menu-right diff-options-popover" role="menu">
+                <div class="dropdown-group-title">Preparación</div>
+                <label class="chk-pill"><input type="checkbox" id="diff-opt-format" checked> Formatear antes de comparar</label>
+                <label class="chk-pill"><input type="checkbox" id="diff-opt-sort-keys"> Ordenar claves A-Z (JSON / XML / KV)</label>
+                <label class="chk-pill"><input type="checkbox" id="diff-opt-smart-match" checked> Emparejar listas por clave (id, sku…)</label>
+                <div class="dropdown-sep"></div>
+                <div class="dropdown-group-title">Ignorar ruido</div>
+                <label class="chk-pill"><input type="checkbox" id="diff-opt-ts"> Fechas / timestamps</label>
+                <label class="chk-pill"><input type="checkbox" id="diff-opt-uuid"> UUIDs</label>
+                <label class="chk-pill"><input type="checkbox" id="diff-opt-ws"> Espacios extra</label>
+                <label class="chk-pill"><input type="checkbox" id="diff-opt-case"> Mayúsculas / minúsculas</label>
+                <label class="chk-pill"><input type="checkbox" id="diff-opt-xml-attrs"> Atributos XML (@)</label>
+                <label class="chk-pill"><input type="checkbox" id="diff-opt-xml-ns"> Namespaces XML (ns:)</label>
+                <label for="diff-opt-ignore-fields" class="diff-ignore-fields-label">Ignorar campos (coma, Líneas y Campos)</label>
+                <input type="text" id="diff-opt-ignore-fields" class="input input-sm" placeholder="timestamp, traceId...">
+                <label for="diff-opt-ignore-regex" class="diff-ignore-fields-label">Ignorar patrón Regex</label>
+                <input type="text" id="diff-opt-ignore-regex" class="input input-sm" placeholder="ej. \bTRX-\d+\b">
+                <div id="diff-regex-err" class="diff-regex-err" hidden></div>
+                <div id="diff-opt-foot" class="diff-opt-foot" hidden>
+                  <button type="button" id="btn-diff-reset-rules" class="btn btn-xs">Restablecer reglas</button>
+                </div>
+              </div>
+            </div>
             <div class="diff-search-box">
               <span id="diff-search-icon" class="search-box-icon" aria-hidden="true"></span>
               <input type="text" id="diff-search-input" class="search-box-input" placeholder="Buscar en diff...">
@@ -303,30 +379,16 @@
               <button type="button" id="btn-diff-search-next" class="search-icon-btn" title="Siguiente coincidencia">↓</button>
               <button type="button" id="btn-diff-search-clear" class="search-icon-btn" title="Limpiar búsqueda">✕</button>
             </div>
-          </div>
-        </div>
-        <div id="diff-inputs-wrap" class="diff-inputs">
-          <div id="diff-card-a" class="diff-input-card">
-            <div class="diff-input-head">
-              <span class="diff-input-title"><span id="diff-label-a">Traza A · Original</span> <span id="diff-meta-a" class="diff-input-meta"></span></span>
-              <span class="diff-input-actions">
-                <select id="diff-hist-a" class="select select-xs diff-hist-select" title="Cargar entrada del historial en Traza A"><option value="">Historial…</option></select>
-                <button type="button" id="btn-diff-use-cur-a" class="btn btn-xs">Usar actual</button>
-                <button type="button" id="btn-diff-clear-a" class="btn btn-xs">Limpiar</button>
-              </span>
+            <div class="dropdown-wrap" id="diff-export-dropdown" hidden>
+              <button type="button" id="btn-diff-export" class="btn btn-sm" aria-haspopup="true" aria-expanded="false" title="Copiar o exportar diferencias">Exportar <span class="dropdown-caret">▾</span></button>
+              <div id="diff-export-menu" class="dropdown-menu dropdown-menu-right" role="menu">
+                <button type="button" id="btn-diff-exp-text" class="dropdown-item" role="menuitem">Copiar cambios (texto)</button>
+                <button type="button" id="btn-diff-exp-md" class="dropdown-item" role="menuitem">Copiar como Markdown</button>
+                <button type="button" id="btn-diff-exp-csv" class="dropdown-item" role="menuitem">Exportar CSV (campos)</button>
+                <div class="dropdown-sep"></div>
+                <button type="button" id="btn-diff-exp-html" class="dropdown-item" role="menuitem">Descargar informe HTML</button>
+              </div>
             </div>
-            <textarea id="diff-input-a" spellcheck="false" placeholder="Traza A..."></textarea>
-          </div>
-          <div id="diff-card-b" class="diff-input-card">
-            <div class="diff-input-head">
-              <span class="diff-input-title"><span id="diff-label-b">Traza B · Nueva</span> <span id="diff-meta-b" class="diff-input-meta"></span></span>
-              <span class="diff-input-actions">
-                <select id="diff-hist-b" class="select select-xs diff-hist-select" title="Cargar entrada del historial en Traza B"><option value="">Historial…</option></select>
-                <button type="button" id="btn-diff-use-cur-b" class="btn btn-xs">Usar actual</button>
-                <button type="button" id="btn-diff-clear-b" class="btn btn-xs">Limpiar</button>
-              </span>
-            </div>
-            <textarea id="diff-input-b" spellcheck="false" placeholder="Traza B..."></textarea>
           </div>
         </div>
         <div class="diff-stage">
@@ -355,7 +417,7 @@
     <div class="mmf-modal-card mmf-modal-shortcuts">
       <div class="mmf-modal-header">
         <span>Atajos de teclado</span>
-        <div style="display:flex;gap:6px;">
+        <div class="modal-header-actions">
           <button type="button" id="btn-shortcuts-to-guide" class="btn btn-sm">Guía completa</button>
           <button type="button" class="btn btn-sm js-close-modal">Cerrar</button>
         </div>
@@ -368,6 +430,7 @@
             <div class="shortcut-row"><span>Guía de atajos</span><kbd>?</kbd></div>
             <div class="shortcut-row"><span>Formatear y guardar en historial</span><kbd>Ctrl+Enter</kbd></div>
             <div class="shortcut-row"><span>Buscador rápido flotante (Visor o Diff)</span><kbd>Ctrl+F</kbd></div>
+            <div class="shortcut-row"><span>Mostrar / ocultar panel de entrada</span><kbd>Ctrl+B</kbd></div>
             <div class="shortcut-row"><span>Cerrar modal o menú</span><kbd>Esc</kbd></div>
           </div>
           <div class="shortcut-group">

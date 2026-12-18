@@ -474,6 +474,285 @@
     pinFilled: '<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5l4 4-1 1-.8-.8-2.5 2.5.8 1.6-1.4 1.4-2-2L2.4 13.6l3.4-4.2-2-2L5.2 6l1.6.8 2.5-2.5-.8-.8 1-1z"/></svg>',
     folderOpen: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M2 4.5A1.2 1.2 0 0 1 3.2 3.3h3l1.3 1.4h5.3A1.2 1.2 0 0 1 14 5.9v5.4a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 11.3V4.5z"/></svg>',
     chevronLeft: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 3.5L6 8l4.5 4.5"/></svg>',
-    book: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5A1.5 1.5 0 0 1 4 2h3.5v11.5H4a1.5 1.5 0 0 1-1.5-1.5V3.5z"/><path d="M13.5 3.5A1.5 1.5 0 0 0 12 2H8.5v11.5H12a1.5 1.5 0 0 0 1.5-1.5V3.5z"/></svg>'
+    chevronRight: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 3.5L10 8l-4.5 4.5"/></svg>',
+    lock: '<svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="7" width="9.6" height="6.8" rx="1.5"/><path d="M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2"/></svg>',
+    close: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+    arrowUp: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10l4-4 4 4"/></svg>',
+    arrowDown: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>',
+    settings: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.2"/><path d="M13.1 9.6a1.1 1.1 0 0 0 .2 1.2l.1.1a1.3 1.3 0 1 1-1.9 1.9l-.1-.1a1.1 1.1 0 0 0-1.2-.2 1.1 1.1 0 0 0-.7 1v.2a1.3 1.3 0 1 1-2.6 0v-.1a1.1 1.1 0 0 0-.7-1 1.1 1.1 0 0 0-1.2.2l-.1.1a1.3 1.3 0 1 1-1.9-1.9l.1-.1a1.1 1.1 0 0 0 .2-1.2 1.1 1.1 0 0 0-1-.7h-.2a1.3 1.3 0 1 1 0-2.6h.1a1.1 1.1 0 0 0 1-.7 1.1 1.1 0 0 0-.2-1.2l-.1-.1a1.3 1.3 0 1 1 1.9-1.9l.1.1a1.1 1.1 0 0 0 1.2.2h.1a1.1 1.1 0 0 0 .6-1v-.2a1.3 1.3 0 1 1 2.6 0v.1a1.1 1.1 0 0 0 .7 1 1.1 1.1 0 0 0 1.2-.2l.1-.1a1.3 1.3 0 1 1 1.9 1.9l-.1.1a1.1 1.1 0 0 0-.2 1.2v.1a1.1 1.1 0 0 0 1 .6h.2a1.3 1.3 0 1 1 0 2.6h-.1a1.1 1.1 0 0 0-1 .7z"/></svg>'
+  };
+
+  /* Unified Custom Select Dropdown Widget */
+  var _cselectGlobalsBound = false;
+
+  MMF.clearFloatingMenuPos = function (menuEl) {
+    if (!menuEl) return;
+    menuEl.classList.remove('is-open');
+    menuEl.classList.remove('dropdown-menu-up');
+    menuEl.style.position = '';
+    menuEl.style.top = '';
+    menuEl.style.left = '';
+    menuEl.style.right = '';
+    menuEl.style.bottom = '';
+    menuEl.style.zIndex = '';
+  };
+
+  MMF.positionFloatingMenu = function (triggerEl, menuEl, opts) {
+    if (!triggerEl || !menuEl) return;
+    var o = opts || {};
+    menuEl.style.position = 'fixed';
+    menuEl.style.right = 'auto';
+    menuEl.style.bottom = 'auto';
+    menuEl.style.zIndex = '1000';
+    menuEl.style.top = '0px';
+    menuEl.style.left = '0px';
+    menuEl.classList.add('is-open');
+
+    var rect = triggerEl.getBoundingClientRect();
+    var menuW = menuEl.offsetWidth || 180;
+    var menuH = menuEl.offsetHeight || 200;
+    var vw = window.innerWidth;
+    var vh = window.innerHeight;
+    var margin = 8;
+
+    var spaceBelow = vh - rect.bottom - margin;
+    var spaceAbove = rect.top - margin;
+    var openUp = !!o.preferUp || (!o.preferDown && spaceBelow < menuH + 5 && spaceAbove > spaceBelow);
+
+    var top = openUp ? (rect.top - menuH - 5) : (rect.bottom + 5);
+    top = Math.max(margin, Math.min(vh - menuH - margin, top));
+
+    var alignRight = o.alignRight !== false;
+    var left = alignRight ? (rect.right - menuW) : rect.left;
+    left = Math.max(margin, Math.min(vw - menuW - margin, left));
+
+    menuEl.style.top = Math.round(top) + 'px';
+    menuEl.style.left = Math.round(left) + 'px';
+    menuEl.classList.toggle('dropdown-menu-up', openUp);
+  };
+
+  function closeOpenDropdownMenus() {
+    var open = document.querySelectorAll('.dropdown-menu.is-open');
+    for (var i = 0; i < open.length; i++) {
+      MMF.clearFloatingMenuPos(open[i]);
+      var wrap = open[i].closest('.dropdown-wrap');
+      if (wrap) {
+        var btn = wrap.querySelector('[aria-expanded="true"]');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+      }
+    }
+  }
+
+  function bindCselectGlobals() {
+    if (_cselectGlobalsBound) return;
+    _cselectGlobalsBound = true;
+    document.addEventListener('click', function (e) {
+      if (!e.target.closest('.mmf-cselect-wrap')) {
+        var open = document.querySelectorAll('.mmf-cselect-menu.is-open');
+        for (var i = 0; i < open.length; i++) {
+          MMF.clearFloatingMenuPos(open[i]);
+          var wrap = open[i].closest('.mmf-cselect-wrap');
+          if (wrap) {
+            var btn = wrap.querySelector('.mmf-cselect-btn');
+            if (btn) btn.setAttribute('aria-expanded', 'false');
+          }
+        }
+      }
+    });
+    document.addEventListener('scroll', function (e) {
+      var target = e.target;
+      var open = document.querySelectorAll('.mmf-cselect-menu.is-open, .mmf-csv-menu-wrap .dropdown-menu.is-open');
+      for (var i = 0; i < open.length; i++) {
+        if (target && (target === open[i] || (open[i].contains && open[i].contains(target)))) {
+          continue;
+        }
+        MMF.clearFloatingMenuPos(open[i]);
+        var wrap = open[i].closest('.dropdown-wrap');
+        if (wrap) {
+          var btn = wrap.querySelector('[aria-expanded="true"]');
+          if (btn) btn.setAttribute('aria-expanded', 'false');
+        }
+      }
+    }, { capture: true, passive: true });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        var open = document.querySelector('.mmf-cselect-menu.is-open');
+        if (open) {
+          var wrap = open.closest('.mmf-cselect-wrap');
+          var btn = wrap ? wrap.querySelector('.mmf-cselect-btn') : null;
+          MMF.clearFloatingMenuPos(open);
+          if (btn) {
+            btn.setAttribute('aria-expanded', 'false');
+            btn.focus();
+          }
+        }
+      }
+    });
+  }
+
+  MMF.syncCustomSelect = function (selectEl) {
+    if (!selectEl || !selectEl._mmfCselect) return;
+    var ref = selectEl._mmfCselect;
+    var wrap = ref.wrap;
+    var btn = ref.btn;
+    var labelEl = ref.labelEl;
+    var menu = ref.menu;
+
+    wrap.hidden = !!selectEl.hidden;
+    btn.disabled = !!selectEl.disabled;
+    btn.title = selectEl.title || '';
+
+    var selOpt = selectEl.selectedIndex >= 0 ? selectEl.options[selectEl.selectedIndex] : null;
+    labelEl.textContent = selOpt ? selOpt.textContent : '';
+
+    var frag = document.createDocumentFragment();
+    var children = selectEl.children;
+    var groupCount = 0;
+
+    function buildOptionBtn(opt) {
+      var isSel = opt.value === selectEl.value && !opt.disabled && (selectEl.selectedIndex >= 0 ? selectEl.options[selectEl.selectedIndex] === opt : false);
+      var item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'dropdown-item mmf-cselect-item' + (isSel ? ' is-selected' : '');
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', isSel ? 'true' : 'false');
+      item.disabled = !!opt.disabled;
+      if (opt.title) item.title = opt.title;
+      item.innerHTML =
+        '<span class="mmf-cselect-item-text">' + MMF.escapeHtml(opt.textContent || '') + '</span>' +
+        (isSel ? '<span class="mmf-cselect-check" aria-hidden="true">✓</span>' : '');
+      item.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (opt.disabled) return;
+        selectEl.value = opt.value;
+        MMF.syncCustomSelect(selectEl);
+        MMF.clearFloatingMenuPos(menu);
+        btn.setAttribute('aria-expanded', 'false');
+        var evt;
+        try {
+          evt = new Event('change', { bubbles: true });
+        } catch (err) {
+          evt = document.createEvent('Event');
+          evt.initEvent('change', true, false);
+        }
+        selectEl.dispatchEvent(evt);
+      });
+      return item;
+    }
+
+    for (var i = 0; i < children.length; i++) {
+      var ch = children[i];
+      if (ch.tagName === 'OPTGROUP') {
+        if (groupCount > 0) {
+          var sep = document.createElement('div');
+          sep.className = 'dropdown-sep';
+          frag.appendChild(sep);
+        }
+        var title = document.createElement('div');
+        title.className = 'dropdown-group-title';
+        title.textContent = ch.label || '';
+        frag.appendChild(title);
+        var opts = ch.children;
+        for (var j = 0; j < opts.length; j++) {
+          if (opts[j].tagName === 'OPTION') frag.appendChild(buildOptionBtn(opts[j]));
+        }
+        groupCount += 1;
+      } else if (ch.tagName === 'OPTION') {
+        frag.appendChild(buildOptionBtn(ch));
+      }
+    }
+
+    menu.innerHTML = '';
+    menu.appendChild(frag);
+  };
+
+  MMF.enhanceSelect = function (selectEl, options) {
+    if (!selectEl) return null;
+    if (selectEl._mmfCselect) {
+      MMF.syncCustomSelect(selectEl);
+      return selectEl._mmfCselect.wrap;
+    }
+    bindCselectGlobals();
+    var opts = options || {};
+
+    selectEl.classList.add('mmf-native-select-hidden');
+    selectEl.setAttribute('tabindex', '-1');
+    selectEl.setAttribute('aria-hidden', 'true');
+
+    var wrap = document.createElement('div');
+    wrap.className = 'dropdown-wrap mmf-cselect-wrap' + (opts.wrapClass ? ' ' + opts.wrapClass : '');
+
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mmf-cselect-btn' + (opts.btnClass ? ' ' + opts.btnClass : ' btn');
+    btn.setAttribute('aria-haspopup', 'listbox');
+    btn.setAttribute('aria-expanded', 'false');
+    if (selectEl.getAttribute('aria-label')) {
+      btn.setAttribute('aria-label', selectEl.getAttribute('aria-label'));
+    }
+
+    var labelEl = document.createElement('span');
+    labelEl.className = 'mmf-cselect-label';
+    var caret = document.createElement('span');
+    caret.className = 'dropdown-caret';
+    caret.setAttribute('aria-hidden', 'true');
+    caret.textContent = '▾';
+    btn.appendChild(labelEl);
+    btn.appendChild(caret);
+
+    var menu = document.createElement('div');
+    menu.className = 'dropdown-menu mmf-cselect-menu' + (opts.menuClass ? ' ' + opts.menuClass : '');
+    menu.setAttribute('role', 'listbox');
+
+    wrap.appendChild(btn);
+    wrap.appendChild(menu);
+    if (selectEl.parentNode) {
+      selectEl.parentNode.insertBefore(wrap, selectEl.nextSibling);
+    }
+
+    selectEl._mmfCselect = { wrap: wrap, btn: btn, labelEl: labelEl, menu: menu, direction: opts.direction || 'auto' };
+
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var wasOpen = menu.classList.contains('is-open');
+      closeOpenDropdownMenus();
+      if (!wasOpen) {
+        MMF.syncCustomSelect(selectEl);
+        MMF.positionFloatingMenu(btn, menu, {
+          alignRight: menu.classList.contains('dropdown-menu-right'),
+          preferUp: opts.direction === 'up',
+          preferDown: opts.direction === 'down'
+        });
+        btn.setAttribute('aria-expanded', 'true');
+      }
+    });
+
+    btn.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!menu.classList.contains('is-open')) btn.click();
+        var items = menu.querySelectorAll('.mmf-cselect-item:not(:disabled)');
+        if (items.length > 0) {
+          var idx = e.key === 'ArrowDown' ? 0 : items.length - 1;
+          items[idx].focus();
+        }
+      }
+    });
+
+    menu.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        var items = Array.prototype.slice.call(menu.querySelectorAll('.mmf-cselect-item:not(:disabled)'));
+        if (items.length === 0) return;
+        var curIdx = items.indexOf(document.activeElement);
+        var nextIdx = e.key === 'ArrowDown'
+          ? (curIdx + 1) % items.length
+          : (curIdx - 1 + items.length) % items.length;
+        items[nextIdx].focus();
+      }
+    });
+
+    MMF.syncCustomSelect(selectEl);
+    return wrap;
   };
 })(window);
