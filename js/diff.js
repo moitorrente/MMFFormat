@@ -970,16 +970,12 @@
       .replace(/(\/|@)[A-Za-z_][\w.-]*:([A-Za-z_][\w.-]*)/g, '$1$2');
   }
 
-  function escapeRegExp(str) {
-    return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }
-
   function maskIgnoredFieldsInText(text, fieldSet) {
     var lines = String(text || '').split(/\r?\n/);
     var keys = [];
     fieldSet.forEach(function (k) { keys.push(k); });
     if (keys.length === 0) return text;
-    var keyAlt = keys.map(escapeRegExp).join('|');
+    var keyAlt = keys.map(MMF.escapeRegExp).join('|');
 
     var jsonRe = new RegExp('^(\\s*"(?:' + keyAlt + ')"\\s*:\\s*)(?:"(?:\\\\.|[^"\\\\])*"|-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?|true|false|null)(\\s*,?\\s*)$', 'i');
     var xmlRe = new RegExp('<(?:[\\w.-]+:)?(' + keyAlt + ')(?:\\s[^>]*)?>[^<]*<\\/(?:[\\w.-]+:)?\\1>', 'gi');

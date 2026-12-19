@@ -271,26 +271,6 @@
       }
     }
 
-    function applyBookmarks() {
-      if (!_container) return;
-      var lines = _container.querySelectorAll('.mmf-line[data-bm-key]');
-      var validKeys = new Set();
-      for (var i = 0; i < lines.length; i++) {
-        var k = lines[i].getAttribute('data-bm-key');
-        validKeys.add(k);
-        lines[i].classList.toggle('is-bookmarked', _bookmarkedKeys.has(k));
-      }
-      if (_bookmarkedKeys.size > 0) {
-        var toDelete = [];
-        _bookmarkedKeys.forEach(function (bk) {
-          if (!validKeys.has(bk)) toDelete.push(bk);
-        });
-        for (var d = 0; d < toDelete.length; d++) {
-          _bookmarkedKeys.delete(toDelete[d]);
-        }
-      }
-    }
-
     function notifyBookmarksChange() {
       if (typeof _options.onBookmarksChange === 'function') {
         _options.onBookmarksChange(_bookmarkedKeys.size);

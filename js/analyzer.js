@@ -1610,10 +1610,10 @@
     if (q.indexOf('..') !== -1) {
       var prop = q.split('..').pop();
       if (!prop) return function () { return false; };
-      var suffixRe = new RegExp('(?:\\.|\\[")' + escapeRegex(prop) + '(?:"\\])?(?:\\[\\d+\\])?$');
+      var suffixRe = new RegExp('(?:\\.|\\[")' + MMF.escapeRegExp(prop) + '(?:"\\])?(?:\\[\\d+\\])?$');
       return function (nodePath) { return suffixRe.test(nodePath); };
     }
-    var rxStr = '^' + escapeRegex(q).replace(/\\\[\\\*\\\]/g, '\\[\\d+\\]').replace(/\\\*/g, '[^.\\[]+') + '$';
+    var rxStr = '^' + MMF.escapeRegExp(q).replace(/\\\[\\\*\\\]/g, '\\[\\d+\\]').replace(/\\\*/g, '[^.\\[]+') + '$';
     try {
       var rx = new RegExp(rxStr);
       return function (nodePath) { return rx.test(nodePath); };
@@ -1626,7 +1626,7 @@
     var q = query.trim();
     if (q.indexOf('//') === 0) {
       var target = q.slice(2);
-      var rxStr = '(?:^|/)' + escapeRegex(target).replace(/\\\[\\\*\\\]/g, '(?:\\[\\d+\\])?') + '$';
+      var rxStr = '(?:^|/)' + MMF.escapeRegExp(target).replace(/\\\[\\\*\\\]/g, '(?:\\[\\d+\\])?') + '$';
       try {
         var rx = new RegExp(rxStr);
         return function (nodeXpath) { return rx.test(nodeXpath); };
@@ -1642,10 +1642,6 @@
       };
     }
     return function (nodeXpath) { return nodeXpath === q; };
-  }
-
-  function escapeRegex(s) {
-    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
   function nodePreview(n) {

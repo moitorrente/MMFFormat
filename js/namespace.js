@@ -27,6 +27,10 @@
       .replace(/'/g, '&#39;');
   };
 
+  MMF.escapeRegExp = function (str) {
+    return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  };
+
   MMF.unescapeXmlEntities = function (str) {
     if (typeof str !== 'string' || str.indexOf('&') === -1) return str;
     return str.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|quot|apos|lt|gt|amp);/g, function (m, ent) {

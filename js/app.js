@@ -4324,6 +4324,11 @@
           if (document.activeElement && (document.activeElement.classList.contains('history-rename-input') || document.activeElement.classList.contains('trace-tab-rename'))) {
             return;
           }
+          var paletteOpen = document.getElementById('modal-command-palette');
+          if (paletteOpen && paletteOpen.classList.contains('is-open')) {
+            if (MMF.commands) MMF.commands.closePalette();
+            return;
+          }
           if (MMF.scratchpad && MMF.scratchpad.handleEscape && MMF.scratchpad.handleEscape()) {
             return;
           }
@@ -5056,6 +5061,14 @@
       });
     }
 
+    function applyUiScaleCmd(nextVal) {
+      _prefs.uiScale = Math.max(80, Math.min(130, nextVal));
+      MMF.storage.savePrefs(_prefs);
+      applyAppearancePrefs();
+      if (_settingsCtrl) _settingsCtrl.syncUi();
+      showToast('Interfaz: ' + _prefs.uiScale + '%');
+    }
+
     function buildCommandList() {
       var cmds = [
         { category: 'Pestañas', title: 'Nueva pestaña de traza', shortcut: 'Alt+T', keywords: 'tab nueva abrir', run: addTraceTab },
@@ -5087,9 +5100,9 @@
         { category: 'Herramientas', title: 'Abrir Historial local', keywords: 'history guardados', run: function () { var b = document.getElementById('btn-history'); if (b) b.click(); } },
         { category: 'Interfaz', title: 'Configuración general', shortcut: 'Ctrl+,', keywords: 'opciones ajustes preferencias settings apariencia acento fuente', run: function () { if (_settingsCtrl) _settingsCtrl.open(); } },
         { category: 'Interfaz', title: 'Cambiar tema Oscuro / Claro', keywords: 'theme dark light', run: toggleThemeQuick },
-        { category: 'Interfaz', title: 'Aumentar tamaño de interfaz (+5%)', keywords: 'zoom escala ui grande aumentar', run: function () { _prefs.uiScale = Math.min(130, (parseInt(_prefs.uiScale, 10) || 100) + 5); MMF.storage.savePrefs(_prefs); applyAppearancePrefs(); if (_settingsCtrl) _settingsCtrl.syncUi(); showToast('Interfaz: ' + _prefs.uiScale + '%'); } },
-        { category: 'Interfaz', title: 'Disminuir tamaño de interfaz (-5%)', keywords: 'zoom escala ui pequeño reducir', run: function () { _prefs.uiScale = Math.max(80, (parseInt(_prefs.uiScale, 10) || 100) - 5); MMF.storage.savePrefs(_prefs); applyAppearancePrefs(); if (_settingsCtrl) _settingsCtrl.syncUi(); showToast('Interfaz: ' + _prefs.uiScale + '%'); } },
-        { category: 'Interfaz', title: 'Restablecer tamaño de interfaz (100%)', keywords: 'zoom escala ui reset normal 100', run: function () { _prefs.uiScale = 100; MMF.storage.savePrefs(_prefs); applyAppearancePrefs(); if (_settingsCtrl) _settingsCtrl.syncUi(); showToast('Interfaz: 100%'); } },
+        { category: 'Interfaz', title: 'Aumentar tamaño de interfaz (+5%)', keywords: 'zoom escala ui grande aumentar', run: function () { applyUiScaleCmd((parseInt(_prefs.uiScale, 10) || 100) + 5); } },
+        { category: 'Interfaz', title: 'Disminuir tamaño de interfaz (-5%)', keywords: 'zoom escala ui pequeño reducir', run: function () { applyUiScaleCmd((parseInt(_prefs.uiScale, 10) || 100) - 5); } },
+        { category: 'Interfaz', title: 'Restablecer tamaño de interfaz (100%)', keywords: 'zoom escala ui reset normal 100', run: function () { applyUiScaleCmd(100); } },
         { category: 'Interfaz', title: 'Mostrar/ocultar panel de entrada', shortcut: 'Ctrl+B', keywords: 'panel izquierdo', run: function () { var b = document.getElementById('btn-toggle-left'); if (b) b.click(); } },
         { category: 'Interfaz', title: 'Mostrar/ocultar panel de análisis', keywords: 'panel derecho', run: function () { var b = document.getElementById('btn-toggle-right'); if (b) b.click(); } },
         { category: 'Ayuda', title: 'Guía de funcionalidades y cómo se usan', keywords: 'guia ayuda manual funcionalidades formatos uso', run: function () { if (MMF.commands) MMF.commands.openGuide(); } },
@@ -5144,6 +5157,9 @@
         });
       });
 
+      if (MMF.scratchpad && MMF.scratchpad.isOpen && MMF.scratchpad.isOpen() && MMF.scratchpad.getCommands) {
+        cmds = MMF.scratchpad.getCommands().concat(cmds);
+      }
       return cmds;
     }
 

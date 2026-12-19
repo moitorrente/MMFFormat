@@ -930,92 +930,101 @@
       <div class="mmf-modal-body sp-modal-body">
         <div class="sp-toolbar">
           <div class="sp-toolbar-group">
-            <select id="sp-lang-select" class="select select-sm sp-lang-select" title="Tipo de dato / resaltado de sintaxis" aria-label="Tipo de dato">
-              <option value="auto">Auto</option>
-              <option value="plain">Texto plano</option>
-              <option value="json">JSON</option>
-              <option value="xml">XML</option>
-              <option value="sql">SQL</option>
-              <option value="csv">CSV</option>
-              <option value="http">HTTP / Log</option>
-              <option value="kv">Clave=Valor</option>
-            </select>
-            <button type="button" id="btn-sp-format" class="btn btn-sm" title="Formatear según el tipo de dato seleccionado (Alt+Shift+F)">Formatear</button>
-            <span class="sp-toolbar-sep" aria-hidden="true"></span>
-            <button type="button" id="btn-sp-find-toggle" class="btn btn-sm" title="Buscar y reemplazar (Ctrl+F / Ctrl+H)">Buscar</button>
+            <div class="sp-seg" role="group" aria-label="Formato">
+              <select id="sp-lang-select" class="select select-sm sp-lang-select" title="Tipo de dato / resaltado de sintaxis" aria-label="Tipo de dato">
+                <option value="auto">Auto</option>
+                <option value="plain">Texto plano</option>
+                <option value="json">JSON</option>
+                <option value="xml">XML</option>
+                <option value="sql">SQL</option>
+                <option value="csv">CSV</option>
+                <option value="http">HTTP / Log</option>
+                <option value="kv">Clave=Valor</option>
+              </select>
+              <button type="button" id="btn-sp-format" class="btn btn-sm" title="Formatear según el tipo de dato (Alt+Shift+F)">Formatear</button>
+              <button type="button" id="btn-sp-minify" class="btn btn-sm" data-sp-op="minify" title="Minificar JSON / XML / SQL">Minificar</button>
+            </div>
+            <div class="sp-seg" role="group" aria-label="Edición y búsqueda">
+              <button type="button" id="btn-sp-find-toggle" class="btn btn-sm" title="Buscar y reemplazar (Ctrl+F / Ctrl+H)">Buscar</button>
+              <button type="button" id="btn-sp-undo" class="btn btn-sm btn-icon" title="Deshacer (Ctrl+Z)" aria-label="Deshacer" disabled></button>
+              <button type="button" id="btn-sp-redo" class="btn btn-sm btn-icon" title="Rehacer (Ctrl+Y)" aria-label="Rehacer" disabled></button>
+            </div>
+            <button type="button" id="btn-sp-dedupe" class="btn btn-sm sp-ghost-btn" data-sp-op="dedupe" title="Eliminar líneas duplicadas">Sin dup.</button>
             <div class="dropdown-wrap">
-              <button type="button" id="btn-sp-lines" class="btn btn-sm" aria-haspopup="true" aria-expanded="false">Líneas <span class="dropdown-caret">▾</span></button>
-              <div id="sp-lines-menu" class="dropdown-menu sp-menu" role="menu">
-                <div class="dropdown-group-title">Ordenar</div>
-                <button type="button" class="dropdown-item" data-sp-op="sort-asc">Ordenar A → Z</button>
-                <button type="button" class="dropdown-item" data-sp-op="sort-desc">Ordenar Z → A</button>
-                <button type="button" class="dropdown-item" data-sp-op="sort-num">Ordenar numéricamente</button>
-                <button type="button" class="dropdown-item" data-sp-op="sort-len">Ordenar por longitud</button>
-                <button type="button" class="dropdown-item" data-sp-op="reverse">Invertir orden</button>
-                <div class="dropdown-sep"></div>
-                <div class="dropdown-group-title">Duplicados y limpieza</div>
-                <button type="button" class="dropdown-item" data-sp-op="dedupe">Eliminar duplicados</button>
-                <button type="button" class="dropdown-item" data-sp-op="freq">Contar frecuencias</button>
-                <button type="button" class="dropdown-item" data-sp-op="rm-empty">Quitar líneas vacías</button>
-                <button type="button" class="dropdown-item" data-sp-op="trim">Trim (inicio/fin)</button>
-                <button type="button" class="dropdown-item" data-sp-op="collapse">Colapsar espacios</button>
-                <div class="dropdown-sep"></div>
-                <div class="dropdown-group-title">Construir y dividir</div>
-                <button type="button" class="dropdown-item" data-sp-op="affix">Prefijo / Sufijo…</button>
-                <button type="button" class="dropdown-item" data-sp-op="join">Unir líneas…</button>
-                <button type="button" class="dropdown-item" data-sp-op="sql-in">Convertir a SQL IN ('a', 'b')</button>
-                <button type="button" class="dropdown-item" data-sp-op="split">Dividir en líneas…</button>
-                <button type="button" class="dropdown-item" data-sp-op="number">Numerar líneas</button>
+              <button type="button" id="btn-sp-sort" class="btn btn-sm sp-ghost-btn" aria-haspopup="true" aria-expanded="false">Ordenar <span class="dropdown-caret">▾</span></button>
+              <div id="sp-sort-menu" class="dropdown-menu sp-menu" role="menu">
+                <button type="button" class="dropdown-item" data-sp-op="sort-asc"><span>Ordenar A → Z</span><span class="sp-menu-hint">A→Z</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="sort-desc"><span>Ordenar Z → A</span><span class="sp-menu-hint">Z→A</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="sort-num"><span>Ordenar numéricamente</span><span class="sp-menu-hint">1, 2, 10</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="sort-len"><span>Ordenar por longitud</span><span class="sp-menu-hint">a, bb</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="reverse"><span>Invertir orden</span><span class="sp-menu-hint">↓↑</span></button>
               </div>
             </div>
             <div class="dropdown-wrap">
-              <button type="button" id="btn-sp-text" class="btn btn-sm" aria-haspopup="true" aria-expanded="false">Texto <span class="dropdown-caret">▾</span></button>
-              <div id="sp-text-menu" class="dropdown-menu sp-menu" role="menu">
-                <div class="dropdown-group-title">Mayúsculas / formato</div>
-                <button type="button" class="dropdown-item" data-sp-op="upper">MAYÚSCULAS</button>
-                <button type="button" class="dropdown-item" data-sp-op="lower">minúsculas</button>
-                <button type="button" class="dropdown-item" data-sp-op="title">Título</button>
-                <button type="button" class="dropdown-item" data-sp-op="camel">camelCase</button>
-                <button type="button" class="dropdown-item" data-sp-op="snake">snake_case</button>
+              <button type="button" id="btn-sp-clean" class="btn btn-sm sp-ghost-btn" aria-haspopup="true" aria-expanded="false">Limpiar <span class="dropdown-caret">▾</span></button>
+              <div id="sp-clean-menu" class="dropdown-menu sp-menu" role="menu">
+                <button type="button" class="dropdown-item" data-sp-op="rm-empty"><span>Quitar líneas vacías</span><span class="sp-menu-hint">↵↵ → ↵</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="trim"><span>Trim (inicio/fin)</span><span class="sp-menu-hint">' x '</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="collapse"><span>Colapsar espacios</span><span class="sp-menu-hint">a  b → a b</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="fix-chars"><span>Corregir caracteres</span><span class="sp-menu-hint">Ã³ → ó</span></button>
                 <div class="dropdown-sep"></div>
-                <div class="dropdown-group-title">Códecs y limpieza</div>
-                <button type="button" class="dropdown-item" data-sp-op="b64-enc">Codificar Base64</button>
-                <button type="button" class="dropdown-item" data-sp-op="b64-dec">Decodificar Base64</button>
-                <button type="button" class="dropdown-item" data-sp-op="url-enc">Codificar URL</button>
-                <button type="button" class="dropdown-item" data-sp-op="url-dec">Decodificar URL</button>
-                <button type="button" class="dropdown-item" data-sp-op="xml-enc">Codificar entidades XML</button>
-                <button type="button" class="dropdown-item" data-sp-op="xml-dec">Decodificar entidades XML</button>
-                <button type="button" class="dropdown-item" data-sp-op="unescape">Desescapar \n, \t, \"</button>
-                <button type="button" class="dropdown-item" data-sp-op="fix-chars">Corregir caracteres incorrectos</button>
-                <div class="dropdown-sep"></div>
-                <div class="dropdown-group-title">Estructurado</div>
-                <button type="button" class="dropdown-item" data-sp-op="format">Formatear (JSON / XML / SQL)</button>
-                <button type="button" class="dropdown-item" data-sp-op="minify">Minificar</button>
+                <button type="button" class="dropdown-item" data-sp-op="freq"><span>Contar frecuencias</span><span class="sp-menu-hint">x (3×)</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="number"><span>Numerar líneas</span><span class="sp-menu-hint">01: ...</span></button>
               </div>
             </div>
-            <span class="sp-toolbar-sep" aria-hidden="true"></span>
-            <button type="button" id="btn-sp-undo" class="btn btn-sm btn-icon" title="Deshacer (Ctrl+Z)" aria-label="Deshacer" disabled></button>
-            <button type="button" id="btn-sp-redo" class="btn btn-sm btn-icon" title="Rehacer (Ctrl+Y)" aria-label="Rehacer" disabled></button>
+            <div class="dropdown-wrap">
+              <button type="button" id="btn-sp-list" class="btn btn-sm sp-ghost-btn" aria-haspopup="true" aria-expanded="false">Lista <span class="dropdown-caret">▾</span></button>
+              <div id="sp-list-menu" class="dropdown-menu sp-menu" role="menu">
+                <button type="button" class="dropdown-item" data-sp-op="affix"><span>Prefijo / Sufijo…</span><span class="sp-menu-hint">pre+x+suf</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="join"><span>Unir líneas…</span><span class="sp-menu-hint">a, b, c</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="sql-in"><span>Convertir a SQL IN</span><span class="sp-menu-hint">'a', 'b'</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="split"><span>Dividir en líneas…</span><span class="sp-menu-hint">a,b → ↵</span></button>
+              </div>
+            </div>
+            <div class="dropdown-wrap">
+              <button type="button" id="btn-sp-case" class="btn btn-sm sp-ghost-btn" aria-haspopup="true" aria-expanded="false" title="Mayúsculas / formato de texto">Aa <span class="dropdown-caret">▾</span></button>
+              <div id="sp-case-menu" class="dropdown-menu sp-menu" role="menu">
+                <button type="button" class="dropdown-item" data-sp-op="upper"><span>MAYÚSCULAS</span><span class="sp-menu-hint">ABC</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="lower"><span>minúsculas</span><span class="sp-menu-hint">abc</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="title"><span>Título</span><span class="sp-menu-hint">Abc</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="camel"><span>camelCase</span><span class="sp-menu-hint">miCampo</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="snake"><span>snake_case</span><span class="sp-menu-hint">mi_campo</span></button>
+              </div>
+            </div>
+            <div class="dropdown-wrap">
+              <button type="button" id="btn-sp-codec" class="btn btn-sm sp-ghost-btn" aria-haspopup="true" aria-expanded="false">Códecs <span class="dropdown-caret">▾</span></button>
+              <div id="sp-codec-menu" class="dropdown-menu sp-menu" role="menu">
+                <button type="button" class="dropdown-item" data-sp-op="b64-enc"><span>Codificar Base64</span><span class="sp-menu-hint">→ YWJj</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="b64-dec"><span>Decodificar Base64</span><span class="sp-menu-hint">YWJj →</span></button>
+                <div class="dropdown-sep"></div>
+                <button type="button" class="dropdown-item" data-sp-op="url-enc"><span>Codificar URL</span><span class="sp-menu-hint">%20</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="url-dec"><span>Decodificar URL</span><span class="sp-menu-hint">%20 →</span></button>
+                <div class="dropdown-sep"></div>
+                <button type="button" class="dropdown-item" data-sp-op="xml-enc"><span>Codificar XML</span><span class="sp-menu-hint">&amp;lt;</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="xml-dec"><span>Decodificar XML</span><span class="sp-menu-hint">&amp;lt; →</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="unescape"><span>Desescapar</span><span class="sp-menu-hint">\n → ↵</span></button>
+              </div>
+            </div>
+            <span id="sp-scope-badge" class="sp-scope-badge" hidden title="Las transformaciones se aplicarán solo al texto seleccionado"></span>
           </div>
           <div class="sp-toolbar-group">
-            <button type="button" id="btn-sp-wrap" class="btn btn-sm" title="Ajuste de línea (Wrap)">Wrap</button>
-            <span class="sp-toolbar-sep" aria-hidden="true"></span>
-            <div class="dropdown-wrap">
-              <button type="button" id="btn-sp-send" class="btn btn-sm" aria-haspopup="true" aria-expanded="false">Enviar <span class="dropdown-caret">▾</span></button>
-              <div id="sp-send-menu" class="dropdown-menu dropdown-menu-right sp-menu" role="menu">
-                <div class="dropdown-group-title">Archivo</div>
-                <button type="button" class="dropdown-item" data-sp-action="open-file">Abrir archivo (.txt, .log…)</button>
-                <button type="button" class="dropdown-item" data-sp-action="download">Descargar archivo</button>
-                <div class="dropdown-sep"></div>
-                <div class="dropdown-group-title">Puente con MMFFormat</div>
-                <button type="button" class="dropdown-item" data-sp-action="pull-trace">Traer traza activa</button>
-                <button type="button" class="dropdown-item" data-sp-action="to-viewer">Abrir en nueva pestaña del Visor</button>
-                <button type="button" class="dropdown-item" data-sp-action="to-diff-a">Enviar al Comparador (Traza A)</button>
-                <button type="button" class="dropdown-item" data-sp-action="to-diff-b">Enviar al Comparador (Traza B)</button>
+            <button type="button" id="btn-sp-wrap" class="btn btn-sm sp-ghost-btn" title="Ajuste de línea (Wrap)">Wrap</button>
+            <div class="sp-seg" role="group" aria-label="Archivo y puente">
+              <button type="button" id="btn-sp-open-file" class="btn btn-sm btn-icon" data-sp-action="open-file" title="Abrir archivo (.txt, .log, .json, .xml…)" aria-label="Abrir archivo"></button>
+              <button type="button" id="btn-sp-download" class="btn btn-sm btn-icon" data-sp-action="download" title="Descargar archivo (Ctrl+S)" aria-label="Descargar archivo"></button>
+              <div class="dropdown-wrap">
+                <button type="button" id="btn-sp-send" class="btn btn-sm" aria-haspopup="true" aria-expanded="false">Enviar <span class="dropdown-caret">▾</span></button>
+                <div id="sp-send-menu" class="dropdown-menu dropdown-menu-right sp-menu" role="menu">
+                  <button type="button" class="dropdown-item" data-sp-action="pull-trace">Traer traza activa</button>
+                  <button type="button" class="dropdown-item" data-sp-action="to-viewer">Abrir en nueva pestaña del Visor</button>
+                  <div class="dropdown-sep"></div>
+                  <button type="button" class="dropdown-item" data-sp-action="to-diff-a">Enviar al Comparador (Traza A)</button>
+                  <button type="button" class="dropdown-item" data-sp-action="to-diff-b">Enviar al Comparador (Traza B)</button>
+                </div>
               </div>
             </div>
-            <button type="button" id="btn-sp-copy" class="btn btn-sm" title="Copiar todo el contenido">Copiar</button>
-            <button type="button" id="btn-sp-clear" class="btn btn-sm btn-icon" title="Vaciar nota" aria-label="Vaciar nota"></button>
+            <button type="button" id="btn-sp-copy" class="btn btn-sm" title="Copiar contenido (o selección)">Copiar</button>
+            <button type="button" id="btn-sp-clear" class="btn btn-sm btn-icon sp-ghost-btn" title="Vaciar nota" aria-label="Vaciar nota"></button>
             <input type="file" id="sp-file-open" accept=".txt,.log,.xml,.json,.csv,.sql,.md,*/*" hidden>
           </div>
         </div>
@@ -1059,11 +1068,13 @@
           <span id="sp-status-pos">Lín 1, Col 1</span>
           <span id="sp-status-counts">1 lín. · 0 pal. · 0 car. · 0 B</span>
           <button type="button" id="sp-status-lang" class="sp-status-lang" title="Cambiar tipo de dato / resaltado">Auto</button>
+          <button type="button" id="sp-status-suggest" class="sp-status-suggest" hidden></button>
           <span class="toolbar-spacer"></span>
-          <span class="sp-status-hint">Ctrl+F buscar · Ctrl+H reemplazar · Alt+Shift+F formatear · Ctrl+D duplicar · Ctrl+S descargar</span>
+          <span class="sp-status-hint">Ctrl+K acciones · Ctrl+F buscar · Ctrl+H reemplazar · Alt+Shift+F formatear · Ctrl+S descargar</span>
         </div>
       </div>
     </div>
+    <div id="sp-context-menu" class="mmf-context-menu sp-context-menu" role="menu"></div>
   </div>
 
   <!-- Fullscreen Extractor Table Modal -->

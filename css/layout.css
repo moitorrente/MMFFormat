@@ -1546,6 +1546,10 @@ button.status-pill.status-warn:hover {
   padding: 20px;
 }
 
+#modal-command-palette {
+  z-index: 860;
+}
+
 .mmf-modal.is-open {
   display: flex;
   animation: mmfFadeIn 0.14s ease-out;

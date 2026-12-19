@@ -1860,6 +1860,23 @@
         assertEq(tmp.textContent, sample);
       });
 
+      // 102. Shared MMF.escapeRegExp, detectActionHints & Editor Ctrl+K commands
+      test('MMF.escapeRegExp, detectActionHints y comandos Ctrl+K del Editor', function () {
+        assertEq(MMF.escapeRegExp('a.b+c(1)?[x]'), 'a\\.b\\+c\\(1\\)\\?\\[x\\]');
+        var ops = MMF.scratchpad.ops;
+        assertEq(ops.detectActionHints('SG9sYSBtdW5kbyAyMDI2').isBase64, true);
+        assertEq(ops.detectActionHints('informacion').isBase64, false);
+        assertEq(ops.detectActionHints('abcdefgh').isBase64, false);
+        assertEq(ops.detectActionHints('hola%20mundo%3D1').isUrlEncoded, true);
+        assertEq(ops.detectActionHints('&lt;tag&gt;ok&lt;/tag&gt;').isXmlEntities, true);
+        assertEq(ops.detectActionHints('linea1\\nlinea2').isEscaped, true);
+        assertEq(ops.detectActionHints('{"a":"x\\ny"}').isEscaped, false);
+        assertEq(ops.detectActionHints('{"a":1}').structuredLang, 'json');
+        assertEq(ops.detectActionHints('A\nB').multiLine, true);
+        var cmds = MMF.scratchpad.getCommands();
+        assert(Array.isArray(cmds) && cmds.length >= 25, 'Debe exponer >= 25 comandos del Editor');
+      });
+
       // Render report
       var passCount = results.filter(function (r) { return r.ok; }).length;
       var failCount = results.length - passCount;

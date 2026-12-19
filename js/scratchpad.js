@@ -12,9 +12,9 @@
   /* ---------------------------------------------------------------
    * Pure text operations (fully testable without DOM)
    * --------------------------------------------------------------- */
-  function escapeRegExp(str) {
+  var escapeRegExp = MMF.escapeRegExp || function (str) {
     return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }
+  };
 
   function expandExtended(str) {
     var s = String(str === undefined || str === null ? '' : str);
@@ -418,6 +418,47 @@
   function getExtensionForLang(text, lang) {
     var eff = (!lang || lang === 'auto') ? detectLanguage(text) : lang;
     return Object.prototype.hasOwnProperty.call(LANG_EXTS, eff) ? LANG_EXTS[eff] : 'txt';
+  }
+
+  function isLikelyBase64(text) {
+    var clean = String(text || '').replace(/\s+/g, '');
+    if (clean.length < 8 || clean.length % 4 !== 0) return false;
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(clean)) return false;
+    if (/^[A-Za-z]+$/.test(clean) && clean.length < 20) return false;
+    var hasSignal = /[+/=]/.test(clean) || (/[a-z]/.test(clean) && /[A-Z]/.test(clean)) || (/[A-Za-z]/.test(clean) && /\d/.test(clean));
+    if (!hasSignal) return false;
+    var dec = decodeBase64Utf8(clean);
+    if (!dec.ok || !dec.text) return false;
+    if (/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFD]/.test(dec.text)) return false;
+    return true;
+  }
+
+  function detectActionHints(text) {
+    var s = String(text || '');
+    var trimmed = s.trim();
+    if (!trimmed) {
+      return {
+        isBase64: false,
+        isUrlEncoded: false,
+        isXmlEntities: false,
+        isEscaped: false,
+        structuredLang: null,
+        multiLine: false
+      };
+    }
+    var det = detectLanguage(trimmed);
+    var structuredLang = (det === 'json' || det === 'xml' || det === 'sql') ? det : null;
+    var isUrlEnc = /%[0-9A-Fa-f]{2}/.test(trimmed) && decodeUrl(trimmed) !== trimmed;
+    var isXmlEnt = /&(?:lt|gt|quot|apos|amp|#\d+|#x[0-9a-fA-F]+);/.test(trimmed);
+    var isEsc = structuredLang !== 'json' && /(?:\\n|\\r|\\t|\\"|\\\\)/.test(trimmed);
+    return {
+      isBase64: structuredLang === null && isLikelyBase64(trimmed),
+      isUrlEncoded: isUrlEnc,
+      isXmlEntities: isXmlEnt,
+      isEscaped: isEsc,
+      structuredLang: structuredLang,
+      multiLine: s.indexOf('\n') !== -1
+    };
   }
 
   function detectLanguage(text) {
@@ -885,7 +926,11 @@
   var _saveTimer = null;
   var _lastGutterLines = -1;
   var _syncFindUi = null;
+  var _runtime = null;
   var _hlRafId = 0;
+  var _copyFlashTimer = null;
+  var _paramPreviewFn = null;
+  var _paramPresets = null;
   var HIGHLIGHT_MAX_CHARS = 150000;
 
   function toast(msg, opts) {
@@ -946,7 +991,13 @@
     var gutter = document.getElementById('sp-gutter');
     var langSelect = document.getElementById('sp-lang-select');
     var formatBtn = document.getElementById('btn-sp-format');
+    var minifyBtn = document.getElementById('btn-sp-minify');
+    var dedupeBtn = document.getElementById('btn-sp-dedupe');
+    var downloadBtn = document.getElementById('btn-sp-download');
+    var scopeBadgeEl = document.getElementById('sp-scope-badge');
     var statusLangEl = document.getElementById('sp-status-lang');
+    var statusSuggestEl = document.getElementById('sp-status-suggest');
+    var ctxMenu = document.getElementById('sp-context-menu');
     var tabsBar = modal.querySelector('.sp-tabs-bar');
     var tabsList = document.getElementById('sp-tabs-list');
     var addTabBtn = document.getElementById('btn-sp-tab-add');
@@ -982,6 +1033,9 @@
     if (undoBtn && MMF.icons && MMF.icons.undo) undoBtn.innerHTML = MMF.icons.undo;
     if (redoBtn && MMF.icons && MMF.icons.redo) redoBtn.innerHTML = MMF.icons.redo;
     if (wrapBtn && MMF.icons && MMF.icons.wrap) wrapBtn.innerHTML = MMF.icons.wrap + ' Wrap';
+    var openFileBtn = document.getElementById('btn-sp-open-file');
+    if (openFileBtn && MMF.icons && MMF.icons.folderOpen) openFileBtn.innerHTML = MMF.icons.folderOpen;
+    if (downloadBtn && MMF.icons && MMF.icons.download) downloadBtn.innerHTML = MMF.icons.download;
     var findIconEl = document.getElementById('sp-find-icon');
     if (findIconEl && MMF.icons && MMF.icons.search) findIconEl.innerHTML = MMF.icons.search;
     var fpBtn = document.getElementById('btn-sp-find-prev');
@@ -1012,8 +1066,11 @@
         }
       });
     }
-    wireSpDropdown('btn-sp-lines', 'sp-lines-menu');
-    wireSpDropdown('btn-sp-text', 'sp-text-menu');
+    wireSpDropdown('btn-sp-sort', 'sp-sort-menu');
+    wireSpDropdown('btn-sp-clean', 'sp-clean-menu');
+    wireSpDropdown('btn-sp-list', 'sp-list-menu');
+    wireSpDropdown('btn-sp-case', 'sp-case-menu');
+    wireSpDropdown('btn-sp-codec', 'sp-codec-menu');
     wireSpDropdown('btn-sp-send', 'sp-send-menu');
 
     modal.addEventListener('click', function (e) {
@@ -1047,7 +1104,7 @@
         ln = lc0.line;
       }
       var lh = parseFloat(global.getComputedStyle ? global.getComputedStyle(editor).lineHeight : '18.75') || 18.75;
-      var top = (ln - 1) * lh + 10 - editor.scrollTop;
+      var top = (ln - 1) * lh + 8 - editor.scrollTop;
       var maxH = editor.clientHeight || 0;
       if (maxH <= 0 || top + lh <= 0 || top >= maxH) {
         activeLineEl.classList.remove('is-visible');
@@ -1056,6 +1113,70 @@
       activeLineEl.style.top = top + 'px';
       activeLineEl.style.height = lh + 'px';
       activeLineEl.classList.add('is-visible');
+    }
+
+    function closeCtxMenu() {
+      if (ctxMenu) ctxMenu.classList.remove('is-open');
+    }
+
+    function updateSmartButtonsAndSuggest(val, start, end) {
+      var hasText = !!val.trim();
+      var selLen = Math.max(0, end - start);
+      var selLines = selLen > 0 ? val.slice(start, end).split('\n').length : 0;
+      var note = getActiveNote();
+      var rawLang = (note && note.lang) ? note.lang : 'auto';
+      var effLang = rawLang === 'auto' ? detectLanguage(val) : rawLang;
+
+      if (scopeBadgeEl) {
+        if (selLen > 0) {
+          scopeBadgeEl.textContent = selLines > 1 ? ('Sel. ' + selLines + ' lín.') : ('Sel. ' + selLen + ' car.');
+          scopeBadgeEl.hidden = false;
+        } else {
+          scopeBadgeEl.hidden = true;
+        }
+      }
+
+      var canFormat = hasText && effLang !== 'plain';
+      if (formatBtn) {
+        formatBtn.disabled = !canFormat;
+        formatBtn.title = canFormat
+          ? 'Formatear según ' + (LANG_LABELS[effLang] || effLang) + ' (Alt+Shift+F)'
+          : (hasText ? 'Sin formato estructurado para texto plano' : 'La nota está vacía');
+      }
+      if (minifyBtn) {
+        minifyBtn.disabled = !canFormat;
+        minifyBtn.title = canFormat ? 'Minificar JSON / XML / SQL' : 'Sin formato estructurado para minificar';
+      }
+      if (dedupeBtn) dedupeBtn.disabled = !hasText;
+      if (downloadBtn) downloadBtn.disabled = !val;
+      if (clearBtn) clearBtn.disabled = !val;
+      if (copyBtn) {
+        copyBtn.disabled = !val;
+        if (!_copyFlashTimer && MMF.icons && MMF.icons.copy) {
+          copyBtn.innerHTML = MMF.icons.copy + (selLen > 0 ? ' Copiar sel.' : ' Copiar');
+        }
+      }
+
+      if (statusSuggestEl) {
+        var sample = selLen >= 4 ? val.slice(start, end) : (val.length <= 20000 ? val : '');
+        var hints = sample ? detectActionHints(sample) : null;
+        var sug = null;
+        if (hints) {
+          if (hints.isBase64) sug = { op: 'b64-dec', label: 'Base64 · Decodificar' };
+          else if (hints.isUrlEncoded) sug = { op: 'url-dec', label: 'URL · Decodificar' };
+          else if (hints.isXmlEntities) sug = { op: 'xml-dec', label: 'XML · Decodificar' };
+          else if (hints.isEscaped) sug = { op: 'unescape', label: 'Escapado · Desescapar' };
+        }
+        if (sug) {
+          statusSuggestEl.setAttribute('data-sp-op', sug.op);
+          statusSuggestEl.textContent = sug.label;
+          statusSuggestEl.title = (selLen >= 4 ? 'Aplicar sobre selección: ' : 'Aplicar sobre la nota: ') + sug.label;
+          statusSuggestEl.hidden = false;
+        } else {
+          statusSuggestEl.hidden = true;
+          statusSuggestEl.removeAttribute('data-sp-op');
+        }
+      }
     }
 
     function updateStatus() {
@@ -1084,6 +1205,7 @@
       if (undoBtn) undoBtn.disabled = !note || getUndoStack(note.id).length === 0;
       if (redoBtn) redoBtn.disabled = !note || getRedoStack(note.id).length === 0;
       updateActiveLine(lc.line);
+      updateSmartButtonsAndSuggest(val, start, end);
     }
 
     function syncHighlightBox() {
@@ -1261,16 +1383,38 @@
       commitContentChange({ resetGutter: true, immediate: true, tabs: true });
     }
 
-    /* Inline parameter bar (zero window.prompt) */
+    /* Inline parameter bar (zero window.prompt) with presets & live preview */
     function closeParamBar() {
       if (paramBar) paramBar.hidden = true;
       if (paramBody) paramBody.innerHTML = '';
       _paramHandler = null;
+      _paramPreviewFn = null;
+      _paramPresets = null;
+    }
+
+    function readParamValues() {
+      var vals = {};
+      if (!paramBody) return vals;
+      var inps = paramBody.querySelectorAll('.sp-param-inp');
+      for (var i = 0; i < inps.length; i++) {
+        vals[inps[i].getAttribute('data-pname')] = inps[i].value;
+      }
+      return vals;
+    }
+
+    function updateParamPreview() {
+      if (!paramBody || typeof _paramPreviewFn !== 'function') return;
+      var pvEl = paramBody.querySelector('.sp-param-preview');
+      if (!pvEl) return;
+      var pv = String(_paramPreviewFn(readParamValues()) || '');
+      pvEl.textContent = pv;
+      pvEl.title = pv;
     }
 
     function openParamBar(config) {
       if (!paramBar || !paramBody) return;
       closeSpDropdowns();
+      closeCtxMenu();
       var html = '<span class="sp-param-title">' + MMF.escapeHtml(config.title) + '</span>';
       for (var i = 0; i < config.fields.length; i++) {
         var f = config.fields[i];
@@ -1280,6 +1424,18 @@
           '<input type="text" class="input input-sm sp-param-inp" data-pname="' + MMF.escapeHtml(f.name) + '" value="' + MMF.escapeHtml(f.value || '') + '" placeholder="' + MMF.escapeHtml(f.placeholder || '') + '">' +
           '</label>';
       }
+      _paramPresets = Array.isArray(config.presets) ? config.presets : null;
+      if (_paramPresets && _paramPresets.length > 0) {
+        html += '<div class="sp-param-presets">';
+        for (var p = 0; p < _paramPresets.length; p++) {
+          html += '<button type="button" class="sp-param-preset" data-preset-idx="' + p + '">' + MMF.escapeHtml(_paramPresets[p].label) + '</button>';
+        }
+        html += '</div>';
+      }
+      _paramPreviewFn = typeof config.previewFn === 'function' ? config.previewFn : null;
+      if (_paramPreviewFn) {
+        html += '<span class="sp-param-preview"></span>';
+      }
       html +=
         '<div class="sp-param-actions">' +
         '<button type="button" class="btn btn-xs btn-primary js-sp-param-ok">' + MMF.escapeHtml(config.okLabel || 'Aplicar') + '</button>' +
@@ -1288,17 +1444,14 @@
       paramBody.innerHTML = html;
       paramBar.hidden = false;
       _paramHandler = config.onApply;
+      updateParamPreview();
       var firstInp = paramBody.querySelector('.sp-param-inp');
       if (firstInp) { firstInp.focus(); firstInp.select(); }
     }
 
     function submitParamBar() {
       if (!paramBody || typeof _paramHandler !== 'function') return;
-      var vals = {};
-      var inps = paramBody.querySelectorAll('.sp-param-inp');
-      for (var i = 0; i < inps.length; i++) {
-        vals[inps[i].getAttribute('data-pname')] = inps[i].value;
-      }
+      var vals = readParamValues();
       var fn = _paramHandler;
       closeParamBar();
       fn(vals);
@@ -1306,8 +1459,25 @@
 
     if (paramBody) {
       paramBody.addEventListener('click', function (e) {
+        var presetBtn = e.target.closest('.sp-param-preset');
+        if (presetBtn && _paramPresets) {
+          var pIdx = parseInt(presetBtn.getAttribute('data-preset-idx'), 10);
+          var pr = _paramPresets[pIdx];
+          if (pr && pr.vals) {
+            var keys = Object.keys(pr.vals);
+            for (var k = 0; k < keys.length; k++) {
+              var inp = paramBody.querySelector('.sp-param-inp[data-pname="' + keys[k] + '"]');
+              if (inp) inp.value = pr.vals[keys[k]];
+            }
+            updateParamPreview();
+          }
+          return;
+        }
         if (e.target.closest('.js-sp-param-ok')) submitParamBar();
         else if (e.target.closest('.js-sp-param-cancel')) closeParamBar();
+      });
+      paramBody.addEventListener('input', function (e) {
+        if (e.target.classList && e.target.classList.contains('sp-param-inp')) updateParamPreview();
       });
       paramBody.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') { e.preventDefault(); submitParamBar(); }
@@ -1511,110 +1681,9 @@
     if (keepLnBtn) keepLnBtn.addEventListener('click', function () { doFilterLines(true); });
     if (dropLnBtn) dropLnBtn.addEventListener('click', function () { doFilterLines(false); });
 
-    /* Line operations menu */
-    var linesMenu = document.getElementById('sp-lines-menu');
-    if (linesMenu) {
-      linesMenu.addEventListener('click', function (e) {
-        var btn = e.target.closest('[data-sp-op]');
-        if (!btn) return;
-        var op = btn.getAttribute('data-sp-op');
-        closeSpDropdowns();
-        var t = getTargetSlice(true);
-        if (op === 'sort-asc') applyTextUpdate(sortLines(t.text, 'asc'), 'Ordenado A → Z', t.isSelection);
-        else if (op === 'sort-desc') applyTextUpdate(sortLines(t.text, 'desc'), 'Ordenado Z → A', t.isSelection);
-        else if (op === 'sort-num') applyTextUpdate(sortLines(t.text, 'numeric'), 'Ordenado numéricamente', t.isSelection);
-        else if (op === 'sort-len') applyTextUpdate(sortLines(t.text, 'length'), 'Ordenado por longitud', t.isSelection);
-        else if (op === 'reverse') applyTextUpdate(sortLines(t.text, 'reverse'), 'Orden invertido', t.isSelection);
-        else if (op === 'dedupe') {
-          var dr = dedupeLines(t.text, false);
-          applyTextUpdate(dr.text, dr.removed + ' duplicado(s) eliminado(s)', t.isSelection);
-        } else if (op === 'freq') {
-          applyTextUpdate(countLineFrequencies(t.text, false), 'Frecuencias calculadas', t.isSelection);
-        } else if (op === 'rm-empty') applyTextUpdate(removeEmptyLines(t.text), 'Líneas vacías eliminadas', t.isSelection);
-        else if (op === 'trim') applyTextUpdate(trimLines(t.text), 'Espacios recortados', t.isSelection);
-        else if (op === 'collapse') applyTextUpdate(collapseSpaces(t.text), 'Espacios colapsados', t.isSelection);
-        else if (op === 'number') applyTextUpdate(numberLines(t.text), 'Líneas numeradas', t.isSelection);
-        else if (op === 'sql-in') applyTextUpdate(joinLines(t.text, ', ', 'sql-in'), 'Convertido a lista SQL IN', t.isSelection);
-        else if (op === 'affix') {
-          openParamBar({
-            title: 'Prefijo / Sufijo por línea',
-            fields: [
-              { name: 'prefix', label: 'Prefijo', placeholder: "ej. '" },
-              { name: 'suffix', label: 'Sufijo', placeholder: "ej. '," }
-            ],
-            okLabel: 'Aplicar',
-            onApply: function (vals) {
-              var curT = getTargetSlice(true);
-              applyTextUpdate(wrapLinesAffix(curT.text, vals.prefix, vals.suffix, true), 'Prefijo/sufijo aplicado', curT.isSelection);
-            }
-          });
-        } else if (op === 'join') {
-          openParamBar({
-            title: 'Unir líneas',
-            fields: [{ name: 'sep', label: 'Separador', value: ', ', placeholder: 'ej. ,  o ; o \\t' }],
-            okLabel: 'Unir',
-            onApply: function (vals) {
-              var curT = getTargetSlice(true);
-              applyTextUpdate(joinLines(curT.text, vals.sep), 'Líneas unidas', curT.isSelection);
-            }
-          });
-        } else if (op === 'split') {
-          openParamBar({
-            title: 'Dividir en líneas',
-            fields: [{ name: 'delim', label: 'Separador', value: ',', placeholder: 'ej. ,  o ; o \\t' }],
-            okLabel: 'Dividir',
-            onApply: function (vals) {
-              var curT = getTargetSlice(true);
-              applyTextUpdate(splitLines(curT.text, vals.delim), 'Dividido en líneas', curT.isSelection);
-            }
-          });
-        }
-      });
-    }
-
-    /* Text & codecs menu */
-    var textMenu = document.getElementById('sp-text-menu');
-    if (textMenu) {
-      textMenu.addEventListener('click', function (e) {
-        var btn = e.target.closest('[data-sp-op]');
-        if (!btn) return;
-        var op = btn.getAttribute('data-sp-op');
-        closeSpDropdowns();
-        var t = getTargetSlice(true);
-        if (op === 'upper') applyTextUpdate(changeCase(t.text, 'upper'), 'MAYÚSCULAS', t.isSelection);
-        else if (op === 'lower') applyTextUpdate(changeCase(t.text, 'lower'), 'minúsculas', t.isSelection);
-        else if (op === 'title') applyTextUpdate(changeCase(t.text, 'title'), 'Título', t.isSelection);
-        else if (op === 'camel') applyTextUpdate(changeCase(t.text, 'camel'), 'camelCase', t.isSelection);
-        else if (op === 'snake') applyTextUpdate(changeCase(t.text, 'snake'), 'snake_case', t.isSelection);
-        else if (op === 'b64-enc') {
-          var be = encodeBase64Utf8(t.text);
-          if (be.ok) applyTextUpdate(be.text, 'Codificado en Base64', t.isSelection);
-          else toast(be.error);
-        } else if (op === 'b64-dec') {
-          var bd = decodeBase64Utf8(t.text);
-          if (bd.ok) applyTextUpdate(bd.text, 'Base64 decodificado', t.isSelection);
-          else toast(bd.error);
-        } else if (op === 'url-enc') applyTextUpdate(encodeUrl(t.text), 'URL codificada', t.isSelection);
-        else if (op === 'url-dec') applyTextUpdate(decodeUrl(t.text), 'URL decodificada', t.isSelection);
-        else if (op === 'xml-enc') applyTextUpdate(encodeXmlEntities(t.text), 'Entidades XML codificadas', t.isSelection);
-        else if (op === 'xml-dec') applyTextUpdate(decodeXmlEntities(t.text), 'Entidades XML decodificadas', t.isSelection);
-        else if (op === 'unescape') applyTextUpdate(unescapeText(t.text), 'Texto desescapado', t.isSelection);
-        else if (op === 'fix-chars') {
-          var fx = fixSuspiciousChars(t.text);
-          if (fx.changed) applyTextUpdate(fx.text, 'Caracteres corregidos (' + fx.totalFixed + ')', t.isSelection);
-          else toast('No se detectaron caracteres incorrectos');
-        } else if (op === 'format') {
-          var ind = _callbacks.getIndent ? _callbacks.getIndent() : '  ';
-          var noteFmt = getActiveNote();
-          applyTextUpdate(formatByLanguage(t.text, noteFmt ? noteFmt.lang : 'auto', ind), 'Formateado', t.isSelection);
-        } else if (op === 'minify') {
-          applyTextUpdate(minifyStructured(t.text), 'Minificado', t.isSelection);
-        }
-      });
-    }
-
-    /* File & bridge menu */
+    /* Centralized op & action runners (reused by toolbar, context menu, status pill & Ctrl+K) */
     function downloadActiveNote() {
+      if (!editor.value) { toast('La nota está vacía'); return; }
       var note = getActiveNote();
       var ext = getExtensionForLang(editor.value, note ? note.lang : 'auto');
       var base = note ? note.title.replace(/[^\w.-]+/g, '_') : 'nota';
@@ -1623,32 +1692,214 @@
       toast('Descargado ' + fname);
     }
 
-    var sendMenu = document.getElementById('sp-send-menu');
-    if (sendMenu) {
-      sendMenu.addEventListener('click', function (e) {
-        var btn = e.target.closest('[data-sp-action]');
-        if (!btn) return;
-        var act = btn.getAttribute('data-sp-action');
-        closeSpDropdowns();
-        var note = getActiveNote();
-        if (act === 'open-file' && fileInp) {
-          fileInp.value = '';
-          fileInp.click();
-        } else if (act === 'download') {
-          downloadActiveNote();
-        } else if (act === 'pull-trace') {
-          var tr = _callbacks.getActiveTrace ? _callbacks.getActiveTrace() : '';
-          if (!tr) { toast('La traza activa está vacía'); return; }
-          applyTextUpdate(tr, 'Traza activa cargada en el Editor', false);
-        } else if (act === 'to-viewer') {
-          if (!editor.value.trim()) { toast('La nota está vacía'); return; }
-          modal.classList.remove('is-open');
-          if (_callbacks.openInNewTab) _callbacks.openInNewTab(editor.value, note ? note.title : 'Editor');
-        } else if (act === 'to-diff-a' || act === 'to-diff-b') {
-          if (!editor.value.trim()) { toast('La nota está vacía'); return; }
-          modal.classList.remove('is-open');
-          if (_callbacks.sendToDiff) _callbacks.sendToDiff(act === 'to-diff-b' ? 'b' : 'a', editor.value, note ? note.title : 'Editor');
+    function getFirstNonEmptyLineSample(txt) {
+      var arr = splitNormalizedLines(txt);
+      for (var i = 0; i < arr.length; i++) {
+        if (arr[i].trim()) return arr[i].trim().slice(0, 32);
+      }
+      return 'ejemplo';
+    }
+
+    function runOp(op) {
+      if (!editor) return;
+      var t = getTargetSlice(true);
+      var sample = getFirstNonEmptyLineSample(t.text);
+      if (op === 'sort-asc') applyTextUpdate(sortLines(t.text, 'asc'), 'Ordenado A → Z', t.isSelection);
+      else if (op === 'sort-desc') applyTextUpdate(sortLines(t.text, 'desc'), 'Ordenado Z → A', t.isSelection);
+      else if (op === 'sort-num') applyTextUpdate(sortLines(t.text, 'numeric'), 'Ordenado numéricamente', t.isSelection);
+      else if (op === 'sort-len') applyTextUpdate(sortLines(t.text, 'length'), 'Ordenado por longitud', t.isSelection);
+      else if (op === 'reverse') applyTextUpdate(sortLines(t.text, 'reverse'), 'Orden invertido', t.isSelection);
+      else if (op === 'dedupe') {
+        var dr = dedupeLines(t.text, false);
+        applyTextUpdate(dr.text, dr.removed + ' duplicado(s) eliminado(s)', t.isSelection);
+      } else if (op === 'freq') {
+        applyTextUpdate(countLineFrequencies(t.text, false), 'Frecuencias calculadas', t.isSelection);
+      } else if (op === 'rm-empty') applyTextUpdate(removeEmptyLines(t.text), 'Líneas vacías eliminadas', t.isSelection);
+      else if (op === 'trim') applyTextUpdate(trimLines(t.text), 'Espacios recortados', t.isSelection);
+      else if (op === 'collapse') applyTextUpdate(collapseSpaces(t.text), 'Espacios colapsados', t.isSelection);
+      else if (op === 'number') applyTextUpdate(numberLines(t.text), 'Líneas numeradas', t.isSelection);
+      else if (op === 'sql-in') applyTextUpdate(joinLines(t.text, ', ', 'sql-in'), 'Convertido a lista SQL IN', t.isSelection);
+      else if (op === 'affix') {
+        openParamBar({
+          title: 'Prefijo / Sufijo',
+          fields: [
+            { name: 'prefix', label: 'Pre', value: "'", placeholder: "ej. '" },
+            { name: 'suffix', label: 'Suf', value: "',", placeholder: "ej. '," }
+          ],
+          presets: [
+            { label: "'…',", vals: { prefix: "'", suffix: "'," } },
+            { label: '"…",', vals: { prefix: '"', suffix: '",' } },
+            { label: '(…)', vals: { prefix: '(', suffix: ')' } },
+            { label: '- …', vals: { prefix: '- ', suffix: '' } }
+          ],
+          previewFn: function (v) {
+            return sample + ' → ' + (v.prefix || '') + sample + (v.suffix || '');
+          },
+          okLabel: 'Aplicar',
+          onApply: function (vals) {
+            var curT = getTargetSlice(true);
+            applyTextUpdate(wrapLinesAffix(curT.text, vals.prefix, vals.suffix, true), 'Prefijo/sufijo aplicado', curT.isSelection);
+          }
+        });
+      } else if (op === 'join') {
+        openParamBar({
+          title: 'Unir líneas',
+          fields: [{ name: 'sep', label: 'Sep', value: ', ', placeholder: 'ej. , o ; o \\t' }],
+          presets: [
+            { label: ', ', vals: { sep: ', ' } },
+            { label: ';', vals: { sep: ';' } },
+            { label: ' | ', vals: { sep: ' | ' } },
+            { label: '\\t', vals: { sep: '\\t' } }
+          ],
+          previewFn: function (v) {
+            var sep = expandExtended(v.sep === undefined ? ', ' : v.sep);
+            return sample + sep + '…';
+          },
+          okLabel: 'Unir',
+          onApply: function (vals) {
+            var curT = getTargetSlice(true);
+            applyTextUpdate(joinLines(curT.text, vals.sep), 'Líneas unidas', curT.isSelection);
+          }
+        });
+      } else if (op === 'split') {
+        openParamBar({
+          title: 'Dividir en líneas',
+          fields: [{ name: 'delim', label: 'Sep', value: ',', placeholder: 'ej. , o ; o \\t' }],
+          presets: [
+            { label: ',', vals: { delim: ',' } },
+            { label: ';', vals: { delim: ';' } },
+            { label: '|', vals: { delim: '|' } },
+            { label: '\\t', vals: { delim: '\\t' } }
+          ],
+          previewFn: function (v) {
+            var d = v.delim === undefined ? ',' : v.delim;
+            return 'a' + d + 'b → a ↵ b';
+          },
+          okLabel: 'Dividir',
+          onApply: function (vals) {
+            var curT = getTargetSlice(true);
+            applyTextUpdate(splitLines(curT.text, vals.delim), 'Dividido en líneas', curT.isSelection);
+          }
+        });
+      } else if (op === 'upper') applyTextUpdate(changeCase(t.text, 'upper'), 'MAYÚSCULAS', t.isSelection);
+      else if (op === 'lower') applyTextUpdate(changeCase(t.text, 'lower'), 'minúsculas', t.isSelection);
+      else if (op === 'title') applyTextUpdate(changeCase(t.text, 'title'), 'Título', t.isSelection);
+      else if (op === 'camel') applyTextUpdate(changeCase(t.text, 'camel'), 'camelCase', t.isSelection);
+      else if (op === 'snake') applyTextUpdate(changeCase(t.text, 'snake'), 'snake_case', t.isSelection);
+      else if (op === 'b64-enc') {
+        var be = encodeBase64Utf8(t.text);
+        if (be.ok) applyTextUpdate(be.text, 'Codificado en Base64', t.isSelection);
+        else toast(be.error);
+      } else if (op === 'b64-dec') {
+        var bd = decodeBase64Utf8(t.text);
+        if (bd.ok) applyTextUpdate(bd.text, 'Base64 decodificado', t.isSelection);
+        else toast(bd.error);
+      } else if (op === 'url-enc') applyTextUpdate(encodeUrl(t.text), 'URL codificada', t.isSelection);
+      else if (op === 'url-dec') applyTextUpdate(decodeUrl(t.text), 'URL decodificada', t.isSelection);
+      else if (op === 'xml-enc') applyTextUpdate(encodeXmlEntities(t.text), 'Entidades XML codificadas', t.isSelection);
+      else if (op === 'xml-dec') applyTextUpdate(decodeXmlEntities(t.text), 'Entidades XML decodificadas', t.isSelection);
+      else if (op === 'unescape') applyTextUpdate(unescapeText(t.text), 'Texto desescapado', t.isSelection);
+      else if (op === 'fix-chars') {
+        var fx = fixSuspiciousChars(t.text);
+        if (fx.changed) applyTextUpdate(fx.text, 'Caracteres corregidos (' + fx.totalFixed + ')', t.isSelection);
+        else toast('No se detectaron caracteres incorrectos');
+      } else if (op === 'format') {
+        if (!t.text.trim()) { toast('La nota está vacía'); return; }
+        var noteFmt = getActiveNote();
+        var curLang = noteFmt ? (noteFmt.lang || 'auto') : 'auto';
+        var effLang = curLang === 'auto' ? detectLanguage(t.text) : curLang;
+        if (effLang === 'plain') { toast('Sin formato estructurado para texto plano'); return; }
+        var ind = _callbacks.getIndent ? _callbacks.getIndent() : '  ';
+        applyTextUpdate(formatByLanguage(t.text, curLang, ind), 'Formateado (' + (LANG_LABELS[effLang] || effLang) + ')', t.isSelection);
+      } else if (op === 'minify') {
+        if (!t.text.trim()) { toast('La nota está vacía'); return; }
+        applyTextUpdate(minifyStructured(t.text), 'Minificado', t.isSelection);
+      }
+    }
+
+    function runAction(act) {
+      var note = getActiveNote();
+      if (act === 'open-file' && fileInp) {
+        fileInp.value = '';
+        fileInp.click();
+      } else if (act === 'download') {
+        downloadActiveNote();
+      } else if (act === 'pull-trace') {
+        var tr = _callbacks.getActiveTrace ? _callbacks.getActiveTrace() : '';
+        if (!tr) { toast('La traza activa está vacía'); return; }
+        applyTextUpdate(tr, 'Traza activa cargada en el Editor', false);
+      } else if (act === 'to-viewer') {
+        if (!editor.value.trim()) { toast('La nota está vacía'); return; }
+        modal.classList.remove('is-open');
+        if (_callbacks.openInNewTab) _callbacks.openInNewTab(editor.value, note ? note.title : 'Editor');
+      } else if (act === 'to-diff-a' || act === 'to-diff-b') {
+        if (!editor.value.trim()) { toast('La nota está vacía'); return; }
+        modal.classList.remove('is-open');
+        if (_callbacks.sendToDiff) _callbacks.sendToDiff(act === 'to-diff-b' ? 'b' : 'a', editor.value, note ? note.title : 'Editor');
+      } else if (act === 'find') {
+        openFindUi(false);
+      } else if (act === 'replace') {
+        openFindUi(true);
+      } else if (act === 'toggle-wrap') {
+        _state.wrap = !_state.wrap;
+        applyWrap();
+        saveState(_state);
+      } else if (act === 'clear') {
+        if (editor.value) applyTextUpdate('', 'Nota vaciada', false);
+      } else if (act === 'undo') {
+        stepHistory(false);
+      } else if (act === 'redo') {
+        stepHistory(true);
+      } else if (act === 'copy') {
+        doCopy();
+      }
+    }
+
+    function doCopy() {
+      var t = getTargetSlice(true);
+      if (!t.text) { toast('La nota está vacía'); return; }
+      MMF.copyToClipboard(t.text).then(function () {
+        toast(t.isSelection ? 'Selección copiada' : 'Nota copiada');
+        if (copyBtn) {
+          if (_copyFlashTimer) clearTimeout(_copyFlashTimer);
+          copyBtn.classList.add('is-copied-ok');
+          copyBtn.textContent = '✓ Copiado';
+          _copyFlashTimer = setTimeout(function () {
+            _copyFlashTimer = null;
+            copyBtn.classList.remove('is-copied-ok');
+            updateStatus();
+          }, 1100);
         }
+      });
+    }
+
+    _runtime = {
+      runOp: runOp,
+      runAction: runAction
+    };
+
+    var toolbarEl = modal.querySelector('.sp-toolbar');
+    if (toolbarEl) {
+      toolbarEl.addEventListener('click', function (e) {
+        var opBtn = e.target.closest('[data-sp-op]');
+        if (opBtn) {
+          closeSpDropdowns();
+          closeCtxMenu();
+          runOp(opBtn.getAttribute('data-sp-op'));
+          return;
+        }
+        var actBtn = e.target.closest('[data-sp-action]');
+        if (!actBtn) return;
+        closeSpDropdowns();
+        closeCtxMenu();
+        runAction(actBtn.getAttribute('data-sp-action'));
+      });
+    }
+
+    if (statusSuggestEl) {
+      statusSuggestEl.addEventListener('click', function () {
+        var op = statusSuggestEl.getAttribute('data-sp-op');
+        if (op) runOp(op);
       });
     }
 
@@ -1676,20 +1927,7 @@
       });
     }
     if (formatBtn) {
-      formatBtn.addEventListener('click', function () {
-        var note = getActiveNote();
-        var t = getTargetSlice(true);
-        if (!t.text.trim()) { toast('La nota está vacía'); return; }
-        var curLang = note ? (note.lang || 'auto') : 'auto';
-        var effLang = curLang === 'auto' ? detectLanguage(t.text) : curLang;
-        if (effLang === 'plain') {
-          toast('Sin formato estructurado para texto plano');
-          return;
-        }
-        var ind = _callbacks.getIndent ? _callbacks.getIndent() : '  ';
-        var formatted = formatByLanguage(t.text, curLang, ind);
-        applyTextUpdate(formatted, 'Formateado (' + (LANG_LABELS[effLang] || effLang) + ')', t.isSelection);
-      });
+      formatBtn.addEventListener('click', function () { runOp('format'); });
     }
     if (statusLangEl) {
       statusLangEl.addEventListener('click', function (e) {
@@ -1699,26 +1937,76 @@
       });
     }
     if (wrapBtn) {
-      wrapBtn.addEventListener('click', function () {
-        _state.wrap = !_state.wrap;
-        applyWrap();
-        saveState(_state);
-      });
+      wrapBtn.addEventListener('click', function () { runAction('toggle-wrap'); });
     }
     if (undoBtn) undoBtn.addEventListener('click', function () { stepHistory(false); });
     if (redoBtn) redoBtn.addEventListener('click', function () { stepHistory(true); });
-    if (copyBtn) {
-      copyBtn.addEventListener('click', function () {
-        if (!editor.value) { toast('La nota está vacía'); return; }
-        MMF.copyToClipboard(editor.value).then(function () { toast('Nota copiada'); });
+    if (copyBtn) copyBtn.addEventListener('click', doCopy);
+    if (clearBtn) clearBtn.addEventListener('click', function () { runAction('clear'); });
+
+    /* Smart right-click context menu */
+    if (editor && ctxMenu) {
+      editor.addEventListener('contextmenu', function (e) {
+        if (e.shiftKey) return;
+        e.preventDefault();
+        closeSpDropdowns();
+        var t = getTargetSlice(true);
+        var hints = detectActionHints(t.text);
+        var note = getActiveNote();
+        var html = '';
+        var suggested = [];
+        if (hints.isBase64) suggested.push({ op: 'b64-dec', label: 'Decodificar Base64' });
+        if (hints.isUrlEncoded) suggested.push({ op: 'url-dec', label: 'Decodificar URL' });
+        if (hints.isXmlEntities) suggested.push({ op: 'xml-dec', label: 'Decodificar entidades XML' });
+        if (hints.isEscaped) suggested.push({ op: 'unescape', label: 'Desescapar \\n, \\t, \\"' });
+        if (hints.structuredLang) {
+          suggested.push({ op: 'format', label: 'Formatear ' + (LANG_LABELS[hints.structuredLang] || hints.structuredLang) });
+          suggested.push({ op: 'minify', label: 'Minificar' });
+        }
+        if (suggested.length > 0) {
+          html += '<div class="sp-ctx-title">Sugerido' + (t.isSelection ? ' (selección)' : '') + '</div>';
+          for (var i = 0; i < suggested.length; i++) {
+            html += '<button type="button" class="ctx-menu-item" data-sp-op="' + suggested[i].op + '">' + MMF.escapeHtml(suggested[i].label) + '</button>';
+          }
+          html += '<div class="ctx-menu-sep"></div>';
+        }
+        if (hints.multiLine) {
+          html +=
+            '<div class="sp-ctx-title">Líneas</div>' +
+            '<button type="button" class="ctx-menu-item" data-sp-op="dedupe">Eliminar duplicados</button>' +
+            '<button type="button" class="ctx-menu-item" data-sp-op="sort-asc">Ordenar A → Z</button>' +
+            '<button type="button" class="ctx-menu-item" data-sp-op="sql-in">Convertir a SQL IN</button>' +
+            '<button type="button" class="ctx-menu-item" data-sp-op="trim">Trim (inicio/fin)</button>' +
+            '<div class="ctx-menu-sep"></div>';
+        }
+        if (t.isSelection) {
+          html += '<button type="button" class="ctx-menu-item" data-sp-action="find">Buscar selección</button>';
+        }
+        html += '<button type="button" class="ctx-menu-item" data-sp-action="copy">' + (t.isSelection ? 'Copiar selección' : 'Copiar todo') + '</button>';
+        if (note && getUndoStack(note.id).length > 0) {
+          html += '<button type="button" class="ctx-menu-item" data-sp-action="undo">Deshacer</button>';
+        }
+        ctxMenu.innerHTML = html;
+        var uiScaleCtx = MMF.getUiScale ? MMF.getUiScale() : 1;
+        var x = Math.min(e.clientX / uiScaleCtx, (global.innerWidth / uiScaleCtx) - 220);
+        var y = Math.min(e.clientY / uiScaleCtx, (global.innerHeight / uiScaleCtx) - 260);
+        ctxMenu.style.left = Math.max(6, x) + 'px';
+        ctxMenu.style.top = Math.max(6, y) + 'px';
+        ctxMenu.classList.add('is-open');
+      });
+
+      ctxMenu.addEventListener('click', function (e) {
+        var opBtn = e.target.closest('[data-sp-op]');
+        var actBtn = e.target.closest('[data-sp-action]');
+        closeCtxMenu();
+        if (opBtn) runOp(opBtn.getAttribute('data-sp-op'));
+        else if (actBtn) runAction(actBtn.getAttribute('data-sp-action'));
       });
     }
-    if (clearBtn) {
-      clearBtn.addEventListener('click', function () {
-        if (!editor.value) return;
-        applyTextUpdate('', 'Nota vaciada', false);
-      });
-    }
+
+    modal.addEventListener('click', function (e) {
+      if (ctxMenu && !e.target.closest('#sp-context-menu')) closeCtxMenu();
+    });
     if (fsBtn && modalCard) {
       fsBtn.addEventListener('click', function () {
         isFullscreen = !isFullscreen;
@@ -2011,6 +2299,11 @@
   function handleEscape() {
     var modal = document.getElementById('modal-scratchpad');
     if (!modal || !modal.classList.contains('is-open')) return false;
+    var ctxMenuEl = document.getElementById('sp-context-menu');
+    if (ctxMenuEl && ctxMenuEl.classList.contains('is-open')) {
+      ctxMenuEl.classList.remove('is-open');
+      return true;
+    }
     var paramBar = document.getElementById('sp-param-bar');
     if (paramBar && !paramBar.hidden) {
       paramBar.hidden = true;
@@ -2043,12 +2336,80 @@
     findInp.select();
   }
 
+  function getCommands() {
+    var opCmds = [
+      { op: 'format', title: 'Formatear según tipo de dato', shortcut: 'Alt+Shift+F', kw: 'formatear format json xml sql pretty' },
+      { op: 'minify', title: 'Minificar JSON / XML / SQL', kw: 'minificar minify compacto' },
+      { op: 'dedupe', title: 'Eliminar líneas duplicadas', kw: 'duplicados dedupe unicos sin dup' },
+      { op: 'sort-asc', title: 'Ordenar líneas A → Z', kw: 'ordenar sort asc alfabetico' },
+      { op: 'sort-desc', title: 'Ordenar líneas Z → A', kw: 'ordenar sort desc' },
+      { op: 'sort-num', title: 'Ordenar líneas numéricamente', kw: 'ordenar numeros numeric' },
+      { op: 'sort-len', title: 'Ordenar líneas por longitud', kw: 'ordenar longitud length' },
+      { op: 'reverse', title: 'Invertir orden de líneas', kw: 'invertir reverse' },
+      { op: 'freq', title: 'Contar frecuencias por línea', kw: 'frecuencias contar histograma' },
+      { op: 'rm-empty', title: 'Quitar líneas vacías', kw: 'limpiar vacias empty' },
+      { op: 'trim', title: 'Trim (recortar espacios inicio/fin)', kw: 'trim espacios limpiar' },
+      { op: 'collapse', title: 'Colapsar espacios múltiples', kw: 'colapsar espacios' },
+      { op: 'number', title: 'Numerar líneas', kw: 'numerar lineas index' },
+      { op: 'affix', title: 'Prefijo / Sufijo por línea…', kw: 'prefijo sufijo wrap comillas' },
+      { op: 'join', title: 'Unir líneas con separador…', kw: 'unir join coma' },
+      { op: 'sql-in', title: 'Convertir a lista SQL IN', kw: 'sql in comillas lista' },
+      { op: 'split', title: 'Dividir en líneas por separador…', kw: 'dividir split' },
+      { op: 'upper', title: 'Convertir a MAYÚSCULAS', kw: 'mayusculas upper case' },
+      { op: 'lower', title: 'Convertir a minúsculas', kw: 'minusculas lower case' },
+      { op: 'title', title: 'Convertir a Título', kw: 'titulo title case' },
+      { op: 'camel', title: 'Convertir a camelCase', kw: 'camelcase camel' },
+      { op: 'snake', title: 'Convertir a snake_case', kw: 'snakecase snake' },
+      { op: 'b64-enc', title: 'Codificar Base64', kw: 'base64 b64 codificar encode' },
+      { op: 'b64-dec', title: 'Decodificar Base64', kw: 'base64 b64 decodificar decode' },
+      { op: 'url-enc', title: 'Codificar URL', kw: 'url encode codificar' },
+      { op: 'url-dec', title: 'Decodificar URL', kw: 'url decode decodificar' },
+      { op: 'xml-enc', title: 'Codificar entidades XML', kw: 'xml entidades encode' },
+      { op: 'xml-dec', title: 'Decodificar entidades XML', kw: 'xml entidades decode' },
+      { op: 'unescape', title: 'Desescapar \\n, \\t, \\"', kw: 'unescape desescapar' },
+      { op: 'fix-chars', title: 'Corregir caracteres incorrectos', kw: 'mojibake caracteres reparar' }
+    ];
+    var actCmds = [
+      { act: 'find', title: 'Buscar en el Editor', shortcut: 'Ctrl+F', kw: 'buscar find' },
+      { act: 'replace', title: 'Buscar y reemplazar en el Editor', shortcut: 'Ctrl+H', kw: 'reemplazar replace' },
+      { act: 'toggle-wrap', title: 'Alternar ajuste de línea (Wrap)', kw: 'wrap ajuste linea' },
+      { act: 'download', title: 'Descargar archivo de la nota', shortcut: 'Ctrl+S', kw: 'descargar guardar download' },
+      { act: 'pull-trace', title: 'Traer traza activa al Editor', kw: 'traer importar traza' },
+      { act: 'to-viewer', title: 'Abrir nota en nueva pestaña del Visor', kw: 'enviar visor abrir' }
+    ];
+    var list = [];
+    for (var i = 0; i < opCmds.length; i++) {
+      (function (item) {
+        list.push({
+          category: 'Editor',
+          title: item.title,
+          shortcut: item.shortcut || '',
+          keywords: item.kw,
+          run: function () { ensureInit(); if (_runtime) _runtime.runOp(item.op); }
+        });
+      })(opCmds[i]);
+    }
+    for (var j = 0; j < actCmds.length; j++) {
+      (function (a) {
+        list.push({
+          category: 'Editor',
+          title: a.title,
+          shortcut: a.shortcut || '',
+          keywords: a.kw,
+          run: function () { ensureInit(); if (_runtime) _runtime.runAction(a.act); }
+        });
+      })(actCmds[j]);
+    }
+    return list;
+  }
+
   MMF.scratchpad = {
     init: init,
     open: open,
     isOpen: isOpen,
     handleEscape: handleEscape,
     focusFind: focusFind,
+    getCommands: getCommands,
     ops: {
       expandExtended: expandExtended,
       buildFindRegex: buildFindRegex,
@@ -2078,6 +2439,7 @@
       minifyStructured: minifyStructured,
       detectLanguage: detectLanguage,
       getExtensionForLang: getExtensionForLang,
+      detectActionHints: detectActionHints,
       formatByLanguage: formatByLanguage,
       highlightSyntax: highlightSyntax
     }
