@@ -311,6 +311,58 @@
     return created;
   };
 
+  MMF.findTextRanges = function (container, query, opts) {
+    var result = { ranges: [], totalCount: 0, capped: false };
+    if (!container || typeof query !== 'string' || !query) return result;
+    var o = opts || {};
+    var skip = o.skipSelector !== undefined
+      ? o.skipSelector
+      : '.mmf-ln, button, .mmf-summary, .mmf-inline-badge, .mmf-embed-header, .mmf-csv-hdr-actions, .mmf-csv-audit-panel';
+    var maxRanges = typeof o.maxRanges === 'number' && o.maxRanges > 0 ? o.maxRanges : 300;
+    var caseSensitive = !!o.caseSensitive;
+    var excl = o.excludeRange || null;
+    var needle = caseSensitive ? query : query.toLowerCase();
+    var nLen = needle.length;
+    var walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, null, false);
+    var tNode;
+
+    while ((tNode = walker.nextNode())) {
+      var str = tNode.nodeValue;
+      if (!str || str.length < nLen) continue;
+      var parent = tNode.parentElement;
+      if (!parent) continue;
+      if (skip && parent.closest(skip)) continue;
+
+      var hay = caseSensitive ? str : str.toLowerCase();
+      var idx = 0;
+      while ((idx = hay.indexOf(needle, idx)) !== -1) {
+        result.totalCount += 1;
+        var isExcluded = excl &&
+          excl.startContainer === tNode &&
+          excl.endContainer === tNode &&
+          excl.startOffset === idx &&
+          excl.endOffset === idx + nLen;
+        if (!isExcluded) {
+          if (result.ranges.length < maxRanges) {
+            try {
+              var rg = document.createRange();
+              rg.setStart(tNode, idx);
+              rg.setEnd(tNode, idx + nLen);
+              result.ranges.push(rg);
+            } catch (e) { /* ignore invalid range */ }
+          } else {
+            result.capped = true;
+          }
+        }
+        if (result.totalCount > maxRanges) {
+          result.capped = true;
+        }
+        idx += nLen;
+      }
+    }
+    return result;
+  };
+
   MMF.largeTrace = (function () {
     var DEFAULT_MAX_BYTES = 1024 * 1024;
     var DEFAULT_MAX_LINES = 15000;
@@ -449,8 +501,6 @@
   MMF.icons = {
     chevron: '<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M6 4l5 4-5 4V4z"/></svg>',
     copy: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="5" width="8" height="9" rx="1.5"/><path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11"/></svg>',
-    sun: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>',
-    moon: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M13.5 9.8A5.5 5.5 0 0 1 6.2 2.5a5.5 5.5 0 1 0 7.3 7.3z"/></svg>',
     diff: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 3v10M2 5h4M2 11h4M12 3v10M10 8h4"/></svg>',
     history: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.5"/><path d="M8 4.8V8l2.2 1.4"/></svg>',
     download: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2.5v7.5M5 7.5L8 10.5l3-3M2.5 12.5h11"/></svg>',
@@ -479,6 +529,10 @@
     close: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
     arrowUp: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10l4-4 4 4"/></svg>',
     arrowDown: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>',
+    notepad: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="2.2" width="10" height="11.6" rx="1.5"/><path d="M5.5 5.5h5M5.5 8h5M5.5 10.5h3.2"/></svg>',
+    undo: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M6.2 4.2L2.8 7.5l3.4 3.3"/><path d="M3 7.5h6.6a3.4 3.4 0 0 1 0 6.8H8.2"/></svg>',
+    redo: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M9.8 4.2l3.4 3.3-3.4 3.3"/><path d="M13 7.5H6.4a3.4 3.4 0 0 0 0 6.8h1.4"/></svg>',
+    format: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><path d="M2.5 3.5h11M4.5 6.5h9M4.5 9.5h7M2.5 12.5h11"/></svg>',
     settings: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.2"/><path d="M13.1 9.6a1.1 1.1 0 0 0 .2 1.2l.1.1a1.3 1.3 0 1 1-1.9 1.9l-.1-.1a1.1 1.1 0 0 0-1.2-.2 1.1 1.1 0 0 0-.7 1v.2a1.3 1.3 0 1 1-2.6 0v-.1a1.1 1.1 0 0 0-.7-1 1.1 1.1 0 0 0-1.2.2l-.1.1a1.3 1.3 0 1 1-1.9-1.9l.1-.1a1.1 1.1 0 0 0 .2-1.2 1.1 1.1 0 0 0-1-.7h-.2a1.3 1.3 0 1 1 0-2.6h.1a1.1 1.1 0 0 0 1-.7 1.1 1.1 0 0 0-.2-1.2l-.1-.1a1.3 1.3 0 1 1 1.9-1.9l.1.1a1.1 1.1 0 0 0 1.2.2h.1a1.1 1.1 0 0 0 .6-1v-.2a1.3 1.3 0 1 1 2.6 0v.1a1.1 1.1 0 0 0 .7 1 1.1 1.1 0 0 0 1.2-.2l.1-.1a1.3 1.3 0 1 1 1.9 1.9l-.1.1a1.1 1.1 0 0 0-.2 1.2v.1a1.1 1.1 0 0 0 1 .6h.2a1.3 1.3 0 1 1 0 2.6h-.1a1.1 1.1 0 0 0-1 .7z"/></svg>'
   };
 
@@ -497,9 +551,15 @@
     menuEl.style.zIndex = '';
   };
 
+  MMF.getUiScale = function () {
+    var v = parseFloat(document.documentElement.getAttribute('data-ui-scale'));
+    return isFinite(v) && v > 0 ? v : 1;
+  };
+
   MMF.positionFloatingMenu = function (triggerEl, menuEl, opts) {
     if (!triggerEl || !menuEl) return;
     var o = opts || {};
+    var scale = MMF.getUiScale();
     menuEl.style.position = 'fixed';
     menuEl.style.right = 'auto';
     menuEl.style.bottom = 'auto';
@@ -509,21 +569,25 @@
     menuEl.classList.add('is-open');
 
     var rect = triggerEl.getBoundingClientRect();
+    var rTop = rect.top / scale;
+    var rBottom = rect.bottom / scale;
+    var rLeft = rect.left / scale;
+    var rRight = rect.right / scale;
     var menuW = menuEl.offsetWidth || 180;
     var menuH = menuEl.offsetHeight || 200;
-    var vw = window.innerWidth;
-    var vh = window.innerHeight;
+    var vw = window.innerWidth / scale;
+    var vh = window.innerHeight / scale;
     var margin = 8;
 
-    var spaceBelow = vh - rect.bottom - margin;
-    var spaceAbove = rect.top - margin;
+    var spaceBelow = vh - rBottom - margin;
+    var spaceAbove = rTop - margin;
     var openUp = !!o.preferUp || (!o.preferDown && spaceBelow < menuH + 5 && spaceAbove > spaceBelow);
 
-    var top = openUp ? (rect.top - menuH - 5) : (rect.bottom + 5);
+    var top = openUp ? (rTop - menuH - 5) : (rBottom + 5);
     top = Math.max(margin, Math.min(vh - menuH - margin, top));
 
     var alignRight = o.alignRight !== false;
-    var left = alignRight ? (rect.right - menuW) : rect.left;
+    var left = alignRight ? (rRight - menuW) : rLeft;
     left = Math.max(margin, Math.min(vw - menuW - margin, left));
 
     menuEl.style.top = Math.round(top) + 'px';

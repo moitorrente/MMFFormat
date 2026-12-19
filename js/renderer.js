@@ -18,6 +18,9 @@
     var _options = {
       indent: '  ',
       viewFilter: 'all',
+      csvDefaultView: 'text',
+      csvDefaultAlign: true,
+      sqlShowValuesDefault: false,
       onSelectNode: null,
       onContextMenu: null,
       onResetFilter: null,
@@ -44,6 +47,18 @@
     var _filterOnly = false;
     var _hoverBlockEl = null;
 
+    function isCsvTable(id) {
+      return (_options.csvDefaultView === 'table') !== _csvTableIds.has(id);
+    }
+
+    function isCsvCompact(id) {
+      return (_options.csvDefaultAlign === false) !== _compactCsvIds.has(id);
+    }
+
+    function isSqlResolved(id) {
+      return (!!_options.sqlShowValuesDefault) !== _resolvedSqlIds.has(id);
+    }
+
     function render(container, traceAst, options) {
       _container = container;
       _traceAst = traceAst;
@@ -52,6 +67,9 @@
       if (options) {
         if (options.indent !== undefined) _options.indent = options.indent;
         if (options.viewFilter !== undefined) _options.viewFilter = options.viewFilter || 'all';
+        if (options.csvDefaultView !== undefined) _options.csvDefaultView = options.csvDefaultView === 'table' ? 'table' : 'text';
+        if (options.csvDefaultAlign !== undefined) _options.csvDefaultAlign = options.csvDefaultAlign !== false;
+        if (options.sqlShowValuesDefault !== undefined) _options.sqlShowValuesDefault = !!options.sqlShowValuesDefault;
         if (typeof options.onSelectNode === 'function') _options.onSelectNode = options.onSelectNode;
         if (typeof options.onContextMenu === 'function') _options.onContextMenu = options.onContextMenu;
         if (typeof options.onResetFilter === 'function') _options.onResetFilter = options.onResetFilter;
@@ -169,7 +187,7 @@
           })
           .join('');
       } else if (emb.format === 'csv' && emb.rows) {
-        bodyHtml = renderCsvRows(emb, 0, _compactCsvIds.has(emb.id));
+        bodyHtml = renderCsvRows(emb, 0, isCsvCompact(emb.id));
       }
       if (!bodyHtml) return '';
 
@@ -426,8 +444,8 @@
 
     function renderCsvControlsHtml(csvObj, isEmbedded) {
       var id = csvObj.id;
-      var isTable = _csvTableIds.has(id);
-      var isCompact = _compactCsvIds.has(id);
+      var isTable = isCsvTable(id);
+      var isCompact = isCsvCompact(id);
       var ov = _csvOverrides[id] || {};
       var selDelim = ov.delimiter || (csvObj.delimiter === 'fixed' ? 'fixed' : 'auto');
       var audit = csvObj.audit || { totalWarnings: 0 };
@@ -655,8 +673,8 @@
       var toggleHtml = hasBody
         ? '<button type="button" class="mmf-toggle" title="Colapsar/Expandir bloque CSV">' + MMF.icons.chevron + '</button>'
         : '<span class="mmf-toggle-spacer"></span>';
-      var isCompact = _compactCsvIds.has(seg.id);
-      var isTable = _csvTableIds.has(seg.id);
+      var isCompact = isCsvCompact(seg.id);
+      var isTable = isCsvTable(seg.id);
       var colCount = (seg.headers && seg.headers.length) || 0;
 
       var headerLine = makeLine(
@@ -1057,7 +1075,7 @@
     function renderSqlLines(sqlObj, depth) {
       var rawSql = sqlObj.rawSql || sqlObj.decodedText || '';
       var params = sqlObj.params || [];
-      var showResolved = params.length > 0 && _resolvedSqlIds.has(sqlObj.id);
+      var showResolved = params.length > 0 && isSqlResolved(sqlObj.id);
       var formatted = showResolved && MMF.formatter.buildExecutableSql
         ? MMF.formatter.buildExecutableSql(sqlObj, { indent: _options.indent })
         : (MMF.formatter.formatSql ? MMF.formatter.formatSql(rawSql, _options.indent, false) : rawSql);
@@ -1099,7 +1117,7 @@
     function renderSqlBlockSegment(seg, depth) {
       var tables = seg.tables || [];
       var params = seg.params || [];
-      var isResolved = params.length > 0 && _resolvedSqlIds.has(seg.id);
+      var isResolved = params.length > 0 && isSqlResolved(seg.id);
       var tblSummary = tables.length > 0 ? ' · ' + MMF.escapeHtml(tables.slice(0, 3).join(', ')) : '';
       var parSummary = params.length > 0 ? ' · ' + params.length + (params.length === 1 ? ' param' : ' params') : '';
       var headerLine = makeLine(
@@ -1740,9 +1758,9 @@
         bodyHtml = renderKvPairs(emb.pairs, 0);
       } else if (emb.format === 'csv' && emb.rows) {
         var resolvedEmbCsv = resolveCsvObject(emb);
-        bodyHtml = renderCsvAuditPanel(resolvedEmbCsv) + (_csvTableIds.has(emb.id)
+        bodyHtml = renderCsvAuditPanel(resolvedEmbCsv) + (isCsvTable(emb.id)
           ? renderCsvInlineTable(resolvedEmbCsv)
-          : renderCsvRows(resolvedEmbCsv, 0, _compactCsvIds.has(emb.id)));
+          : renderCsvRows(resolvedEmbCsv, 0, isCsvCompact(emb.id)));
       } else if (emb.format === 'sql') {
         bodyHtml = renderSqlLines(emb, 0);
       } else {
@@ -1821,7 +1839,7 @@
               })
               .join('');
           } else if (sub.format === 'csv' && sub.rows) {
-            contentHtml = renderCsvRows(sub, 0, _compactCsvIds.has(sub.id));
+            contentHtml = renderCsvRows(sub, 0, isCsvCompact(sub.id));
           }
         } else {
           contentHtml = '<pre class="mmf-embed-raw">' + MMF.escapeHtml(info.decodedText) + '</pre>';
@@ -1932,6 +1950,39 @@
         }
       };
 
+      function extractTokenCopyValue(tokEl) {
+        if (!tokEl) return '';
+        var explicit = tokEl.getAttribute('data-copy-val');
+        if (explicit !== null) return explicit;
+        if (tokEl.classList.contains('tok-json-str')) {
+          var host = tokEl.closest('[data-node-id]');
+          var nid = host ? host.getAttribute('data-node-id') : '';
+          var nodeObj = nid && _traceAst && _traceAst.nodeMap ? _traceAst.nodeMap[nid] : null;
+          if (nodeObj) {
+            var valNode = nodeObj.type === 'json-entry' ? nodeObj.valueNode : nodeObj;
+            if (valNode && valNode.type === 'json-string' && typeof valNode.value === 'string') {
+              return valNode.value;
+            }
+          }
+          var rawJson = tokEl.textContent || '';
+          if (rawJson.length >= 2 && rawJson.charAt(0) === '"' && rawJson.charAt(rawJson.length - 1) === '"') {
+            return rawJson.slice(1, -1);
+          }
+          return rawJson;
+        }
+        if (tokEl.classList.contains('tok-xml-attr-val')) {
+          var rawAttr = (tokEl.textContent || '').trim();
+          if (rawAttr.length >= 2) {
+            var q0 = rawAttr.charAt(0);
+            if ((q0 === '"' || q0 === "'") && rawAttr.charAt(rawAttr.length - 1) === q0) {
+              return rawAttr.slice(1, -1);
+            }
+          }
+          return rawAttr;
+        }
+        return (tokEl.textContent || '').trim();
+      }
+
       _container.ondblclick = function (e) {
         var td = e.target.closest('.js-csv-grid-cell');
         if (td) {
@@ -1941,7 +1992,18 @@
             setTimeout(function () { td.classList.remove('is-copied'); }, 700);
             if (_options.onToast) _options.onToast('Celda copiada');
           });
+          return;
         }
+        if (e.target.closest('button, .mmf-toggle, .mmf-ln, .mmf-embed-header, .mmf-summary, input')) return;
+        var tokEl = e.target.closest('.tok-json-str, .tok-json-num, .tok-json-bool, .tok-json-null, .tok-xml-text, .tok-xml-attr-val, .tok-kv-val, .mmf-csv-cell');
+        if (!tokEl) return;
+        var copyVal = extractTokenCopyValue(tokEl);
+        if (!copyVal) return;
+        MMF.copyToClipboard(copyVal).then(function () {
+          tokEl.classList.add('is-val-copied');
+          setTimeout(function () { tokEl.classList.remove('is-val-copied'); }, 650);
+          if (_options.onToast) _options.onToast('Valor copiado: "' + MMF.truncate(copyVal, 36) + '"');
+        });
       };
 
       _container.oncontextmenu = function (e) {
@@ -2018,8 +2080,9 @@
           e.stopPropagation();
           var cvId = csvViewBtn.getAttribute('data-csv-id');
           var mode = csvViewBtn.getAttribute('data-mode');
-          if (mode === 'table') _csvTableIds.add(cvId);
-          else _csvTableIds.delete(cvId);
+          var wantTable = mode === 'table';
+          if (wantTable === (_options.csvDefaultView === 'table')) _csvTableIds.delete(cvId);
+          else _csvTableIds.add(cvId);
           preserveScrollRerender();
           return;
         }

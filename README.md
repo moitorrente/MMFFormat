@@ -43,17 +43,21 @@ Visor, formateador, comparador y analizador de trazas mixtas de backend en una a
   - **Reglas ▾**: ordenar claves A-Z, ignorar fechas/UUIDs/espacios/mayúsculas, **atributos XML (`@`)**, **namespaces XML (`ns:`)**, **campos** (en `Líneas` y `Por campos`, con botón **Ignorar** al hover) y **patrón Regex personalizado**.
   - **Entradas rápidas y Exportar ▾**: `Auto-dividir`, selector **Bloques ▾** en trazas mixtas, `A ↔ B`, menú **Comparar con…** desde pestañas, navegación `F7` / `Shift+F7`, minimapa, pantalla completa y exportación a **texto**, tabla **Markdown**, **CSV** e **informe HTML** autocontenido.
 - **Historial local**: guardado automático en `localStorage` (máximo 40 entradas), filtros por formato/fijadas (`★`), vista previa con `<mark>`, renombrado inline y apertura con **doble clic** en pestaña nueva.
-- **Apariencia y accesibilidad**: tema oscuro/claro, **10 esquemas de color de sintaxis**, paleta rápida de comandos (`Ctrl+K`), guía de funcionalidades (`Guía`) y atajos (`?`).
+- **Apariencia, Configuración y Editor técnico**: panel de **Configuración (`⚙` / `Ctrl+,`)** con tema oscuro/claro/auto, **6 paletas de acento**, **10 esquemas de color de sintaxis**, fuente, tamaño de fuente y **escala de interfaz (`80%–130%`)**, además de opciones de entrada, formatos, comparador, anonimización, copia JSON y visibilidad del botón **Editor** en la barra superior (oculto por defecto; siempre accesible con **`Alt+N`** o **`Ctrl+K`**). El **Editor** ofrece notas con pestañas, formateo y resaltado en vivo (`JSON`, `XML`, `SQL`, `CSV`, `HTTP / Log`, `KV`), buscador flotante con reemplazo desplegable, operaciones de líneas/códecs y puente directo con el Visor y el Comparador.
+- **Productividad rápida en el visor**: resaltado de ocurrencias del texto seleccionado, **doble clic en valores** para copiar limpios, reordenado de pestañas por arrastre, paleta de comandos (`Ctrl+K`), guía de funcionalidades (`Guía`) y atajos (`?`).
 
 ## Atajos de teclado
 
 | Atajo | Acción |
 | --- | --- |
 | `Ctrl+K` / `Cmd+K` | Abrir paleta rápida de comandos |
+| `Ctrl+,` / `Cmd+,` | Abrir Configuración general |
+| `Alt+N` | Abrir Editor de texto técnico |
 | `?` | Abrir guía de atajos de teclado |
 | `Alt+T` | Crear nueva pestaña de traza |
 | `Ctrl+Enter` / `Cmd+Enter` | Formatear y guardar en historial |
-| `Ctrl+F` / `Cmd+F` | Buscador rápido (`Campos`, barra flotante del visor o `Comparador`) |
+| `Ctrl+F` / `Cmd+F` | Buscador rápido (`Campos`, barra flotante del visor, `Editor` o `Comparador`) |
+| `Ctrl+H` / `Cmd+H` | Buscar y reemplazar en el `Editor` |
 | `Ctrl+F2` / `Cmd+F2` | Añadir o quitar marcador en la línea seleccionada |
 | `F2` / `Shift+F2` | Saltar al marcador siguiente / anterior |
 | `F7` / `Shift+F7` | Saltar al cambio siguiente / anterior en el comparador |
@@ -93,6 +97,7 @@ MMFFormat/
 │   ├── renderer.js        # Renderizado DOM del visor, colapsado y marcadores
 │   ├── panels.js          # Pestañas Campos y Extractor
 │   ├── commands.js        # Paleta rápida (Ctrl+K), guía de uso y atajos (?)
+│   ├── scratchpad.js      # Editor técnico aislado (notas, resaltado, buscar/reemplazar)
 │   └── app.js             # Controlador principal, pestañas, historial, diff y atajos
 └── tests/
     └── test-runner.html   # Suite de pruebas unitarias en navegador

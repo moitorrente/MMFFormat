@@ -27,6 +27,7 @@
   <script src="../js/analyzer.js"></script>
   <script src="../js/diff.js"></script>
   <script src="../js/storage.js"></script>
+  <script src="../js/scratchpad.js"></script>
   <script>
     (function () {
       var results = [];
@@ -1639,6 +1640,224 @@
         assertEq(blocks[1].format, 'JSON');
         assertEq(blocks[2].format, 'XML');
         assertEq(blocks[2].hint, '<RES>');
+      });
+
+      // 94. Storage defaults, export/import config bundle & maxHistoryItems
+      test('MMF.storage gestiona preferencias ampliadas, export/import JSON y límite de historial', function () {
+        var origPrefs = MMF.storage.loadPrefs();
+        var origHist = MMF.storage.getHistory();
+        try {
+          var def = MMF.storage.getDefaultPrefs();
+          assertEq(def.accentColor, 'blue');
+          assertEq(def.codeFont, 'system');
+          assertEq(def.lineHeight, 'normal');
+          assertEq(def.uiDensity, 'normal');
+          assertEq(def.uiScale, 100);
+          assertEq(def.largeTraceThreshold, '1mb');
+          assertEq(def.maxHistoryItems, 40);
+
+          var bad = MMF.storage.importConfigBundle('{broken');
+          assertEq(bad.ok, false);
+          var emptyObj = MMF.storage.importConfigBundle('{"foo":"bar"}');
+          assertEq(emptyObj.ok, false);
+
+          var clampHigh = MMF.storage.importConfigBundle('{"uiScale":999}');
+          assertEq(clampHigh.ok, true);
+          assertEq(clampHigh.prefs.uiScale, 130);
+          var clampLow = MMF.storage.importConfigBundle('{"uiScale":20}');
+          assertEq(clampLow.ok, true);
+          assertEq(clampLow.prefs.uiScale, 80);
+
+          assertEq(def.showScratchpadButton, false);
+          var custom = Object.assign({}, def, {
+            accentColor: 'emerald',
+            uiDensity: 'compact',
+            uiScale: 115,
+            showScratchpadButton: true,
+            maxHistoryItems: 20,
+            anonymizeCustomFields: 'dni, cuenta'
+          });
+          MMF.storage.savePrefs(custom);
+          var exported = MMF.storage.exportConfigBundle();
+          var parsedBundle = JSON.parse(exported);
+          assertEq(parsedBundle.app, 'MMFFormat');
+          assertEq(parsedBundle.prefs.accentColor, 'emerald');
+          assertEq(parsedBundle.prefs.uiScale, 115);
+          assertEq(parsedBundle.prefs.showScratchpadButton, true);
+
+          MMF.storage.resetPrefs();
+          assertEq(MMF.storage.loadPrefs().accentColor, 'blue');
+          assertEq(MMF.storage.loadPrefs().uiScale, 100);
+          assertEq(MMF.storage.loadPrefs().showScratchpadButton, false);
+
+          var imp = MMF.storage.importConfigBundle(exported);
+          assertEq(imp.ok, true);
+          assertEq(MMF.storage.loadPrefs().accentColor, 'emerald');
+          assertEq(MMF.storage.loadPrefs().uiDensity, 'compact');
+          assertEq(MMF.storage.loadPrefs().uiScale, 115);
+          assertEq(MMF.storage.loadPrefs().showScratchpadButton, true);
+          assertEq(MMF.storage.loadPrefs().anonymizeCustomFields, 'dni, cuenta');
+
+          MMF.storage.clearHistory(false);
+          for (var i = 0; i < 25; i++) {
+            MMF.storage.saveHistoryEntry('traza_item_' + i, 'Texto', 'T' + i);
+          }
+          assertEq(MMF.storage.getHistory().length, 20);
+        } finally {
+          MMF.storage.savePrefs(origPrefs);
+          try {
+            window.localStorage.setItem('mmfformat_history_v1', JSON.stringify(origHist));
+          } catch (e) { /* ignore */ }
+        }
+      });
+
+      // 95. Extensible anonymizer with custom fields
+      test('MMF.formatter.anonymizeText enmascara campos personalizados en JSON, XML y KV', function () {
+        var sample = [
+          '{"dni":"12345678A","cuenta":99887766,"email":"ana@example.com","publico":"OK"}',
+          '<cliente nif="B12345678"><cuenta>ES1234</cuenta><nombre>Ana</nombre></cliente>',
+          'OP=ALTA,dni=87654321B,estado=OK'
+        ].join('\n');
+        var masked = MMF.formatter.anonymizeText(sample, 'dni, nif, cuenta');
+        assert(masked.indexOf('12345678A') === -1, 'Debe ocultar dni en JSON');
+        assert(masked.indexOf('99887766') === -1, 'Debe ocultar cuenta numérica en JSON');
+        assert(masked.indexOf('B12345678') === -1, 'Debe ocultar nif en atributo XML');
+        assert(masked.indexOf('ES1234') === -1, 'Debe ocultar cuenta en tag XML');
+        assert(masked.indexOf('87654321B') === -1, 'Debe ocultar dni en KV');
+        assert(masked.indexOf('ana@example.com') === -1, 'Debe seguir ocultando emails');
+        assert(masked.indexOf('"publico":"OK"') !== -1, 'No debe tocar campos no sensibles');
+      });
+
+      // 96. largeTrace.isLarge respects custom thresholds
+      test('MMF.largeTrace.isLarge respeta umbrales personalizados maxBytes y maxLines', function () {
+        var txt = 'abc\ndef\nghi\njkl\nmno';
+        assertEq(MMF.largeTrace.isLarge(txt, { maxBytes: 100, maxLines: 10 }).isLarge, false);
+        assertEq(MMF.largeTrace.isLarge(txt, { maxBytes: 10, maxLines: 100 }).isLarge, true);
+        assertEq(MMF.largeTrace.isLarge(txt, { maxBytes: 100, maxLines: 3 }).isLarge, true);
+      });
+
+      // 97. MMF.findTextRanges counts, ignores line numbers, excludes active range and caps
+      test('MMF.findTextRanges localiza coincidencias, ignora .mmf-ln, excluye selección y aplica tope', function () {
+        var box = document.createElement('div');
+        box.innerHTML =
+          '<span class="mmf-ln">ART-001</span>' +
+          '<span class="tok-json-str" id="t1">ART-001</span> ' +
+          '<span class="tok-xml-text">pedido art-001 ref ART-001</span>';
+        document.body.appendChild(box);
+        try {
+          var t1Node = box.querySelector('#t1').firstChild;
+          var excl = document.createRange();
+          excl.setStart(t1Node, 0);
+          excl.setEnd(t1Node, 7);
+
+          var res = MMF.findTextRanges(box, 'ART-001', { excludeRange: excl });
+          assertEq(res.totalCount, 3);
+          assertEq(res.ranges.length, 2);
+          assertEq(res.capped, false);
+
+          var capRes = MMF.findTextRanges(box, 'ART-001', { maxRanges: 2 });
+          assertEq(capRes.totalCount, 3);
+          assertEq(capRes.ranges.length, 2);
+          assertEq(capRes.capped, true);
+        } finally {
+          document.body.removeChild(box);
+        }
+      });
+
+      // 98. Scratchpad find, replace (extended & regex groups) and filter lines
+      test('Bloc ops: Buscar/Reemplazar (extendido, Regex $1) y filtrar líneas', function () {
+        var ops = MMF.scratchpad.ops;
+        var repExt = ops.replaceAll('a,b,c', ',', '\\n', { extended: true });
+        assertEq(repExt.count, 2);
+        assertEq(repExt.text, 'a\nb\nc');
+
+        var repRx = ops.replaceAll('ID=123;ID=456', 'ID=(\\d+)', 'COD:$1', { useRegex: true });
+        assertEq(repRx.count, 2);
+        assertEq(repRx.text, 'COD:123;COD:456');
+
+        var badRx = ops.findAllMatches('abc', '[bad', { useRegex: true });
+        assert(typeof badRx.error === 'string' && badRx.error.length > 0, 'Debe informar error Regex');
+
+        var log = 'INFO ok\nERROR fallo 1\nINFO fin\nERROR fallo 2';
+        var kept = ops.filterLines(log, 'ERROR', {}, true);
+        assertEq(kept.kept, 2);
+        assertEq(kept.removed, 2);
+        assertEq(kept.text, 'ERROR fallo 1\nERROR fallo 2');
+
+        var dropped = ops.filterLines(log, 'ERROR', {}, false);
+        assertEq(dropped.text, 'INFO ok\nINFO fin');
+      });
+
+      // 99. Scratchpad line operations
+      test('Bloc ops: Ordenar, duplicados, frecuencias, prefijo/sufijo, SQL IN y dividir', function () {
+        var ops = MMF.scratchpad.ops;
+        assertEq(ops.sortLines('10\n2\n30\n5', 'numeric'), '2\n5\n10\n30');
+        assertEq(ops.sortLines('ccc\na\nbb', 'length'), 'a\nbb\nccc');
+        assertEq(ops.sortLines('a\nb\nc', 'reverse'), 'c\nb\na');
+
+        var dd = ops.dedupeLines('A\nB\nA\nC\nB', false);
+        assertEq(dd.removed, 2);
+        assertEq(dd.text, 'A\nB\nC');
+
+        assertEq(ops.countLineFrequencies('OK\nERR\nOK\nOK\nERR', false), 'OK  (3×)\nERR  (2×)');
+        assertEq(ops.removeEmptyLines('a\n\n  \nb'), 'a\nb');
+        assertEq(ops.trimLines('  a  \n\tb'), 'a\nb');
+        assertEq(ops.wrapLinesAffix('X\n\nY', '[', ']', true), '[X]\n\n[Y]');
+        assertEq(ops.joinLines("A1\nO'B\nC3", ', ', 'sql-in'), "'A1', 'O''B', 'C3'");
+        assertEq(ops.splitLines('x;y;z', ';'), 'x\ny\nz');
+      });
+
+      // 100. Scratchpad case, UTF-8 Base64, URL, XML entities & format/minify
+      test('Bloc ops: case, Base64 UTF-8, URL, entidades XML y formateo/minificado', function () {
+        var ops = MMF.scratchpad.ops;
+        assertEq(ops.changeCase('hola mundo', 'upper'), 'HOLA MUNDO');
+        assertEq(ops.changeCase('mi_campo_test', 'camel'), 'miCampoTest');
+        assertEq(ops.changeCase('miCampoTest', 'snake'), 'mi_campo_test');
+
+        var b64 = ops.encodeBase64Utf8('Pedidos Año 2026 €');
+        assertEq(b64.ok, true);
+        var dec = ops.decodeBase64Utf8(b64.text);
+        assertEq(dec.ok, true);
+        assertEq(dec.text, 'Pedidos Año 2026 €');
+
+        assertEq(ops.decodeUrl(ops.encodeUrl('a=1&b=hola')), 'a=1&b=hola');
+        assertEq(ops.decodeXmlEntities(ops.encodeXmlEntities('<a attr="x">&</a>')), '<a attr="x">&</a>');
+
+        var fmt = ops.formatStructured('{"a":1,"b":[2,3]}', '  ');
+        assert(fmt.indexOf('\n') !== -1, 'Debe formatear JSON en varias líneas');
+        assertEq(ops.minifyStructured(fmt), '{"a":1,"b":[2,3]}');
+      });
+
+      // 101. Scratchpad language detection, formatByLanguage & 1:1 highlightSyntax
+      test('Editor ops: detectLanguage, formatByLanguage y highlightSyntax 1:1 con marcas', function () {
+        var ops = MMF.scratchpad.ops;
+        assertEq(ops.detectLanguage('{"id":1,"ok":true}'), 'json');
+        assertEq(ops.detectLanguage('<pedido id="1"><total>10</total></pedido>'), 'xml');
+        assertEq(ops.detectLanguage('select id, nombre from clientes where activo = 1'), 'sql');
+        assertEq(ops.detectLanguage('POST /api/pedidos HTTP/1.1\nHost: ejemplo.local'), 'http');
+        assertEq(ops.detectLanguage('id;nombre;importe\n1;Ana;10.5\n2;Luis;20.0'), 'csv');
+        assertEq(ops.detectLanguage('usuario=ana\nrol=admin\nactivo=true'), 'kv');
+        assertEq(ops.detectLanguage('Nota libre sin formato estructurado.'), 'plain');
+        assertEq(ops.getExtensionForLang('{"a":1}', 'auto'), 'json');
+        assertEq(ops.getExtensionForLang('select * from t', 'sql'), 'sql');
+        assertEq(ops.getExtensionForLang('hola', 'auto'), 'txt');
+
+        var jsonFmt = ops.formatByLanguage('{"a":1,"b":[2,3]}', 'auto', '  ');
+        assert(jsonFmt.indexOf('\n  "a": 1') !== -1, 'Debe formatear JSON con sangría');
+
+        var sqlFmt = ops.formatByLanguage('select id, nombre from clientes where activo = 1', 'sql', '  ');
+        assert(sqlFmt.indexOf('SELECT') !== -1 && sqlFmt.indexOf('\nFROM') !== -1, 'Debe formatear SQL con palabras clave en mayúsculas');
+
+        var sample = '{"id":"ORD-1","ref":"ORD-2"}';
+        var matches = ops.findAllMatches(sample, 'ORD', {}).matches;
+        assertEq(matches.length, 2);
+        var hl = ops.highlightSyntax(sample, 'json', matches, 1);
+        assert(hl.indexOf('tok-json-key') !== -1, 'Debe incluir clases de token JSON');
+        assert(hl.indexOf('<mark class="mmf-mark">ORD</mark>') !== -1, 'Debe marcar coincidencia normal');
+        assert(hl.indexOf('<mark class="mmf-mark is-mark-active">ORD</mark>') !== -1, 'Debe marcar coincidencia activa');
+        var tmp = document.createElement('div');
+        tmp.innerHTML = hl;
+        assertEq(tmp.textContent, sample);
       });
 
       // Render report

@@ -195,11 +195,11 @@
       title: 'Paleta de comandos y Atajos',
       desc: 'Controla toda la aplicación sin soltar el teclado mediante la paleta rápida o accesos directos.',
       steps: [
-        '<kbd>Ctrl+K</kbd>: Paleta de comandos · <kbd>Ctrl+F</kbd>: Buscador rápido · <kbd>Ctrl+B</kbd>: Mostrar/ocultar entrada · <kbd>?</kbd>: Atajos.',
+        '<kbd>Ctrl+K</kbd>: Paleta de comandos · <kbd>Ctrl+,</kbd>: Configuración (⚙) · <kbd>Alt+N</kbd>: Editor técnico · <kbd>Ctrl+F</kbd>: Buscador rápido · <kbd>Ctrl+B</kbd>: Panel de entrada · <kbd>?</kbd>: Atajos.',
         '<kbd>Ctrl+Enter</kbd>: Formatear y guardar en historial · <kbd>Alt+T</kbd>: Nueva pestaña · <kbd>Esc</kbd>: Cerrar modal o buscador.',
         '<kbd>Ctrl+F2</kbd> / <kbd>F2</kbd> / <kbd>Shift+F2</kbd>: Marcadores · <kbd>F7</kbd> / <kbd>Shift+F7</kbd>: Cambios en el Comparador.'
       ],
-      keywords: 'atajos teclado shortcuts paleta ctrl+k ctrl+f f2 f7 alt+t'
+      keywords: 'atajos teclado shortcuts paleta configuracion ajustes editor bloc notas scratchpad ctrl+k ctrl+, alt+n ctrl+f f2 f7 alt+t'
     }
   ];
 

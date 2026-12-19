@@ -861,3 +861,146 @@
   --tok-sql-num: #993d00;
   --tok-sql-param: #99004d;
 }
+
+/* Appearance customization tokens */
+:root {
+  --viewer-line-height: 1.55;
+  --ui-scale: 1;
+}
+
+html {
+  zoom: var(--ui-scale, 1);
+}
+
+/* Accent color palettes (Dark) */
+[data-accent="indigo"] {
+  --accent: #6366f1;
+  --accent-bright: #818cf8;
+  --accent-hover: #4f46e5;
+  --accent-soft: rgba(99, 102, 241, 0.16);
+  --tab-border-active: rgba(129, 140, 248, 0.45);
+  --scope-guide-active: rgba(129, 140, 248, 0.85);
+  --bg-selected: rgba(99, 102, 241, 0.2);
+  --bg-selected-hover: rgba(99, 102, 241, 0.3);
+}
+[data-accent="emerald"] {
+  --accent: #10b981;
+  --accent-bright: #34d399;
+  --accent-hover: #059669;
+  --accent-soft: rgba(16, 185, 129, 0.16);
+  --tab-border-active: rgba(52, 211, 153, 0.42);
+  --scope-guide-active: rgba(52, 211, 153, 0.85);
+  --bg-selected: rgba(16, 185, 129, 0.18);
+  --bg-selected-hover: rgba(16, 185, 129, 0.27);
+}
+[data-accent="amber"] {
+  --accent: #f59e0b;
+  --accent-bright: #fbbf24;
+  --accent-hover: #d97706;
+  --accent-soft: rgba(245, 158, 11, 0.16);
+  --tab-border-active: rgba(251, 191, 36, 0.45);
+  --scope-guide-active: rgba(251, 191, 36, 0.85);
+  --bg-selected: rgba(245, 158, 11, 0.16);
+  --bg-selected-hover: rgba(245, 158, 11, 0.25);
+}
+[data-accent="cyan"] {
+  --accent: #06b6d4;
+  --accent-bright: #22d3ee;
+  --accent-hover: #0891b2;
+  --accent-soft: rgba(6, 182, 212, 0.16);
+  --tab-border-active: rgba(34, 211, 238, 0.45);
+  --scope-guide-active: rgba(34, 211, 238, 0.85);
+  --bg-selected: rgba(6, 182, 212, 0.18);
+  --bg-selected-hover: rgba(6, 182, 212, 0.28);
+}
+[data-accent="rose"] {
+  --accent: #f43f5e;
+  --accent-bright: #fb7185;
+  --accent-hover: #e11d48;
+  --accent-soft: rgba(244, 63, 94, 0.16);
+  --tab-border-active: rgba(251, 113, 133, 0.45);
+  --scope-guide-active: rgba(251, 113, 133, 0.85);
+  --bg-selected: rgba(244, 63, 94, 0.18);
+  --bg-selected-hover: rgba(244, 63, 94, 0.28);
+}
+
+/* Accent color palettes (Light overrides for contrast) */
+[data-theme="light"][data-accent="indigo"] {
+  --accent: #4f46e5;
+  --accent-bright: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: rgba(79, 70, 229, 0.1);
+  --tab-border-active: rgba(79, 70, 229, 0.35);
+  --scope-guide-active: rgba(79, 70, 229, 0.8);
+  --bg-selected: rgba(79, 70, 229, 0.11);
+  --bg-selected-hover: rgba(79, 70, 229, 0.18);
+}
+[data-theme="light"][data-accent="emerald"] {
+  --accent: #059669;
+  --accent-bright: #059669;
+  --accent-hover: #047857;
+  --accent-soft: rgba(5, 150, 105, 0.1);
+  --tab-border-active: rgba(5, 150, 105, 0.35);
+  --scope-guide-active: rgba(5, 150, 105, 0.8);
+  --bg-selected: rgba(5, 150, 105, 0.11);
+  --bg-selected-hover: rgba(5, 150, 105, 0.18);
+}
+[data-theme="light"][data-accent="amber"] {
+  --accent: #d97706;
+  --accent-bright: #b45309;
+  --accent-hover: #b45309;
+  --accent-soft: rgba(217, 119, 6, 0.11);
+  --tab-border-active: rgba(217, 119, 6, 0.38);
+  --scope-guide-active: rgba(217, 119, 6, 0.8);
+  --bg-selected: rgba(217, 119, 6, 0.12);
+  --bg-selected-hover: rgba(217, 119, 6, 0.2);
+}
+[data-theme="light"][data-accent="cyan"] {
+  --accent: #0891b2;
+  --accent-bright: #0e7490;
+  --accent-hover: #0e7490;
+  --accent-soft: rgba(8, 145, 178, 0.1);
+  --tab-border-active: rgba(8, 145, 178, 0.35);
+  --scope-guide-active: rgba(8, 145, 178, 0.8);
+  --bg-selected: rgba(8, 145, 178, 0.11);
+  --bg-selected-hover: rgba(8, 145, 178, 0.18);
+}
+[data-theme="light"][data-accent="rose"] {
+  --accent: #e11d48;
+  --accent-bright: #be123c;
+  --accent-hover: #be123c;
+  --accent-soft: rgba(225, 29, 72, 0.1);
+  --tab-border-active: rgba(225, 29, 72, 0.35);
+  --scope-guide-active: rgba(225, 29, 72, 0.8);
+  --bg-selected: rgba(225, 29, 72, 0.1);
+  --bg-selected-hover: rgba(225, 29, 72, 0.17);
+}
+
+/* Code font presets */
+[data-code-font="system"] {
+  --font-mono: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', Consolas, 'Courier New', monospace;
+}
+[data-code-font="consolas"] {
+  --font-mono: Consolas, 'Lucida Console', 'Courier New', monospace;
+}
+[data-code-font="fira"] {
+  --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace;
+}
+[data-code-font="classic"] {
+  --font-mono: 'Courier New', Courier, ui-monospace, monospace;
+}
+
+/* Viewer line-height presets */
+[data-line-height="compact"] { --viewer-line-height: 1.35; }
+[data-line-height="normal"] { --viewer-line-height: 1.55; }
+[data-line-height="relaxed"] { --viewer-line-height: 1.75; }
+
+/* Reduced motion */
+[data-motion="reduced"] *,
+[data-motion="reduced"] *::before,
+[data-motion="reduced"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}

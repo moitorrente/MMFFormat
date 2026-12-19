@@ -12,7 +12,18 @@
 
   var defaultPrefs = {
     theme: 'dark',
+    accentColor: 'blue',
     syntaxTheme: 'default',
+    codeFont: 'system',
+    fontSize: 13,
+    uiScale: 100,
+    lineHeight: 'normal',
+    uiDensity: 'normal',
+    showLineNumbers: true,
+    showScopeGuides: true,
+    highlightActiveLine: true,
+    reducedMotion: false,
+    showScratchpadButton: false,
     indent: '  ',
     leftWidth: 340,
     rightWidth: 380,
@@ -23,7 +34,23 @@
     inputWrap: false,
     autoCollapseOnPaste: false,
     pasteInNewTab: false,
-    fontSize: 13,
+    detectSuspiciousChars: true,
+    restoreTabsOnLoad: true,
+    csvDefaultView: 'text',
+    csvDefaultAlign: true,
+    sqlShowValuesDefault: false,
+    diffDefaultView: 'lines',
+    diffSmartMatch: true,
+    diffIgnoreTimestamps: false,
+    diffIgnoreUuids: false,
+    diffIgnoreXmlAttrs: false,
+    diffIgnoreXmlNs: false,
+    diffIgnoreFields: '',
+    diffIgnoreRegex: '',
+    autoSaveHistory: true,
+    maxHistoryItems: 40,
+    largeTraceThreshold: '1mb',
+    anonymizeCustomFields: '',
     watchedFields: []
   };
 
@@ -57,7 +84,20 @@
     }
   }
 
-  function orderHistoryList(list) {
+  function clampMaxHistory(val) {
+    var n = parseInt(val, 10);
+    if (isNaN(n)) return MAX_HISTORY_ITEMS;
+    return Math.max(10, Math.min(100, n));
+  }
+
+  function clampUiScale(val) {
+    var n = parseInt(val, 10);
+    if (isNaN(n)) return 100;
+    return Math.max(80, Math.min(130, n));
+  }
+
+  function orderHistoryList(list, maxItems) {
+    var limit = clampMaxHistory(maxItems);
     var pinned = [];
     var regular = [];
     for (var i = 0; i < list.length; i++) {
@@ -65,25 +105,87 @@
       else regular.push(list[i]);
     }
     var combined = pinned.concat(regular);
-    if (combined.length > MAX_HISTORY_ITEMS) {
-      combined = combined.slice(0, MAX_HISTORY_ITEMS);
+    if (combined.length > limit) {
+      combined = combined.slice(0, limit);
     }
     return combined;
   }
 
   MMF.storage = {
+    getDefaultPrefs: function () {
+      var copy = Object.assign({}, defaultPrefs);
+      copy.watchedFields = [];
+      return copy;
+    },
+
     loadPrefs: function () {
       var raw = safeGetItem(PREFS_KEY);
-      if (!raw) return Object.assign({}, defaultPrefs);
+      if (!raw) return this.getDefaultPrefs();
       try {
-        return Object.assign({}, defaultPrefs, JSON.parse(raw));
+        var merged = Object.assign({}, defaultPrefs, JSON.parse(raw));
+        merged.watchedFields = Array.isArray(merged.watchedFields) ? merged.watchedFields.slice() : [];
+        merged.maxHistoryItems = clampMaxHistory(merged.maxHistoryItems);
+        merged.uiScale = clampUiScale(merged.uiScale);
+        return merged;
       } catch (e) {
-        return Object.assign({}, defaultPrefs);
+        return this.getDefaultPrefs();
       }
     },
 
     savePrefs: function (prefs) {
       safeSetItem(PREFS_KEY, JSON.stringify(prefs));
+    },
+
+    resetPrefs: function () {
+      var clean = this.getDefaultPrefs();
+      this.savePrefs(clean);
+      return clean;
+    },
+
+    exportConfigBundle: function () {
+      return JSON.stringify({
+        app: 'MMFFormat',
+        version: MMF.VERSION || '1.0.0',
+        exportedAt: new Date().toISOString(),
+        prefs: this.loadPrefs()
+      }, null, 2);
+    },
+
+    importConfigBundle: function (jsonStr) {
+      if (typeof jsonStr !== 'string' || !jsonStr.trim()) {
+        return { ok: false, error: 'El archivo está vacío' };
+      }
+      var parsed;
+      try {
+        parsed = JSON.parse(jsonStr);
+      } catch (e) {
+        return { ok: false, error: 'JSON inválido: ' + (e && e.message ? e.message : 'error de sintaxis') };
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return { ok: false, error: 'Formato de configuración no válido' };
+      }
+      var src = parsed.prefs && typeof parsed.prefs === 'object' && !Array.isArray(parsed.prefs)
+        ? parsed.prefs
+        : parsed;
+      var knownKeys = Object.keys(defaultPrefs);
+      var clean = this.getDefaultPrefs();
+      var matchedCount = 0;
+      for (var i = 0; i < knownKeys.length; i++) {
+        var k = knownKeys[i];
+        if (Object.prototype.hasOwnProperty.call(src, k)) {
+          clean[k] = k === 'watchedFields'
+            ? (Array.isArray(src[k]) ? src[k].slice() : [])
+            : src[k];
+          matchedCount += 1;
+        }
+      }
+      if (matchedCount === 0) {
+        return { ok: false, error: 'No se encontraron preferencias válidas de MMFFormat' };
+      }
+      clean.maxHistoryItems = clampMaxHistory(clean.maxHistoryItems);
+      clean.uiScale = clampUiScale(clean.uiScale);
+      this.savePrefs(clean);
+      return { ok: true, prefs: clean };
     },
 
     getHistory: function () {
@@ -137,8 +239,9 @@
         content: content
       };
 
+      var curPrefs = this.loadPrefs();
       list.unshift(entry);
-      list = orderHistoryList(list);
+      list = orderHistoryList(list, curPrefs.maxHistoryItems);
       safeSetItem(HISTORY_KEY, JSON.stringify(list));
       return entry;
     },
@@ -171,7 +274,7 @@
         }
       }
       if (updated) {
-        list = orderHistoryList(list);
+        list = orderHistoryList(list, this.loadPrefs().maxHistoryItems);
         safeSetItem(HISTORY_KEY, JSON.stringify(list));
       }
       return updated;

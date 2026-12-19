@@ -1800,7 +1800,7 @@
       return '';
     },
 
-    anonymizeText: function (text) {
+    anonymizeText: function (text, extraFields) {
       if (!text) return '';
       var out = String(text);
       // JWT tokens
@@ -1823,6 +1823,31 @@
         /\b([A-Za-z0-9_.:-]*(?:password|passwd|pwd|secret|token|api_?key|authorization)[A-Za-z0-9_.:-]*)\s*=\s*(?!"\*\*\*"|\*\*\*)([^\s,;|\r\n<]+)/gi,
         '$1=***'
       );
+      // Custom sensitive fields configured by the user
+      var customList = [];
+      if (Array.isArray(extraFields)) {
+        customList = extraFields;
+      } else if (typeof extraFields === 'string' && extraFields.trim()) {
+        customList = extraFields.split(/[,;\s]+/);
+      }
+      var cleanCustom = [];
+      for (var cf = 0; cf < customList.length; cf++) {
+        var name = String(customList[cf] || '').trim().replace(/^@/, '');
+        if (name) cleanCustom.push(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+      }
+      if (cleanCustom.length > 0) {
+        var alt = cleanCustom.join('|');
+        var cJsonStr = new RegExp('("(?:[^"]*\\b)?(?:' + alt + ')(?:\\b[^"]*)?"\\s*:\\s*)"(?:\\\\.|[^"\\\\])*"', 'gi');
+        var cJsonNum = new RegExp('("(?:[^"]*\\b)?(?:' + alt + ')(?:\\b[^"]*)?"\\s*:\\s*)(?:-?\\d+(?:\\.\\d+)?)(\\s*[,}\\]\\r\\n])', 'gi');
+        var cXmlAttr = new RegExp('\\b([A-Za-z0-9_:-]*(?:' + alt + ')[A-Za-z0-9_:-]*)\\s*=\\s*"[^"]*"', 'gi');
+        var cXmlTag = new RegExp('<([A-Za-z0-9_:-]*(?:' + alt + ')[A-Za-z0-9_:-]*)(\\b[^>]*)>([^<]+)<\\/\\1>', 'gi');
+        var cKv = new RegExp('\\b([A-Za-z0-9_.:-]*(?:' + alt + ')[A-Za-z0-9_.:-]*)\\s*=\\s*(?!"\\*\\*\\*"|\\*\\*\\*)([^\\s,;|\\r\\n<]+)', 'gi');
+        out = out.replace(cJsonStr, '$1"***"');
+        out = out.replace(cJsonNum, '$1"***"$2');
+        out = out.replace(cXmlAttr, '$1="***"');
+        out = out.replace(cXmlTag, '<$1$2>***</$1>');
+        out = out.replace(cKv, '$1=***');
+      }
       // Emails
       out = out.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '***@***.***');
       // IBAN
