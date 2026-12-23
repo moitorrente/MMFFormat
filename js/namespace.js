@@ -591,6 +591,73 @@
     }, 100);
   };
 
+  /**
+   * Renders line numbers in a gutter for a soft-wrapped textarea: each logical
+   * line number gets the height of its wrapped visual block so the numbers stay
+   * aligned with the text. Falls back to plain numbering for huge inputs.
+   */
+  var WRAP_GUTTER_MAX_LINES = 5000;
+  var WRAP_GUTTER_MAX_CHARS = 400000;
+  MMF.renderWrappedGutter = function (gutter, textarea) {
+    if (!gutter || !textarea || typeof document === 'undefined') return false;
+    var value = String(textarea.value || '').replace(/\r\n?/g, '\n');
+    var lines = value.split('\n');
+    if (lines.length > WRAP_GUTTER_MAX_LINES || value.length > WRAP_GUTTER_MAX_CHARS || !global.getComputedStyle) {
+      return false;
+    }
+    var cs = global.getComputedStyle(textarea);
+    var padL = parseFloat(cs.paddingLeft) || 0;
+    var padR = parseFloat(cs.paddingRight) || 0;
+    var contentW = (textarea.clientWidth || 0) - padL - padR;
+    if (contentW <= 0) return false;
+    var lineH = parseFloat(cs.lineHeight) || ((parseFloat(cs.fontSize) || 13) * 1.4);
+
+    var mirror = textarea._mmfWrapMirror;
+    if (!mirror || !mirror.parentNode) {
+      mirror = document.createElement('div');
+      mirror.setAttribute('aria-hidden', 'true');
+      mirror.style.cssText = 'position:absolute;left:-99999px;top:0;visibility:hidden;pointer-events:none;' +
+        'box-sizing:content-box;padding:0;border:0;margin:0;overflow:hidden;height:auto;';
+      document.body.appendChild(mirror);
+      textarea._mmfWrapMirror = mirror;
+    }
+    var ms = mirror.style;
+    ms.width = contentW + 'px';
+    ms.fontFamily = cs.fontFamily;
+    ms.fontSize = cs.fontSize;
+    ms.fontWeight = cs.fontWeight;
+    ms.fontStyle = cs.fontStyle;
+    ms.lineHeight = cs.lineHeight;
+    ms.letterSpacing = cs.letterSpacing;
+    ms.wordSpacing = cs.wordSpacing;
+    ms.tabSize = cs.tabSize;
+    ms.MozTabSize = cs.tabSize;
+    ms.whiteSpace = 'pre-wrap';
+    ms.overflowWrap = cs.overflowWrap || 'break-word';
+    ms.wordBreak = cs.wordBreak || 'normal';
+
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < lines.length; i++) {
+      var d = document.createElement('div');
+      d.textContent = lines[i] || '\u200b';
+      frag.appendChild(d);
+    }
+    mirror.textContent = '';
+    mirror.appendChild(frag);
+
+    var html = new Array(lines.length);
+    var kids = mirror.children;
+    for (var j = 0; j < kids.length; j++) {
+      var h = kids[j].getBoundingClientRect().height || lineH;
+      if (h < lineH) h = lineH;
+      html[j] = '<div style="height:' + h.toFixed(2) + 'px">' + (j + 1) + '</div>';
+    }
+    mirror.textContent = '';
+    gutter.innerHTML = html.join('');
+    gutter.scrollTop = textarea.scrollTop;
+    return true;
+  };
+
   MMF.countLines = function (str) {
     if (!str) return 0;
     var s = String(str);

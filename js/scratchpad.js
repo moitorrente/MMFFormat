@@ -1322,8 +1322,39 @@
       if (!e.target.closest('.dropdown-wrap')) closeSpDropdowns();
     });
 
+    var _wrapGutterRaf = 0;
+    var _wrapGutterW = -1;
+    function scheduleWrappedGutter() {
+      if (_wrapGutterRaf) return;
+      var raf = global.requestAnimationFrame || function (fn) { return setTimeout(fn, 16); };
+      _wrapGutterRaf = raf(function () {
+        _wrapGutterRaf = 0;
+        if (!_state || !_state.wrap || !editor || !gutter) return;
+        _wrapGutterW = editor.clientWidth;
+        if (MMF.renderWrappedGutter && MMF.renderWrappedGutter(gutter, editor)) {
+          _lastGutterLines = -2;
+        } else {
+          _lastGutterLines = -1;
+          renderPlainGutter();
+        }
+      });
+    }
+
+    function renderPlainGutter() {
+      var lineCount = MMF.countLines ? MMF.countLines(editor.value) : editor.value.split('\n').length;
+      if (lineCount === _lastGutterLines) return;
+      _lastGutterLines = lineCount;
+      var parts = new Array(lineCount);
+      for (var i = 0; i < lineCount; i++) parts[i] = String(i + 1);
+      gutter.textContent = parts.join('\n');
+    }
+
     function updateGutter() {
       if (!editor || !gutter) return;
+      if (_state && _state.wrap) {
+        scheduleWrappedGutter();
+        return;
+      }
       var lineCount = MMF.countLines ? MMF.countLines(editor.value) : editor.value.split('\n').length;
       if (lineCount === _lastGutterLines) return;
       _lastGutterLines = lineCount;
@@ -1654,11 +1685,10 @@
       editor.setAttribute('wrap', on ? 'soft' : 'off');
       editor.classList.toggle('is-wrapped', on);
       if (highlightEl) highlightEl.classList.toggle('is-wrapped', on);
-      if (gutter.parentNode && gutter.parentNode.classList) {
-        gutter.parentNode.classList.toggle('is-wrap-active', on);
-      }
       wrapBtn.classList.toggle('is-active', on);
       if (on && editor.scrollLeft) editor.scrollLeft = 0;
+      _lastGutterLines = -1;
+      updateGutter();
       syncHighlightBox();
       updateActiveLine();
     }
@@ -2840,6 +2870,7 @@
         var _spResizeObs = new global.ResizeObserver(function () {
           syncHighlightBox();
           updateActiveLine();
+          if (_state && _state.wrap && editor.clientWidth !== _wrapGutterW) updateGutter();
         });
         _spResizeObs.observe(editor);
       }

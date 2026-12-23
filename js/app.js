@@ -154,6 +154,14 @@
       var inputEl = document.getElementById('trace-input');
       var gutterEl = document.getElementById('input-gutter');
 
+      if (window.ResizeObserver && inputEl) {
+        new window.ResizeObserver(function () {
+          if (_prefs && _prefs.inputWrap && inputEl.clientWidth !== _inputWrapGutterW) {
+            updateInputGutter(MMF.countLines(inputEl.value));
+          }
+        }).observe(inputEl);
+      }
+
       // Auto-format on input (adaptive debounce) & instant on paste
       function scheduleInputProcess() {
         if (_inputProcessTimer) clearTimeout(_inputProcessTimer);
@@ -1452,9 +1460,32 @@
       };
     }
 
+    var _inputWrapGutterRaf = 0;
+    var _inputWrapGutterW = -1;
     function updateInputGutter(lineCount) {
       var gutter = document.getElementById('input-gutter');
-      if (!gutter || (_prefs && _prefs.inputWrap)) return;
+      if (!gutter) return;
+      var inputEl = document.getElementById('trace-input');
+      if (_prefs && _prefs.inputWrap && inputEl && MMF.renderWrappedGutter) {
+        if (_inputWrapGutterRaf) return;
+        var raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16); };
+        _inputWrapGutterRaf = raf(function () {
+          _inputWrapGutterRaf = 0;
+          if (!_prefs || !_prefs.inputWrap) return;
+          _inputWrapGutterW = inputEl.clientWidth;
+          if (MMF.renderWrappedGutter(gutter, inputEl)) {
+            _lastInputGutterLines = -2;
+          } else {
+            _lastInputGutterLines = -1;
+            renderPlainInputGutter(gutter, inputEl, MMF.countLines(inputEl.value));
+          }
+        });
+        return;
+      }
+      renderPlainInputGutter(gutter, inputEl, lineCount);
+    }
+
+    function renderPlainInputGutter(gutter, inputEl, lineCount) {
       var total = Math.max(1, Math.min(20000, lineCount || 1));
       if (total !== _lastInputGutterLines) {
         _lastInputGutterLines = total;
@@ -1462,7 +1493,6 @@
         for (var i = 0; i < total; i++) nums[i] = String(i + 1);
         gutter.textContent = nums.join('\n');
       }
-      var inputEl = document.getElementById('trace-input');
       if (inputEl) gutter.scrollTop = inputEl.scrollTop;
     }
 
@@ -1760,12 +1790,17 @@
       if (inputWrapBtn) {
         inputWrapBtn.innerHTML = MMF.icons.wrap + ' Wrap';
         inputWrapBtn.classList.toggle('is-active', inWrap);
-        inputWrapBtn.title = inWrap ? 'Ajuste de línea activado en entrada' : 'Ajuste de línea desactivado en entrada (números visibles)';
+        inputWrapBtn.title = inWrap ? 'Ajuste de línea activado en entrada' : 'Ajuste de línea desactivado en entrada';
       }
-      if (!inWrap && inputEl) {
+      if (inputEl) {
+        if (inWrap !== _lastInputWrapState) {
+          _lastInputWrapState = inWrap;
+          _lastInputGutterLines = -1;
+        }
         updateInputGutter(MMF.countLines(inputEl.value));
       }
     }
+    var _lastInputWrapState = null;
 
     function applyPanelLayout() {
       var ws = document.getElementById('workspace');

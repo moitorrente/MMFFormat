@@ -1232,10 +1232,6 @@ body.is-resizing .pane-right {
   text-align: center;
 }
 
-.input-editor-wrap.is-wrap .input-empty-state {
-  left: 0;
-}
-
 .input-empty-actions {
   display: inline-flex;
   align-items: center;
@@ -1281,10 +1277,6 @@ body.is-resizing .pane-right {
   tab-size: 2;
   white-space: pre;
   overflow: auto;
-}
-
-.input-editor-wrap.is-wrap .input-gutter {
-  display: none;
 }
 
 .input-editor-wrap.is-wrap .trace-textarea {

@@ -4258,9 +4258,6 @@ mark.mmf-mark.is-mark-active,
   user-select: none;
 }
 
-.sp-editor-wrap.is-wrap-active .sp-gutter {
-  display: none;
-}
 
 .sp-editor-stage {
   position: relative;
