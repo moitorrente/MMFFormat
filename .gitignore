@@ -1,0 +1,6 @@
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.log
+.vscode/
+js/examples-dev.js
