@@ -2126,6 +2126,107 @@
         assert(searchHit.matchList.length >= 1, 'Búsqueda por valor debe encontrar el ID exacto');
       });
 
+      // 118. History / business error regex & bizAlertsEnabled flag
+      test('textHasBizError evita falsos positivos en 00/000/OK/NULL y respeta bizAlertsEnabled', function () {
+        MMF.setBusinessAlertConfig({ enabled: true, customRules: '' });
+        assertEq(MMF.textHasBizError('COD_ERROR=0'), false);
+        assertEq(MMF.textHasBizError('COD_ERROR=00'), false);
+        assertEq(MMF.textHasBizError('COD_ERROR=000'), false);
+        assertEq(MMF.textHasBizError('COD_ERROR=OK'), false);
+        assertEq(MMF.textHasBizError('COD_ERROR=NULL'), false);
+        assertEq(MMF.textHasBizError('<COD_ERROR>00</COD_ERROR>'), false);
+        assertEq(MMF.textHasBizError('<COD_ERROR>OK</COD_ERROR>'), false);
+        assertEq(MMF.textHasBizError('<COD_ERROR>NULL</COD_ERROR>'), false);
+        assertEq(MMF.textHasBizError('<COD_ERROR>   </COD_ERROR>'), false);
+        assertEq(MMF.textHasBizError('COD_ERROR=01'), true);
+        assertEq(MMF.textHasBizError('COD_ERROR=500'), true);
+        assertEq(MMF.textHasBizError('COD_ERROR=ERR-42'), true);
+        assertEq(MMF.textHasBizError('<COD_ERROR>01</COD_ERROR>'), true);
+        assertEq(MMF.textHasBizError('<COD_ERROR>500</COD_ERROR>'), true);
+        assertEq(MMF.textHasBizError('ESTADO=KO'), true);
+        assertEq(MMF.textHasBizError('<STATUS>ERROR</STATUS>'), true);
+        assertEq(MMF.textHasBizError('ESTADO=OK'), false);
+        MMF.setBusinessAlertConfig({ enabled: false, customRules: '' });
+        assertEq(MMF.textHasBizError('COD_ERROR=500'), false);
+        MMF.setBusinessAlertConfig({ enabled: true, customRules: '' });
+      });
+
+      // 119. XML unescaped '<' inside attribute value keeps tag matched
+      test('XML con "<" sin escapar en atributo no rompe la etiqueta padre ni genera </root> huérfano', function () {
+        var tr = MMF.parseTrace('<root a="x>y" b="1<2"><child>ok</child></root>');
+        var root = tr.segments[0].rootNodes.find(function (n) { return n.type === 'xml-element' && n.tag === 'root'; });
+        assert(root, 'Debe existir <root>');
+        assertEq(root.repaired, false);
+        var bAttr = root.attributes.find(function (a) { return a.name === 'b'; });
+        assert(bAttr && bAttr.value === '1<2', 'Atributo b debe conservar 1<2');
+        assertEq(root.children.filter(function (c) { return c.type === 'xml-element' && c.tag === 'child'; }).length, 1);
+        assert(tr.warnings.some(function (w) { return w.code === 'XML_UNESCAPED_LT'; }), 'Debe avisar XML_UNESCAPED_LT');
+        assert(!tr.warnings.some(function (w) { return w.code === 'XML_UNCLOSED_ATTR' || w.code === 'XML_UNMATCHED_CLOSE'; }), 'No debe emitir cierre huérfano');
+        // Unclosed quote before a genuine tag still recovers cleanly
+        var trUnclosed = MMF.parseTrace('<root b="unclosed<child>ok</child></root>');
+        assert(trUnclosed.warnings.some(function (w) { return w.code === 'XML_UNCLOSED_ATTR'; }), 'Comilla realmente sin cerrar sigue avisando');
+      });
+
+      // 120. Malformed JSON numbers boundary check
+      test('JSON con números malformados (012, 1.) no parte tokens ni crea clave fantasma "."', function () {
+        var tr = MMF.parseTrace('{"a":012,"b":1.,}');
+        var obj = tr.segments[0].ast;
+        assertEq(obj.entries.length, 2);
+        assertEq(obj.entries[0].key, 'a');
+        assertEq(obj.entries[0].valueNode.raw, '012');
+        assertEq(obj.entries[1].key, 'b');
+        assertEq(obj.entries[1].valueNode.raw, '1.');
+        assert(tr.warnings.filter(function (w) { return w.code === 'JSON_MALFORMED_NUMBER'; }).length === 2, 'Debe emitir 2 avisos JSON_MALFORMED_NUMBER');
+        var fmt = MMF.formatter.formatTrace(tr, { indent: '  ' });
+        assert(fmt.indexOf('"."') === -1, 'No debe inventar clave "."');
+      });
+
+      // 121. Inline KV URL trailing comma trimming
+      test('extractInlineKeyValues recorta coma separadora tras URL sin romper query params', function () {
+        var kvs = MMF.decoders.extractInlineKeyValues('url=https://a.com/x?a=1&b=2, tok=YWJj==, name=test');
+        var byKey = {};
+        for (var i = 0; i < kvs.length; i++) byKey[kvs[i].key] = kvs[i].value;
+        assertEq(byKey.url, 'https://a.com/x?a=1&b=2');
+        assertEq(byKey.tok, 'YWJj==');
+        assertEq(byKey.name, 'test');
+        var kvsNoSpace = MMF.decoders.extractInlineKeyValues('url=https://a.com/x?tags=1,2,tok=abc');
+        var byKey2 = {};
+        for (var j = 0; j < kvsNoSpace.length; j++) byKey2[kvsNoSpace[j].key] = kvsNoSpace[j].value;
+        assertEq(byKey2.url, 'https://a.com/x?tags=1,2');
+        assertEq(byKey2.tok, 'abc');
+      });
+
+      // 122. importConfigBundle validates and clamps scratchpad.notes
+      test('importConfigBundle valida scratchpad.notes y aplica límites de notas y caracteres', function () {
+        window.localStorage.removeItem('mmfformat_scratchpad_v1');
+        var badBundle = JSON.stringify({
+          prefs: { indent: '  ' },
+          scratchpad: { activeId: 'missing', notes: ['not_an_object', null, {}, { id: '' }, []] }
+        });
+        var resBad = MMF.storage.importConfigBundle(badBundle);
+        assertEq(resBad.ok, true);
+        assertEq(resBad.restoredScratchpad, false);
+        assertEq(window.localStorage.getItem('mmfformat_scratchpad_v1'), null);
+
+        var manyNotes = [];
+        for (var ni = 0; ni < 10; ni++) {
+          manyNotes.push({ id: 'n' + ni, title: 'T' + ni, content: ni === 0 ? 'X'.repeat(260000) : 'ok', lang: ni === 1 ? 'toString' : 'json' });
+        }
+        manyNotes.unshift('basura');
+        var resMix = MMF.storage.importConfigBundle(JSON.stringify({
+          prefs: { indent: '  ' },
+          scratchpad: { activeId: 'n99', wrap: 1, notes: manyNotes }
+        }));
+        assertEq(resMix.ok, true);
+        assertEq(resMix.restoredScratchpad, true);
+        var savedSp = JSON.parse(window.localStorage.getItem('mmfformat_scratchpad_v1'));
+        assertEq(savedSp.notes.length, 6);
+        assertEq(savedSp.notes[0].content.length, 250000);
+        assertEq(savedSp.notes[1].lang, 'auto');
+        assertEq(savedSp.activeId, 'n0');
+        assertEq(savedSp.wrap, true);
+      });
+
       window.__MMF_TEST_RESULTS__ = results;
 
       // Render report

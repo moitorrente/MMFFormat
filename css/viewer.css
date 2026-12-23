@@ -4308,6 +4308,8 @@ mark.mmf-mark.is-mark-active,
 }
 
 .sp-highlight {
+  width: auto;
+  height: auto;
   z-index: 1;
   overflow: hidden;
   pointer-events: none;
@@ -4357,7 +4359,12 @@ mark.mmf-mark.is-mark-active,
 .sp-highlight.is-wrapped,
 .sp-textarea.is-wrapped {
   white-space: pre-wrap;
+  overflow-wrap: break-word;
   word-break: break-word;
+}
+
+.sp-textarea.is-wrapped {
+  overflow-x: hidden;
 }
 
 /* --- Phase 2 UI/UX refinements --- */

@@ -71,9 +71,9 @@
 
     function hasHistoryErrorFlag(entry) {
       if (!entry) return false;
+      if (MMF.isBusinessAlertsEnabled && !MMF.isBusinessAlertsEnabled()) return false;
       if (entry.hasBizError) return true;
-      var txt = String(entry.content || '');
-      return /<(COD_ERROR|ERROR_CODE)>(?!0+<\/)[^<]+<\/|\b(COD_ERROR|ERROR_CODE)\s*=\s*(?!0(?:\b|$))[A-Za-z0-9]+|<(ESTADO|STATUS)>(ERROR|ERR|VOID|KO|FAIL|FAILED|NOK)<\/|\b(ESTADO|STATUS)\s*=\s*(ERROR|ERR|VOID|KO|FAIL|FAILED|NOK)\b/i.test(txt);
+      return MMF.textHasBizError ? MMF.textHasBizError(entry.content) : false;
     }
 
     function matchesFilter(entry) {

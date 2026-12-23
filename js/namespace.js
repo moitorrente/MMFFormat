@@ -157,6 +157,17 @@
     }
   };
 
+  MMF.isBusinessAlertsEnabled = function () {
+    return !!_bizAlertConfig.enabled;
+  };
+
+  MMF.textHasBizError = function (rawText) {
+    if (!_bizAlertConfig.enabled) return false;
+    var txt = String(rawText || '');
+    if (!txt) return false;
+    return /<(?:COD_ERROR|ERROR_CODE)>\s*(?!(?:0+|OK|NULL)\s*<\/)[^<\s][^<]*<\/|\b(?:COD_ERROR|ERROR_CODE)\s*=\s*(?!(?:0+|OK|NULL)(?=$|[\s,;|\}&)\]]))[A-Za-z0-9_-]+|<(?:ESTADO|STATUS)>\s*(?:ERROR|ERR|VOID|KO|FAIL|FAILED|NOK)\s*<\/|\b(?:ESTADO|STATUS)\s*=\s*(?:ERROR|ERR|VOID|KO|FAIL|FAILED|NOK)(?=$|[\s,;|\}&)\]])/i.test(txt);
+  };
+
   MMF.isBusinessErrorField = function (f) {
     if (!_bizAlertConfig.enabled) return false;
     if (!f || !f.key) return false;

@@ -17,7 +17,7 @@
     var pos = 0;
     var warnings = [];
     var hasErrors = false;
-    var numStrictRe = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+    var numStrictRe = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?(?![0-9.eE+\-A-Za-z_$])/y;
     var numLooseRe = /-?[0-9.eE+-]+/y;
 
     function addWarning(severity, code, message, localOffset, nodeId) {

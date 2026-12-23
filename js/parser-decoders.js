@@ -724,6 +724,19 @@
         if (httpRe.test(line)) {
           valEnd = valStart;
           while (valEnd < len && line.charAt(valEnd) !== ' ' && line.charAt(valEnd) !== '\t') {
+            var hc = line.charAt(valEnd);
+            if (hc === ',' || hc === ';' || hc === '|') {
+              var hPeek = valEnd + 1;
+              while (hPeek < len && (line.charAt(hPeek) === ' ' || line.charAt(hPeek) === '\t')) {
+                hPeek += 1;
+              }
+              if (hPeek >= len) break;
+              nextPairRe.lastIndex = hPeek;
+              if (nextPairRe.test(line)) {
+                stoppedAtNextPairDelim = true;
+                break;
+              }
+            }
             valEnd += 1;
           }
         } else {

@@ -1658,6 +1658,7 @@
         gutter.parentNode.classList.toggle('is-wrap-active', on);
       }
       wrapBtn.classList.toggle('is-active', on);
+      if (on && editor.scrollLeft) editor.scrollLeft = 0;
       syncHighlightBox();
       updateActiveLine();
     }
@@ -2835,6 +2836,13 @@
         syncHighlightBox();
         updateActiveLine();
       });
+      if (global.ResizeObserver) {
+        var _spResizeObs = new global.ResizeObserver(function () {
+          syncHighlightBox();
+          updateActiveLine();
+        });
+        _spResizeObs.observe(editor);
+      }
       editor.addEventListener('click', updateStatus);
       editor.addEventListener('keyup', updateStatus);
       editor.addEventListener('select', updateStatus);

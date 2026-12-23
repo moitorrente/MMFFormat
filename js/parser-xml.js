@@ -317,11 +317,25 @@
                 oPos += 1;
                 valOffset = oPos;
                 var vStart = oPos;
-                while (oPos < len && src.charAt(oPos) !== quote && src.charAt(oPos) !== '<') {
+                var hasUnescapedLt = false;
+                while (oPos < len && src.charAt(oPos) !== quote) {
+                  if (src.charAt(oPos) === '<') {
+                    var nextQ = src.indexOf(quote, oPos + 1);
+                    var between = nextQ !== -1 ? src.slice(oPos, nextQ) : '';
+                    if (nextQ !== -1 && !/^<(?:\/[A-Za-z_:]|!|\?|[A-Za-z_:][A-Za-z0-9_.:-]*(?:[\s>]|\/?>))/.test(between)) {
+                      hasUnescapedLt = true;
+                      oPos += 1;
+                      continue;
+                    }
+                    break;
+                  }
                   oPos += 1;
                 }
                 rawAttrVal = src.slice(vStart, oPos);
                 attrVal = MMF.unescapeXmlEntities(rawAttrVal);
+                if (hasUnescapedLt) {
+                  addWarning('warning', 'XML_UNESCAPED_LT', 'Carácter "<" sin escapar en atributo "' + attrName + '".', valOffset, elId);
+                }
                 if (oPos < len && src.charAt(oPos) === quote) {
                   oPos += 1;
                 } else {

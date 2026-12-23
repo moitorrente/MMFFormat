@@ -302,9 +302,37 @@
         this.saveTabs(parsed.tabs);
         restoredTabs = true;
       }
-      if (parsed.scratchpad && typeof parsed.scratchpad === 'object' && Array.isArray(parsed.scratchpad.notes) && parsed.scratchpad.notes.length > 0) {
-        if (safeSetItem(SCRATCHPAD_KEY, JSON.stringify(parsed.scratchpad))) {
-          restoredScratchpad = true;
+      if (parsed.scratchpad && typeof parsed.scratchpad === 'object' && !Array.isArray(parsed.scratchpad) && Array.isArray(parsed.scratchpad.notes)) {
+        var MAX_SP_NOTES = 6;
+        var MAX_SP_CHARS = 250000;
+        var validLangs = { auto: 1, plain: 1, json: 1, xml: 1, sql: 1, csv: 1, http: 1, kv: 1 };
+        var cleanNotes = [];
+        for (var si = 0; si < parsed.scratchpad.notes.length && cleanNotes.length < MAX_SP_NOTES; si++) {
+          var sn = parsed.scratchpad.notes[si];
+          if (!sn || typeof sn !== 'object' || Array.isArray(sn)) continue;
+          if (typeof sn.id !== 'string' || !sn.id.trim()) continue;
+          var snLang = (typeof sn.lang === 'string' && Object.prototype.hasOwnProperty.call(validLangs, sn.lang)) ? sn.lang : 'auto';
+          cleanNotes.push({
+            id: sn.id.trim().slice(0, 64),
+            title: (typeof sn.title === 'string' && sn.title.trim()) ? sn.title.trim().slice(0, 64) : ('Nota ' + (cleanNotes.length + 1)),
+            content: typeof sn.content === 'string' ? sn.content.slice(0, MAX_SP_CHARS) : '',
+            lang: snLang
+          });
+        }
+        if (cleanNotes.length > 0) {
+          var activeSpId = cleanNotes[0].id;
+          if (typeof parsed.scratchpad.activeId === 'string') {
+            var wantId = parsed.scratchpad.activeId.trim();
+            if (cleanNotes.some(function (x) { return x.id === wantId; })) activeSpId = wantId;
+          }
+          var cleanSp = {
+            notes: cleanNotes,
+            activeId: activeSpId,
+            wrap: !!parsed.scratchpad.wrap
+          };
+          if (safeSetItem(SCRATCHPAD_KEY, JSON.stringify(cleanSp))) {
+            restoredScratchpad = true;
+          }
         }
       }
       return { ok: true, prefs: clean, restoredTabs: restoredTabs, restoredScratchpad: restoredScratchpad };
