@@ -171,8 +171,126 @@
     }
   }
 
+  var BASE64_BIN_MAGIC = [
+    { prefix: 'JVBERi0', decodedKind: 'pdf', mime: 'application/pdf', ext: 'pdf', label: 'PDF' },
+    { prefix: 'iVBORw0KGgo', decodedKind: 'image', mime: 'image/png', ext: 'png', label: 'PNG' },
+    { prefix: '/9j/', decodedKind: 'image', mime: 'image/jpeg', ext: 'jpg', label: 'JPEG' },
+    { prefix: 'R0lGOD', decodedKind: 'image', mime: 'image/gif', ext: 'gif', label: 'GIF' },
+    { prefix: 'UklGR', decodedKind: 'image', mime: 'image/webp', ext: 'webp', label: 'WEBP' },
+    { prefix: 'UEsDB', decodedKind: 'zip', mime: 'application/zip', ext: 'zip', label: 'ZIP' }
+  ];
+
+  function detectBase64Binary(str) {
+    if (typeof str !== 'string') return null;
+    var trimmed = str.trim();
+    if (trimmed.length < 24) return null;
+    var dataUriMime = '';
+    var body = trimmed;
+    var mUri = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,/i.exec(trimmed);
+    if (mUri) {
+      dataUriMime = mUri[1].toLowerCase();
+      body = trimmed.slice(mUri[0].length);
+    }
+    var rawClean = body.replace(/\s+/g, '');
+    if (rawClean.length < 24 || rawClean.length > 15000000) return null;
+    if (rawClean.length % 4 === 1) return null;
+    if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(rawClean)) return null;
+
+    var meta = null;
+    for (var i = 0; i < BASE64_BIN_MAGIC.length; i++) {
+      var entry = BASE64_BIN_MAGIC[i];
+      if (rawClean.indexOf(entry.prefix) === 0) {
+        meta = entry;
+        break;
+      }
+    }
+    if (!meta && dataUriMime === 'application/pdf') {
+      meta = BASE64_BIN_MAGIC[0];
+    }
+    if (!meta) return null;
+
+    var padLen = rawClean.slice(-2) === '==' ? 2 : rawClean.slice(-1) === '=' ? 1 : 0;
+    var estimatedBytes = Math.max(0, Math.floor((rawClean.length * 3) / 4) - padLen);
+
+    return {
+      format: 'base64',
+      isBinary: true,
+      decodedKind: meta.decodedKind,
+      binaryLabel: meta.label,
+      mime: meta.mime,
+      ext: meta.ext,
+      byteLength: estimatedBytes,
+      rawBase64: rawClean,
+      raw: rawClean,
+      decodedText: ''
+    };
+  }
+
+  function base64ToBytes(rawBase64) {
+    if (typeof rawBase64 !== 'string' || !rawBase64) return null;
+    try {
+      var clean = rawBase64.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+      var mod = clean.length % 4;
+      if (mod === 2) clean += '==';
+      else if (mod === 3) clean += '=';
+      else if (mod === 1) return null;
+      var binStr = atob(clean);
+      var bytes = new Uint8Array(binStr.length);
+      for (var i = 0; i < binStr.length; i++) {
+        bytes[i] = binStr.charCodeAt(i);
+      }
+      return bytes;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function base64ToBlob(rawBase64, mime) {
+    var bytes = base64ToBytes(rawBase64);
+    if (!bytes || typeof Blob === 'undefined') return null;
+    return new Blob([bytes], { type: mime || 'application/octet-stream' });
+  }
+
+  function openBase64Binary(rawBase64, mime) {
+    var blob = base64ToBlob(rawBase64, mime);
+    if (!blob || typeof URL === 'undefined' || !URL.createObjectURL) {
+      return { ok: false, blocked: false };
+    }
+    var url = URL.createObjectURL(blob);
+    var win = null;
+    try {
+      win = global.open(url, '_blank', 'noopener');
+    } catch (e) {
+      win = null;
+    }
+    setTimeout(function () {
+      try { URL.revokeObjectURL(url); } catch (err) { /* ignore */ }
+    }, 60000);
+    return { ok: !!win, blocked: !win };
+  }
+
+  function downloadBase64Binary(rawBase64, filename, mime) {
+    var blob = base64ToBlob(rawBase64, mime);
+    if (!blob || typeof URL === 'undefined' || !URL.createObjectURL || typeof document === 'undefined') {
+      return false;
+    }
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename || 'documento.bin';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      if (a.parentNode) document.body.removeChild(a);
+      try { URL.revokeObjectURL(url); } catch (err) { /* ignore */ }
+    }, 1000);
+    return true;
+  }
+
   function detectBase64(str) {
     if (typeof str !== 'string') return null;
+    var binRes = detectBase64Binary(str);
+    if (binRes) return binRes;
     var trimmed = str.trim();
     if (trimmed.length < 16 || trimmed.length > 200000) return null;
     if (/\s/.test(trimmed)) return null;
@@ -1975,6 +2093,11 @@
     isFrameworkFrame: isFrameworkFrame,
     tryParseStackTrace: tryParseStackTrace,
     decodeUtf8FromBase64: decodeUtf8FromBase64,
+    detectBase64Binary: detectBase64Binary,
+    base64ToBytes: base64ToBytes,
+    base64ToBlob: base64ToBlob,
+    openBase64Binary: openBase64Binary,
+    downloadBase64Binary: downloadBase64Binary,
     detectBase64: detectBase64,
     tryDecodeJwt: tryDecodeJwt,
     detectEmbeddedContent: detectEmbeddedContent,

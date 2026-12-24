@@ -124,6 +124,25 @@
       }
     }
 
+    if (segments.length === 0 && MMF.decoders.detectBase64Binary) {
+      var pureB64Bin = MMF.decoders.detectBase64Binary(trimmed);
+      if (pureB64Bin) {
+        detectedFormat = 'Base64 (' + pureB64Bin.binaryLabel + ')';
+        var lcPureB64 = MMF.lineColFromOffset(text, leadingWs);
+        segments.push({
+          id: MMF.uid('b64blk'),
+          type: 'base64-binary-block',
+          key: 'documento',
+          base64Candidate: pureB64Bin,
+          rawText: trimmed,
+          startOffset: leadingWs,
+          endOffset: text.length,
+          line: lcPureB64.line,
+          col: lcPureB64.col
+        });
+      }
+    }
+
     if (segments.length === 0) {
       var pureStack = MMF.decoders.tryParseStackTrace(trimmed);
       if (pureStack) {
@@ -273,6 +292,11 @@
 
     function indexSegment(seg, parentId, depth, baseHybrid) {
       if (!seg) return;
+      if (seg.type === 'base64-binary-block') {
+        embedStats.base64Count += 1;
+        registerNode(seg, parentId, depth, '', '', baseHybrid || ('Base64 ' + (seg.base64Candidate && seg.base64Candidate.binaryLabel || '')));
+        return;
+      }
       if (seg.type === 'xml-block') {
         registerNode(seg, parentId, depth, '/', '', baseHybrid || 'XML');
         for (var i = 0; i < seg.rootNodes.length; i++) {

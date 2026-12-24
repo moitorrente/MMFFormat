@@ -1037,7 +1037,7 @@ body.is-resizing .pane-right {
   letter-spacing: 0;
   font-weight: 500;
   position: relative;
-  z-index: 20;
+  z-index: 100;
 }
 
 .viewer-toolbar-actions {

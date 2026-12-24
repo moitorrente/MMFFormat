@@ -95,7 +95,6 @@
               <button type="button" id="btn-empty-paste" class="btn btn-xs">Pegar</button>
               <button type="button" id="btn-empty-open" class="btn btn-xs">Abrir archivo</button>
             </div>
-            <span class="input-empty-hint">o pulsa Ctrl+V / arrastra un archivo</span>
           </div>
         </div>
         <div class="input-footer">
@@ -332,7 +331,6 @@
           <div class="diff-inputs-bar">
             <div class="diff-inputs-meta-left">
               <span class="diff-inputs-label">Entradas</span>
-              <span class="diff-inputs-hint">Pega, arrastra archivos o elige una pestaña / historial</span>
             </div>
             <div class="diff-inputs-actions">
               <button type="button" id="btn-diff-swap" class="btn btn-xs" title="Intercambiar Traza A y Traza B">A ↔ B</button>
@@ -553,7 +551,6 @@
             <div class="settings-section-head">
               <div>
                 <h3 class="settings-section-title">Apariencia</h3>
-                <p class="settings-section-desc">Personaliza tema, color de acento, tipografía y elementos visuales del visor.</p>
               </div>
               <button type="button" class="btn btn-xs js-reset-section" data-reset-group="appearance">Restablecer sección</button>
             </div>
@@ -575,7 +572,6 @@
               <div class="settings-row" data-pref-key="theme" data-keywords="dark light auto tema oscuro claro">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Tema de interfaz</span>
-                  <span class="settings-row-desc">Elige Oscuro, Claro o seguir la preferencia del sistema.</span>
                 </div>
                 <div class="settings-seg" id="set-theme-seg">
                   <button type="button" class="settings-seg-btn" data-val="auto">Auto</button>
@@ -586,7 +582,6 @@
               <div class="settings-row" data-pref-key="accentColor" data-keywords="accent color acento paleta">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Color de acento</span>
-                  <span class="settings-row-desc">Aplica a pestañas activas, foco, interruptores y botones seleccionados.</span>
                 </div>
                 <div class="settings-swatches" id="set-accent-swatches">
                   <button type="button" class="settings-swatch" data-accent-val="blue" title="Azul" aria-label="Azul"></button>
@@ -600,7 +595,6 @@
               <div class="settings-row" data-pref-key="syntaxTheme" data-keywords="syntax sintaxis esquema color theme">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Esquema de sintaxis</span>
-                  <span class="settings-row-desc">Sincronizado con el selector de la barra inferior.</span>
                 </div>
                 <select id="set-syntax" class="select select-sm settings-select">
                   <option value="default">Default</option>
@@ -618,7 +612,6 @@
               <div class="settings-row" data-pref-key="codeFont" data-keywords="font fuente tipografia monospace consolas fira">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Tipografía de código</span>
-                  <span class="settings-row-desc">Fuente monoespaciada local para el visor, entrada y comparador.</span>
                 </div>
                 <select id="set-code-font" class="select select-sm settings-select">
                   <option value="system">Sistema (Cascadia)</option>
@@ -630,7 +623,6 @@
               <div class="settings-row" data-pref-key="fontSize" data-keywords="font size tamaño fuente px zoom">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Tamaño de fuente</span>
-                  <span class="settings-row-desc">Rango de 10 px a 20 px en el visor formateado.</span>
                 </div>
                 <div class="settings-row-control">
                   <button type="button" id="set-font-dec" class="btn btn-xs">A-</button>
@@ -641,7 +633,6 @@
               <div class="settings-row" data-pref-key="uiScale" data-keywords="scale escala zoom interfaz ui size">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Tamaño de la interfaz</span>
-                  <span class="settings-row-desc">Escala general de barras, paneles, botones y tablas (80% – 130%).</span>
                 </div>
                 <div class="settings-row-control">
                   <button type="button" id="set-scale-dec" class="btn btn-xs" title="Reducir interfaz (-5%)">−</button>
@@ -652,7 +643,6 @@
               <div class="settings-row" data-pref-key="lineHeight" data-keywords="line height interlineado compacto amplio">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Interlineado</span>
-                  <span class="settings-row-desc">Separación vertical entre líneas de la traza.</span>
                 </div>
                 <div class="settings-seg" id="set-lh-seg">
                   <button type="button" class="settings-seg-btn" data-val="compact">Compacto</button>
@@ -663,7 +653,6 @@
               <div class="settings-row" data-pref-key="uiDensity" data-keywords="density densidad compacta normal">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Densidad de interfaz</span>
-                  <span class="settings-row-desc">Reduce márgenes y alturas de fila para pantallas pequeñas.</span>
                 </div>
                 <div class="settings-seg" id="set-density-seg">
                   <button type="button" class="settings-seg-btn" data-val="normal">Normal</button>
@@ -676,35 +665,30 @@
               <div class="settings-row" data-pref-key="showLineNumbers" data-keywords="line numbers numeros linea gutter">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Números de línea</span>
-                  <span class="settings-row-desc">Muestra el margen izquierdo numerado en el visor.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-show-ln"></label>
               </div>
               <div class="settings-row" data-pref-key="showScopeGuides" data-keywords="guides guias sangrado indent">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Guías de sangrado</span>
-                  <span class="settings-row-desc">Dibuja líneas verticales en bloques anidados XML y JSON.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-show-guides"></label>
               </div>
               <div class="settings-row" data-pref-key="highlightActiveLine" data-keywords="highlight linea activa cursor">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Resaltar línea bajo el cursor</span>
-                  <span class="settings-row-desc">Facilita seguir una fila larga en trazas anchas.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-hl-line"></label>
               </div>
               <div class="settings-row" data-pref-key="reducedMotion" data-keywords="motion animaciones transiciones">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Reducir animaciones</span>
-                  <span class="settings-row-desc">Desactiva transiciones y fundidos para respuesta instantánea.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-reduced-motion"></label>
               </div>
               <div class="settings-row" data-pref-key="showScratchpadButton" data-keywords="editor scratchpad boton barra superior alt+n">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Mostrar botón Editor en la barra superior</span>
-                  <span class="settings-row-desc">Añade el acceso directo al Editor de texto técnico en la cabecera (siempre accesible con Alt+N o Ctrl+K).</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-show-scratchpad"></label>
               </div>
@@ -716,7 +700,6 @@
             <div class="settings-section-head">
               <div>
                 <h3 class="settings-section-title">Entrada y pestañas</h3>
-                <p class="settings-section-desc">Comportamiento al pegar trazas, abrir archivos y gestionar pestañas.</p>
               </div>
               <button type="button" class="btn btn-xs js-reset-section" data-reset-group="workflow">Restablecer sección</button>
             </div>
@@ -724,7 +707,6 @@
               <div class="settings-row" data-pref-key="indent" data-keywords="indent sangria espacios tab">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Sangría por defecto</span>
-                  <span class="settings-row-desc">Espacios o tabulador usados al formatear trazas y en el comparador.</span>
                 </div>
                 <select id="set-indent" class="select select-sm settings-select">
                   <option value="2">2 espacios</option>
@@ -737,42 +719,36 @@
               <div class="settings-row" data-pref-key="wordWrap" data-keywords="wrap ajuste linea visor">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Ajuste de línea (Wrap) en el visor</span>
-                  <span class="settings-row-desc">Sincronizado con el botón Wrap del visor formateado.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-viewer-wrap"></label>
               </div>
               <div class="settings-row" data-pref-key="inputWrap" data-keywords="wrap ajuste linea entrada input">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Ajuste de línea (Wrap) en entrada</span>
-                  <span class="settings-row-desc">Evita el scroll horizontal dentro del editor de entrada.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-input-wrap"></label>
               </div>
               <div class="settings-row" data-pref-key="autoCollapseOnPaste" data-keywords="plegar entrada pegar auto collapse">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Auto-plegar entrada al pegar</span>
-                  <span class="settings-row-desc">Oculta el panel izquierdo al pegar para dar más espacio al visor.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-auto-collapse"></label>
               </div>
               <div class="settings-row" data-pref-key="pasteInNewTab" data-keywords="pegar pestana nueva tab paste">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Pegar en pestaña nueva</span>
-                  <span class="settings-row-desc">Al pegar o abrir archivo en una pestaña con contenido, crea otra automáticamente.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-paste-new-tab"></label>
               </div>
               <div class="settings-row" data-pref-key="detectSuspiciousChars" data-keywords="caracteres sospechosos mojibake bom nbsp">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Detectar caracteres sospechosos</span>
-                  <span class="settings-row-desc">Muestra una sugerencia automática si detecta mojibake o comillas tipográficas.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-detect-chars"></label>
               </div>
               <div class="settings-row" data-pref-key="initialFoldDepth" data-keywords="fold plegar nivel colapsar depth">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Nivel de plegado inicial</span>
-                  <span class="settings-row-desc">Aplica al cargar una traza nueva en el visor.</span>
                 </div>
                 <select id="set-initial-fold" class="select select-sm settings-select">
                   <option value="all">Todo expandido</option>
@@ -783,14 +759,12 @@
               <div class="settings-row" data-pref-key="highlightSelectionOccurrences" data-keywords="highlight seleccion ocurrencias f3 buscar">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Resaltar ocurrencias al seleccionar texto</span>
-                  <span class="settings-row-desc">Marca otras coincidencias y habilita F3 / Shift+F3 en el visor.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-hl-sel-occ"></label>
               </div>
               <div class="settings-row" data-pref-key="dblClickCopyValue" data-keywords="doble clic copiar seleccionar valor dblclick">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Doble clic en valores</span>
-                  <span class="settings-row-desc">Copia el valor limpio o deja la selección nativa del navegador.</span>
                 </div>
                 <div class="settings-seg" id="set-dblclick-seg">
                   <button type="button" class="settings-seg-btn" data-val="copy">Copiar</button>
@@ -800,7 +774,6 @@
               <div class="settings-row" data-pref-key="restoreTabsOnLoad" data-keywords="restore restaurar pestanas tabs sesion">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Restaurar pestañas al abrir</span>
-                  <span class="settings-row-desc">Vuelve a cargar las pestañas abiertas de la sesión anterior.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-restore-tabs"></label>
               </div>
@@ -810,19 +783,16 @@
           <!-- Formatos -->
           <section class="settings-section" data-set-panel="formats">
             <h3 class="settings-section-title">Formatos (XML, CSV y SQL)</h3>
-            <p class="settings-section-desc">Opciones iniciales de visualización al abrir una nueva traza.</p>
             <div class="settings-group">
               <div class="settings-row" data-pref-key="hideXmlAttrs" data-keywords="xml atributos sin @ ocultar">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Ocultar atributos XML (Sin @)</span>
-                  <span class="settings-row-desc">Sincronizado con el botón Sin @ en trazas XML.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-hide-xml-attrs"></label>
               </div>
               <div class="settings-row" data-pref-key="csvDefaultView" data-keywords="csv vista inicial texto tabla">
                 <div class="settings-row-info">
                   <span class="settings-row-title">CSV: vista inicial</span>
-                  <span class="settings-row-desc">Abrir bloques CSV y de ancho fijo en Texto o Tabla interactiva.</span>
                 </div>
                 <div class="settings-seg" id="set-csv-view-seg">
                   <button type="button" class="settings-seg-btn" data-val="text">Texto</button>
@@ -832,14 +802,12 @@
               <div class="settings-row" data-pref-key="csvDefaultAlign" data-keywords="csv alinear columnas texto">
                 <div class="settings-row-info">
                   <span class="settings-row-title">CSV: alinear columnas por defecto</span>
-                  <span class="settings-row-desc">Mantiene los separadores alineados en la vista de texto CSV.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-csv-align"></label>
               </div>
               <div class="settings-row" data-pref-key="csvDefaultHeader" data-keywords="csv cabecera header auto">
                 <div class="settings-row-info">
                   <span class="settings-row-title">CSV: cabecera por defecto</span>
-                  <span class="settings-row-desc">Se puede anular manualmente en cada bloque CSV.</span>
                 </div>
                 <div class="settings-seg" id="set-csv-header-seg">
                   <button type="button" class="settings-seg-btn" data-val="auto">Auto</button>
@@ -850,7 +818,6 @@
               <div class="settings-row" data-pref-key="csvDefaultDelimiter" data-keywords="csv delimiter separador coma punto y coma tab pipe">
                 <div class="settings-row-info">
                   <span class="settings-row-title">CSV: delimitador preferido</span>
-                  <span class="settings-row-desc">Usado al interpretar bloques CSV cuando no hay override manual.</span>
                 </div>
                 <select id="set-csv-delim" class="select select-sm settings-select">
                   <option value="auto">Auto</option>
@@ -863,38 +830,32 @@
               <div class="settings-row" data-pref-key="sqlShowValuesDefault" data-keywords="sql parametros valores">
                 <div class="settings-row-info">
                   <span class="settings-row-title">SQL: mostrar valores sustituidos</span>
-                  <span class="settings-row-desc">Incrusta los parámetros capturados en lugar de los placeholders ?.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-sql-values"></label>
               </div>
             </div>
 
             <h3 class="settings-section-title" style="margin-top:18px;">Análisis y Alertas de negocio</h3>
-            <p class="settings-section-desc">Detección automática de errores en el panel Campos y en el indicador de pestañas.</p>
             <div class="settings-group">
               <div class="settings-row" data-pref-key="bizAlertsEnabled" data-keywords="alertas error negocio alerts cod_error estado">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Alertas de negocio automáticas</span>
-                  <span class="settings-row-desc">Marca campos como COD_ERROR, ESTADO o TXT_ERROR en Campos y pestañas.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-biz-alerts"></label>
               </div>
               <div class="settings-row is-stacked" data-pref-key="bizAlertCustomRules" data-keywords="alertas reglas error custom sqlcode cod_retorno">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Reglas extra de alertas</span>
-                  <span class="settings-row-desc">Separadas por coma: CLAVE (si no es 0/OK/TRUE) o CLAVE=VALOR exacto.</span>
                 </div>
                 <input type="text" id="set-biz-alert-rules" class="input input-sm settings-text-input" placeholder="COD_RETORNO, RC, SQLCODE, ESTADO=KO">
               </div>
             </div>
 
             <h3 class="settings-section-title" style="margin-top:18px;">Editor técnico (Alt+N)</h3>
-            <p class="settings-section-desc">Preferencias iniciales para notas nuevas y apertura del Editor.</p>
             <div class="settings-group">
               <div class="settings-row" data-pref-key="scratchpadDefaultLang" data-keywords="editor scratchpad lenguaje formato nota">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Lenguaje por defecto en notas nuevas</span>
-                  <span class="settings-row-desc">No modifica el lenguaje de las notas que ya tienen contenido.</span>
                 </div>
                 <select id="set-sp-lang" class="select select-sm settings-select">
                   <option value="auto">Auto</option>
@@ -908,14 +869,12 @@
               <div class="settings-row" data-pref-key="scratchpadDefaultWrap" data-keywords="editor scratchpad wrap ajuste linea">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Ajuste de línea (Wrap) inicial</span>
-                  <span class="settings-row-desc">Aplica al abrir el Editor por primera vez en la sesión.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-sp-wrap"></label>
               </div>
               <div class="settings-row" data-pref-key="scratchpadDefaultWide" data-keywords="editor scratchpad ancho pantalla completa wide">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Ancho inicial al abrir</span>
-                  <span class="settings-row-desc">Abre el Editor en tamaño normal o pantalla completa.</span>
                 </div>
                 <div class="settings-seg" id="set-sp-wide-seg">
                   <button type="button" class="settings-seg-btn" data-val="normal">Normal</button>
@@ -930,7 +889,6 @@
             <div class="settings-section-head">
               <div>
                 <h3 class="settings-section-title">Comparador (Diff)</h3>
-                <p class="settings-section-desc">Reglas predeterminadas que se aplican al abrir el comparador o pulsar Restablecer.</p>
               </div>
               <button type="button" class="btn btn-xs js-reset-section" data-reset-group="diff">Restablecer sección</button>
             </div>
@@ -938,7 +896,6 @@
               <div class="settings-row" data-pref-key="diffDefaultView" data-keywords="diff comparador vista defecto lado unificado campos">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Vista por defecto</span>
-                  <span class="settings-row-desc">Modo inicial del comparador al abrirlo.</span>
                 </div>
                 <div class="settings-seg" id="set-diff-view-seg">
                   <button type="button" class="settings-seg-btn" data-val="lines">Lado a lado</button>
@@ -949,49 +906,42 @@
               <div class="settings-row" data-pref-key="diffSmartMatch" data-keywords="diff emparejar listas clave id sku">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Emparejar listas por clave</span>
-                  <span class="settings-row-desc">Identifica elementos repetidos por id, sku, code, clave, etc.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-diff-smart"></label>
               </div>
               <div class="settings-row" data-pref-key="diffIgnoreTimestamps" data-keywords="diff ignorar fechas timestamps iso">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Ignorar fechas / timestamps</span>
-                  <span class="settings-row-desc">Omite marcas de tiempo ISO al detectar diferencias.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-diff-ts"></label>
               </div>
               <div class="settings-row" data-pref-key="diffIgnoreUuids" data-keywords="diff ignorar uuids">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Ignorar UUIDs</span>
-                  <span class="settings-row-desc">Omite identificadores aleatorios tipo UUID v4.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-diff-uuid"></label>
               </div>
               <div class="settings-row" data-pref-key="diffIgnoreXmlAttrs" data-keywords="diff ignorar atributos xml @">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Ignorar atributos XML (@)</span>
-                  <span class="settings-row-desc">Compara únicamente etiquetas y valores de texto.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-diff-xml-attrs"></label>
               </div>
               <div class="settings-row" data-pref-key="diffIgnoreXmlNs" data-keywords="diff ignorar namespaces xml xmlns">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Ignorar namespaces XML (ns:)</span>
-                  <span class="settings-row-desc">Elimina prefijos y declaraciones xmlns al comparar.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-diff-xml-ns"></label>
               </div>
               <div class="settings-row is-stacked" data-pref-key="diffIgnoreFields" data-keywords="diff ignorar campos">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Campos a ignorar siempre</span>
-                  <span class="settings-row-desc">Separados por coma (aplicable tanto en Líneas como en Por campos).</span>
                 </div>
                 <input type="text" id="set-diff-fields" class="input input-sm settings-text-input" placeholder="timestamp, traceId, correlationId...">
               </div>
               <div class="settings-row is-stacked" data-pref-key="diffIgnoreRegex" data-keywords="diff regex ignorar patron">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Patrón Regex a ignorar</span>
-                  <span class="settings-row-desc">Expresión regular opcional aplicada antes de comparar.</span>
                 </div>
                 <input type="text" id="set-diff-regex" class="input input-sm settings-text-input" placeholder="ej. \bTRX-\d+\b">
                 <span id="set-diff-regex-err" class="settings-field-error" hidden></span>
@@ -1004,7 +954,6 @@
             <div class="settings-section-head">
               <div>
                 <h3 class="settings-section-title">Rendimiento y privacidad</h3>
-                <p class="settings-section-desc">Controla el historial local, el umbral de trazas grandes y el anonimizador.</p>
               </div>
               <button type="button" class="btn btn-xs js-reset-section" data-reset-group="data">Restablecer sección</button>
             </div>
@@ -1012,14 +961,12 @@
               <div class="settings-row" data-pref-key="autoSaveHistory" data-keywords="historial automatico guardar">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Guardar historial automáticamente</span>
-                  <span class="settings-row-desc">Guarda las trazas procesadas en el almacenamiento local del navegador.</span>
                 </div>
                 <label class="settings-switch"><input type="checkbox" id="set-auto-history"></label>
               </div>
               <div class="settings-row" data-pref-key="maxHistoryItems" data-keywords="historial limite entradas max">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Límite de entradas en historial</span>
-                  <span class="settings-row-desc">Las entradas fijadas con estrella se conservan al rotar.</span>
                 </div>
                 <select id="set-max-history" class="select select-sm settings-select">
                   <option value="20">20 entradas</option>
@@ -1030,7 +977,6 @@
               <div class="settings-row" data-pref-key="largeTraceThreshold" data-keywords="modo ligero umbral rendimiento large trace">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Umbral de Modo ligero</span>
-                  <span class="settings-row-desc">Activa la paginación rápida para evitar bloqueos con ficheros muy grandes.</span>
                 </div>
                 <select id="set-large-threshold" class="select select-sm settings-select">
                   <option value="512kb">512 KB / 8.000 lín.</option>
@@ -1042,7 +988,6 @@
               <div class="settings-row is-stacked" data-pref-key="anonymizeCustomFields" data-keywords="anonimizar privacidad campos sensibles extra">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Campos sensibles extra para Anonimizar</span>
-                  <span class="settings-row-desc">Se suman a JWT, Authorization, passwords, emails, IBAN y tarjetas al copiar anonimizado.</span>
                 </div>
                 <input type="text" id="set-anon-fields" class="input input-sm settings-text-input" placeholder="dni, nif, cuenta, telefono...">
               </div>
@@ -1052,12 +997,10 @@
           <!-- Datos y copia -->
           <section class="settings-section" data-set-panel="data">
             <h3 class="settings-section-title">Datos y copia de seguridad</h3>
-            <p class="settings-section-desc">Gestiona campos fijados, exporta tus ajustes para otro equipo o restablece todo.</p>
             <div class="settings-group">
               <div class="settings-row is-stacked">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Campos fijados (Watch)</span>
-                  <span class="settings-row-desc">Campos que aparecen siempre arriba en el panel Campos.</span>
                 </div>
                 <div id="set-watched-list" class="settings-watched-list"></div>
                 <div class="settings-actions-row">
@@ -1067,7 +1010,6 @@
               <div class="settings-row is-stacked" data-keywords="backup export import exportar importar sesion json pestanas notas">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Exportar / Importar configuración</span>
-                  <span class="settings-row-desc">Guarda o restaura todas tus preferencias y campos fijados en un archivo JSON.</span>
                 </div>
                 <label class="chk-pill settings-export-chk"><input type="checkbox" id="set-export-include-session"> Incluir pestañas abiertas y notas del Editor</label>
                 <div class="settings-actions-row">
@@ -1082,7 +1024,6 @@
               <div class="settings-row">
                 <div class="settings-row-info">
                   <span class="settings-row-title">Mantenimiento local</span>
-                  <span class="settings-row-desc">Restaura los valores de fábrica o limpia el historial guardado.</span>
                   <span id="set-storage-usage" class="settings-storage-meter">Uso local: calculando…</span>
                   <span id="set-storage-breakdown" class="settings-storage-breakdown"></span>
                 </div>
@@ -1196,6 +1137,7 @@
                 <button type="button" class="dropdown-item" data-sp-op="affix"><span>Prefijo / Sufijo…</span><span class="sp-menu-hint">pre+x+suf</span></button>
                 <button type="button" class="dropdown-item" data-sp-op="join"><span>Unir líneas…</span><span class="sp-menu-hint">a, b, c</span></button>
                 <button type="button" class="dropdown-item" data-sp-op="sql-in"><span>Convertir a SQL IN</span><span class="sp-menu-hint">'a', 'b'</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="template"><span>Plantilla por columnas…</span><span class="sp-menu-hint">{{1}} {{2}}</span></button>
                 <button type="button" class="dropdown-item" data-sp-op="split"><span>Dividir en líneas…</span><span class="sp-menu-hint">a,b → ↵</span></button>
               </div>
             </div>
@@ -1214,6 +1156,8 @@
               <div id="sp-codec-menu" class="dropdown-menu sp-menu" role="menu">
                 <button type="button" class="dropdown-item" data-sp-op="b64-enc"><span>Codificar Base64</span><span class="sp-menu-hint">→ YWJj</span></button>
                 <button type="button" class="dropdown-item" data-sp-op="b64-dec"><span>Decodificar Base64</span><span class="sp-menu-hint">YWJj →</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="b64-open-bin"><span>Abrir PDF/imagen (Base64)</span><span class="sp-menu-hint">↗</span></button>
+                <button type="button" class="dropdown-item" data-sp-op="b64-dl-bin"><span>Descargar archivo (Base64)</span><span class="sp-menu-hint">.pdf</span></button>
                 <div class="dropdown-sep"></div>
                 <button type="button" class="dropdown-item" data-sp-op="url-enc"><span>Codificar URL</span><span class="sp-menu-hint">%20</span></button>
                 <button type="button" class="dropdown-item" data-sp-op="url-dec"><span>Decodificar URL</span><span class="sp-menu-hint">%20 →</span></button>
@@ -1292,7 +1236,8 @@
           <button type="button" id="sp-status-valid" class="sp-status-valid" hidden></button>
           <button type="button" id="sp-status-suggest" class="sp-status-suggest" hidden></button>
           <span class="toolbar-spacer"></span>
-          <span class="sp-status-hint">Ctrl+K acciones · Ctrl+F buscar · Ctrl+G línea · Ctrl+/ comentar · Alt+Shift+F formatear</span>
+          <button type="button" id="sp-status-ws" class="sp-status-lang sp-status-ws" title="Mostrar caracteres invisibles (espacios, tabs, saltos de línea)" aria-pressed="false">¶</button>
+          <button type="button" id="sp-status-eol" class="sp-status-lang sp-status-eol" title="Final de línea (clic para convertir entre LF y CRLF)">LF</button>
         </div>
       </div>
     </div>

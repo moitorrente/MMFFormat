@@ -25,6 +25,44 @@
     var _fieldsRenderLimit = FIELDS_RENDER_STEP;
     var _lastFieldsKey = '';
     var _warningsExpanded = false;
+    var _previewedBinIds = {};
+    var _previewBlobUrls = {};
+
+    function revokeBinPreviewUrl(nodeId) {
+      var u = _previewBlobUrls[nodeId];
+      if (u && typeof URL !== 'undefined' && URL.revokeObjectURL) {
+        try { URL.revokeObjectURL(u); } catch (e) { /* ignore */ }
+      }
+      delete _previewBlobUrls[nodeId];
+    }
+
+    function clearAllBinPreviews() {
+      var keys = Object.keys(_previewBlobUrls);
+      for (var i = 0; i < keys.length; i++) revokeBinPreviewUrl(keys[i]);
+      _previewedBinIds = {};
+    }
+
+    function collectBinaryNodes(ast) {
+      var out = [];
+      if (!ast || !ast.nodeMap) return out;
+      var ids = Object.keys(ast.nodeMap);
+      for (var i = 0; i < ids.length; i++) {
+        var n = ast.nodeMap[ids[i]];
+        if (n && n.base64Candidate && n.base64Candidate.isBinary) {
+          out.push(n);
+        }
+      }
+      return out;
+    }
+
+    function buildBinFilename(node, info) {
+      var rawName = (node && (node.name || node.key)) || 'documento';
+      var base = String(rawName).replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || 'documento';
+      var ext = (info && info.ext) ? String(info.ext).toLowerCase() : 'bin';
+      var suffix = '.' + ext;
+      if (base.toLowerCase().slice(-suffix.length) !== suffix) base += suffix;
+      return base;
+    }
 
     function normWatchKey(key) {
       return String(key || '').trim().toLowerCase();
@@ -105,6 +143,7 @@
     }
 
     function updateData(traceAst, analysis, viewFilter) {
+      clearAllBinPreviews();
       _traceAst = traceAst;
       _analysis = analysis;
       if (viewFilter !== undefined) {
@@ -325,6 +364,7 @@
     }
 
     function renderLargeTraceNotice(info, onForceFull) {
+      clearAllBinPreviews();
       _traceAst = null;
       _analysis = null;
       _selectedNode = null;
@@ -980,8 +1020,9 @@
       }
 
       var ext = _analysis.extracted;
+      var binNodes = collectBinaryNodes(_traceAst);
       var totalExt =
-        ext.errors.length + ext.timestamps.length + ext.ids.length + ext.network.length + ext.tokens.length;
+        ext.errors.length + ext.timestamps.length + ext.ids.length + ext.network.length + ext.tokens.length + binNodes.length;
       updateTabBadge('extractor', _analysis.datasets.length > 0 ? String(_analysis.datasets.length) + 'T' : totalExt > 0 ? String(totalExt) : '');
 
       var groupsSpec = [
@@ -1012,6 +1053,9 @@
       }
 
       var html = summaryHtml;
+      if (binNodes.length > 0) {
+        html += renderBinaryAttachmentsGroup(binNodes);
+      }
       for (var gi = 0; gi < groupsSpec.length; gi++) {
         var gs = groupsSpec[gi];
         html += renderExtractedGroup(gs.key, gs.title, gs.items, gs.badgeCls);
@@ -1089,7 +1133,108 @@
       );
     }
 
+    function renderBinaryAttachmentsGroup(binNodes) {
+      var isCol = !!_collapsedGroups.binaries;
+      var itemsHtml = binNodes.map(function (node) {
+        var info = node.base64Candidate;
+        var label = (node.name || node.key || 'documento');
+        var sizeStr = MMF.formatBytes ? MMF.formatBytes(info.byteLength || 0) : ((info.byteLength || 0) + ' B');
+        var canPreview = info.decodedKind === 'pdf' || info.decodedKind === 'image';
+        var isPrev = canPreview && !!_previewedBinIds[node.id];
+        var previewHtml = '';
+        if (isPrev) {
+          if (info.decodedKind === 'image') {
+            previewHtml =
+              '<div class="ext-bin-preview">' +
+              '<img class="ext-bin-img" src="data:' + MMF.escapeHtml(info.mime) + ';base64,' + MMF.escapeHtml(info.rawBase64 || info.raw) + '" alt="Vista previa ' + MMF.escapeHtml(label) + '">' +
+              '</div>';
+          } else if (info.decodedKind === 'pdf') {
+            var bUrl = _previewBlobUrls[node.id];
+            if (!bUrl && MMF.decoders && MMF.decoders.base64ToBlob && typeof URL !== 'undefined' && URL.createObjectURL) {
+              var blob = MMF.decoders.base64ToBlob(info.rawBase64 || info.raw, info.mime);
+              if (blob) {
+                bUrl = URL.createObjectURL(blob);
+                _previewBlobUrls[node.id] = bUrl;
+              }
+            }
+            previewHtml = bUrl
+              ? '<div class="ext-bin-preview"><iframe class="ext-bin-pdf" src="' + MMF.escapeHtml(bUrl) + '" title="Vista previa PDF"></iframe></div>'
+              : '<div class="ext-bin-preview ext-bin-err">No se pudo generar la vista previa; usa Abrir o Descargar.</div>';
+          }
+        }
+        return (
+          '<div class="ext-bin-card" data-node-id="' + MMF.escapeHtml(node.id) + '">' +
+          '<div class="ext-bin-head">' +
+          '<button type="button" class="ext-bin-title js-jump-node" data-node-id="' + MMF.escapeHtml(node.id) + '" title="Ir al nodo en el visor">' +
+          '<span class="mmf-inline-badge badge-fmt-base64">' + MMF.escapeHtml(info.binaryLabel || 'BIN') + '</span> ' +
+          '<span class="ext-bin-name">' + MMF.escapeHtml(label) + '</span>' +
+          '<span class="ext-bin-size">' + MMF.escapeHtml(sizeStr) + '</span>' +
+          '</button>' +
+          '<div class="ext-bin-actions">' +
+          (canPreview ? '<button type="button" class="mmf-mini-btn js-ext-bin-preview" data-node-id="' + MMF.escapeHtml(node.id) + '">' + (isPrev ? 'Ocultar' : 'Preview') + '</button>' : '') +
+          (canPreview ? '<button type="button" class="mmf-mini-btn js-ext-bin-open" data-node-id="' + MMF.escapeHtml(node.id) + '" title="Abrir en nueva pestaña">Abrir</button>' : '') +
+          '<button type="button" class="mmf-mini-btn js-ext-bin-dl" data-node-id="' + MMF.escapeHtml(node.id) + '" title="Descargar .' + MMF.escapeHtml(info.ext || 'bin') + '">.' + MMF.escapeHtml(info.ext || 'bin') + '</button>' +
+          '</div>' +
+          '</div>' +
+          previewHtml +
+          '</div>'
+        );
+      }).join('');
+      return (
+        '<div class="panel-section ext-group' + (isCol ? ' is-collapsed' : '') + '" data-group="binaries">' +
+        '<button type="button" class="ext-group-head js-ext-toggle" data-group="binaries" aria-expanded="' + (!isCol ? 'true' : 'false') + '">' +
+        '<span class="ext-group-chevron" aria-hidden="true">' + MMF.icons.chevron + '</span>' +
+        '<span class="ext-group-title">Adjuntos / Binarios</span>' +
+        '<span class="ext-group-count">' + binNodes.length + '</span>' +
+        '</button>' +
+        '<div class="item-list ext-bin-list">' + itemsHtml + '</div></div>'
+      );
+    }
+
     function bindExtractorEvents(pane) {
+      var prevBtns = pane.querySelectorAll('.js-ext-bin-preview');
+      for (var bp = 0; bp < prevBtns.length; bp++) {
+        prevBtns[bp].addEventListener('click', function () {
+          var id = this.getAttribute('data-node-id');
+          if (_previewedBinIds[id]) {
+            delete _previewedBinIds[id];
+            revokeBinPreviewUrl(id);
+          } else {
+            _previewedBinIds[id] = true;
+          }
+          renderExtractorPane();
+        });
+      }
+
+      var openBtns = pane.querySelectorAll('.js-ext-bin-open');
+      for (var bo = 0; bo < openBtns.length; bo++) {
+        openBtns[bo].addEventListener('click', function () {
+          var id = this.getAttribute('data-node-id');
+          var n = _traceAst && _traceAst.nodeMap[id];
+          if (n && n.base64Candidate && MMF.decoders && MMF.decoders.openBase64Binary) {
+            var res = MMF.decoders.openBase64Binary(n.base64Candidate.rawBase64 || n.base64Candidate.raw, n.base64Candidate.mime);
+            if (_callbacks.onToast) {
+              if (res && res.ok) _callbacks.onToast((n.base64Candidate.binaryLabel || 'Archivo') + ' abierto en nueva pestaña');
+              else if (res && res.blocked) _callbacks.onToast('Ventana emergente bloqueada; usa Descargar');
+              else _callbacks.onToast('No se pudo abrir el binario Base64');
+            }
+          }
+        });
+      }
+
+      var dlBtns = pane.querySelectorAll('.js-ext-bin-dl');
+      for (var bd = 0; bd < dlBtns.length; bd++) {
+        dlBtns[bd].addEventListener('click', function () {
+          var id = this.getAttribute('data-node-id');
+          var n = _traceAst && _traceAst.nodeMap[id];
+          if (n && n.base64Candidate && MMF.decoders && MMF.decoders.downloadBase64Binary) {
+            var fn = buildBinFilename(n, n.base64Candidate);
+            var ok = MMF.decoders.downloadBase64Binary(n.base64Candidate.rawBase64 || n.base64Candidate.raw, fn, n.base64Candidate.mime);
+            if (_callbacks.onToast) _callbacks.onToast(ok ? ('Descargado ' + fn) : 'No se pudo descargar el archivo');
+          }
+        });
+      }
+
       var toggleAllBtn = pane.querySelector('#mmf-ext-toggle-all');
       if (toggleAllBtn) {
         toggleAllBtn.addEventListener('click', function () {

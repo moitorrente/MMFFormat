@@ -98,7 +98,6 @@
           '<div class="viewer-empty-hero">' +
           '<div class="viewer-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6M14 5l-4 14"/></svg></div>' +
           '<div class="viewer-empty-hero-title">Listo para analizar trazas</div>' +
-          '<div class="viewer-empty-hero-sub">Pega o arrastra XML, JSON, NDJSON, CSV, SQL, HTTP o logs mixtos</div>' +
           '<div class="viewer-empty-hero-actions">' +
           '<button type="button" class="btn btn-sm btn-primary js-hero-paste">Pegar (Ctrl+V)</button>' +
           '<button type="button" class="btn btn-sm js-hero-open">Abrir archivo</button>' +
@@ -113,7 +112,6 @@
           '<span class="hero-fmt-pill">HTTP/Log</span>' +
           '<span class="hero-fmt-pill">Base64</span>' +
           '</div>' +
-          '<div class="viewer-empty-hero-hints"><kbd>Ctrl+K</kbd> comandos · <kbd>?</kbd> atajos · <kbd>Ctrl+B</kbd> entrada</div>' +
           '</div>';
         var hp = container.querySelector('.js-hero-paste');
         if (hp) hp.addEventListener('click', function () { var b = document.getElementById('btn-empty-paste'); if (b) b.click(); });
@@ -359,6 +357,24 @@
       }
       if (seg.type === 'stacktrace-block') {
         return renderStackTraceSegment(seg, depth);
+      }
+      if (seg.type === 'base64-binary-block' && seg.base64Candidate) {
+        var rawB64Seg = seg.rawText || seg.base64Candidate.rawBase64 || '';
+        var dispB64Seg = rawB64Seg.length > 240
+          ? (rawB64Seg.slice(0, 96) + '… (+' + (rawB64Seg.length - 96) + ' car.)')
+          : rawB64Seg;
+        return (
+          '<div class="mmf-segment mmf-node" data-node-id="' + seg.id + '">' +
+          renderBase64Widget(seg, depth) +
+          makeLine(
+            'mmf-selectable',
+            'data-node-id="' + seg.id + '" data-depth="' + depth + '"',
+            depth,
+            '<span class="mmf-toggle-spacer"></span>' +
+            '<span class="tok-json-str-muted" title="Base64 truncado visualmente; usa Descargar para el archivo completo">' + MMF.escapeHtml(dispB64Seg) + '</span>'
+          ) +
+          '</div>'
+        );
       }
       if (seg.type === 'log-line') {
         return renderLogLine(seg, depth);
@@ -1425,6 +1441,10 @@
           );
         }
         if (node.base64Candidate) {
+          var xmlB64Raw = node.text.trim();
+          var xmlB64Disp = (node.base64Candidate.isBinary && xmlB64Raw.length > 240)
+            ? (xmlB64Raw.slice(0, 96) + '… (+' + (xmlB64Raw.length - 96) + ' car.)')
+            : xmlB64Raw;
           return (
             '<div class="mmf-node" data-node-id="' + node.id + '" data-depth="' + depth + '">' +
             makeLine(
@@ -1432,7 +1452,7 @@
               'data-node-id="' + node.id + '" data-depth="' + depth + '"',
               depth,
               '<span class="mmf-toggle-spacer"></span>' +
-              '<span class="tok-xml-text">' + MMF.escapeHtml(node.text.trim()) + '</span>'
+              '<span class="tok-xml-text"' + (xmlB64Disp !== xmlB64Raw ? ' title="Base64 truncado visualmente; usa Descargar o copiar nodo para el valor completo"' : '') + '>' + MMF.escapeHtml(xmlB64Disp) + '</span>'
             ) +
             '<div class="mmf-embed-indent" style="' + indentStyle(depth) + '">' +
             renderBase64Widget(node, depth) +
@@ -1734,6 +1754,9 @@
         }
 
         if (node.base64Candidate) {
+          var jsonB64Val = (node.base64Candidate.isBinary && node.value.length > 240)
+            ? ('<span class="tok-json-str-muted">"' + MMF.escapeHtml(node.value.slice(0, 96)) + '… (+' + (node.value.length - 96) + ' car.)"</span>')
+            : valHtml;
           return (
             '<div class="mmf-node" data-node-id="' + node.id + '" data-depth="' + depth + '">' +
             makeLine(
@@ -1742,7 +1765,7 @@
               depth,
               '<span class="mmf-toggle-spacer"></span>' +
               (keyHtmlPrefix || '') +
-              valHtml + commaHtml + repairedBadge
+              jsonB64Val + commaHtml + repairedBadge
             ) +
             '<div class="mmf-embed-indent" style="' + indentStyle(depth + 1) + '">' +
             renderBase64Widget(node, depth + 1) +
@@ -1954,9 +1977,47 @@
       return rows.join('');
     }
 
+    function buildBase64Filename(hostNode, info) {
+      var rawName = (hostNode && (hostNode.name || hostNode.key)) || 'documento';
+      var base = String(rawName).replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || 'documento';
+      var ext = (info && info.ext) ? String(info.ext).toLowerCase() : 'bin';
+      var suffix = '.' + ext;
+      if (base.toLowerCase().slice(-suffix.length) !== suffix) base += suffix;
+      return base;
+    }
+
     function renderBase64Widget(hostNode, depth) {
       var info = hostNode.base64Candidate;
       var isDecoded = _decodedB64NodeIds.has(hostNode.id);
+
+      if (info && info.isBinary) {
+        var sizeLabel = MMF.formatBytes ? MMF.formatBytes(info.byteLength || 0) : ((info.byteLength || 0) + ' B');
+        var actionsHtml = '';
+        var previewHtml = '';
+        if (info.decodedKind === 'pdf') {
+          actionsHtml += '<button type="button" class="mmf-mini-btn js-open-b64-bin" data-host-id="' + hostNode.id + '">Abrir PDF</button>';
+        } else if (info.decodedKind === 'image') {
+          actionsHtml += '<button type="button" class="mmf-mini-btn js-toggle-b64" data-host-id="' + hostNode.id + '">' + (isDecoded ? 'Ocultar imagen' : 'Ver imagen') + '</button>';
+          if (isDecoded) {
+            previewHtml =
+              '<div class="mmf-embed-body mmf-b64-img-body">' +
+              '<img class="mmf-b64-img-preview" src="data:' + MMF.escapeHtml(info.mime) + ';base64,' + MMF.escapeHtml(info.rawBase64 || info.raw) + '" alt="Vista previa ' + MMF.escapeHtml(info.binaryLabel || 'imagen') + '">' +
+              '</div>';
+          }
+        }
+        actionsHtml += '<button type="button" class="mmf-mini-btn js-dl-b64-bin" data-host-id="' + hostNode.id + '">Descargar .' + MMF.escapeHtml(info.ext || 'bin') + '</button>';
+
+        return (
+          '<div class="mmf-b64-box mmf-b64-bin-box" data-embed-format="base64" data-b64-kind="' + MMF.escapeHtml(info.decodedKind) + '" data-b64-host="' + hostNode.id + '">' +
+          '<div class="mmf-embed-header">' +
+          '<span class="mmf-embed-badge badge-fmt-base64">Base64 · ' + MMF.escapeHtml(info.binaryLabel || 'Binario') + ' · ' + MMF.escapeHtml(sizeLabel) + '</span>' +
+          '<span class="mmf-embed-actions">' + actionsHtml + '</span>' +
+          '</div>' +
+          previewHtml +
+          '</div>'
+        );
+      }
+
       var kindLabel = info.decodedKind === 'json' ? 'JSON' : info.decodedKind === 'xml' ? 'XML' : info.decodedKind === 'csv' ? 'CSV' : 'Texto';
 
       var contentHtml = '';
@@ -2694,6 +2755,37 @@
             MMF.copyToClipboard(txt).then(function () {
               if (_options.onToast) _options.onToast('Bloque embebido copiado');
             });
+          }
+          return;
+        }
+
+        var openB64BinBtn = e.target.closest('.js-open-b64-bin');
+        if (openB64BinBtn) {
+          e.stopPropagation();
+          var obId = openB64BinBtn.getAttribute('data-host-id');
+          var obNode = _traceAst && _traceAst.nodeMap[obId];
+          if (obNode && obNode.base64Candidate && obNode.base64Candidate.isBinary && MMF.decoders.openBase64Binary) {
+            var resOpen = MMF.decoders.openBase64Binary(obNode.base64Candidate.rawBase64 || obNode.base64Candidate.raw, obNode.base64Candidate.mime);
+            if (_options.onToast) {
+              if (resOpen && resOpen.ok) _options.onToast((obNode.base64Candidate.binaryLabel || 'Archivo') + ' abierto en nueva pestaña');
+              else if (resOpen && resOpen.blocked) _options.onToast('Ventana emergente bloqueada; usa Descargar');
+              else _options.onToast('No se pudo decodificar el binario Base64');
+            }
+          }
+          return;
+        }
+
+        var dlB64BinBtn = e.target.closest('.js-dl-b64-bin');
+        if (dlB64BinBtn) {
+          e.stopPropagation();
+          var dbId = dlB64BinBtn.getAttribute('data-host-id');
+          var dbNode = _traceAst && _traceAst.nodeMap[dbId];
+          if (dbNode && dbNode.base64Candidate && dbNode.base64Candidate.isBinary && MMF.decoders.downloadBase64Binary) {
+            var fn = buildBase64Filename(dbNode, dbNode.base64Candidate);
+            var okDl = MMF.decoders.downloadBase64Binary(dbNode.base64Candidate.rawBase64 || dbNode.base64Candidate.raw, fn, dbNode.base64Candidate.mime);
+            if (_options.onToast) {
+              _options.onToast(okDl ? ('Descargado ' + fn) : 'No se pudo descargar el archivo');
+            }
           }
           return;
         }

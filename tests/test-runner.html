@@ -1805,7 +1805,92 @@
         assertEq(ops.trimLines('  a  \n\tb'), 'a\nb');
         assertEq(ops.wrapLinesAffix('X\n\nY', '[', ']', true), '[X]\n\n[Y]');
         assertEq(ops.joinLines("A1\nO'B\nC3", ', ', 'sql-in'), "'A1', 'O''B', 'C3'");
+        assertEq(ops.joinLines("A1\nO'B", '; ', 'single'), "'A1'; 'O''B'");
+        assertEq(ops.joinLines('A"1\nB2', ', ', 'double'), '"A\\"1", "B2"');
         assertEq(ops.splitLines('x;y;z', ';'), 'x\ny\nz');
+      });
+
+      // 99b. Scratchpad template generator
+      test('Bloc ops: Plantillas por columnas (auto, SQL, cabecera, ancho fijo y modificadores)', function () {
+        var ops = MMF.scratchpad.ops;
+
+        // Autodetect tab, ;, , and spaces + SQL escaping
+        var rTab = ops.applyTemplateToText("101\tO'CONNOR\n102\tLOPEZ", "UPDATE T SET N='{{2|sql}}' WHERE ID='{{1}}';", { sep: 'auto' });
+        assertEq(rTab.detectedSep, 'tab');
+        assertEq(rTab.count, 2);
+        assertEq(rTab.output, "UPDATE T SET N='O''CONNOR' WHERE ID='101';\nUPDATE T SET N='LOPEZ' WHERE ID='102';");
+
+        var rSemi = ops.applyTemplateToText('A;B\nC;"D;E"', '{{1}}={{2}}', { sep: 'auto' });
+        assertEq(rSemi.detectedSep, ';');
+        assertEq(rSemi.output, 'A=B\nC=D;E');
+
+        var rComma = ops.applyTemplateToText('1,"hola, mundo"', '{{1}}:{{2}}', { sep: 'auto' });
+        assertEq(rComma.detectedSep, ',');
+        assertEq(rComma.output, '1:hola, mundo');
+
+        var rSpace = ops.applyTemplateToText('FOO   BAR\nBAZ QUX', '{{1}}->{{2}}', { sep: 'auto' });
+        assertEq(rSpace.detectedSep, 'space');
+        assertEq(rSpace.output, 'FOO->BAR\nBAZ->QUX');
+
+        // Header mode (case-insensitive)
+        var rHdr = ops.applyTemplateToText('ID;Estado\n10;OK\n20;ERR', '{{id}}={{ESTADO}}', { sep: ';', hasHeader: true });
+        assertEq(rHdr.count, 2);
+        assertEq(rHdr.headers.join(','), 'ID,Estado');
+        assertEq(rHdr.output, '10=OK\n20=ERR');
+
+        // Fixed-width COBOL MOVE
+        var rFw = ops.applyTemplateToText('VAR1  12345 \nVAR2  HELLO ', "MOVE '{{2}}' TO {{1}}.", { sep: 'fw:4,6' });
+        assertEq(rFw.count, 2);
+        assertEq(rFw.output, "MOVE '1234' TO VAR1.\nMOVE 'HELL' TO VAR2.");
+
+        // {{i}}, {{i0}}, {{line}}, upper/json modifiers and \n expansion
+        var rVars = ops.applyTemplateToText('alfa;beta', '{{i}}/{{i0}}|{{1|upper}}|{{2|json}}\\nRAW={{line}}', { sep: ';' });
+        assertEq(rVars.output, '1/0|ALFA|"beta"\nRAW=alfa;beta');
+      });
+
+      // 99c. Base64 binary (PDF, PNG, ZIP) detection & lazy decoding
+      test('Base64 binario: PDF (con saltos y data URI), PNG, ZIP, base64ToBytes e integración XML', function () {
+        var pdfB64 = 'JVBERi0xLjQKJW1pbmltYWwtcGRmLWNvbnRlbnQK';
+        var pdfWrapped = 'data:application/pdf;base64,\r\n' + pdfB64.slice(0, 20) + '\r\n' + pdfB64.slice(20);
+        var resPdf = MMF.decoders.detectBase64Binary(pdfWrapped);
+        assert(resPdf && resPdf.isBinary === true, 'Debe detectar PDF en Base64 con data URI y saltos');
+        assertEq(resPdf.decodedKind, 'pdf');
+        assertEq(resPdf.mime, 'application/pdf');
+        assertEq(resPdf.ext, 'pdf');
+        assertEq(resPdf.byteLength, 30);
+
+        var pngRes = MMF.decoders.detectBase64Binary('iVBORw0KGgoAAAANSUhEUgAAAAE=');
+        assert(pngRes && pngRes.decodedKind === 'image' && pngRes.mime === 'image/png', 'Debe detectar PNG');
+
+        var zipRes = MMF.decoders.detectBase64Binary('UEsDBBQAAAAAAAAAAAAAAAAAAAA=');
+        assert(zipRes && zipRes.decodedKind === 'zip' && zipRes.mime === 'application/zip', 'Debe detectar ZIP');
+
+        assertEq(MMF.decoders.detectBase64Binary('eyJhIjoxfQ=='), null);
+        assertEq(MMF.decoders.detectBase64Binary('no-es-base64-normal'), null);
+
+        var bytes = MMF.decoders.base64ToBytes('JVBERi0xLjQK');
+        assert(bytes && bytes.length === 9, 'base64ToBytes debe devolver 9 bytes');
+        var expected = [0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a];
+        for (var i = 0; i < expected.length; i++) {
+          assertEq(bytes[i], expected[i]);
+        }
+
+        var ast = MMF.parseTrace('<doc><ficheroPdf>' + pdfB64 + '</ficheroPdf></doc>');
+        var pdfNode = null;
+        var ids = Object.keys(ast.nodeMap || {});
+        for (var k = 0; k < ids.length; k++) {
+          var n = ast.nodeMap[ids[k]];
+          if (n && n.base64Candidate && n.base64Candidate.isBinary) { pdfNode = n; break; }
+        }
+        assert(pdfNode !== null, 'El XML debe attachar base64Candidate binario');
+        assertEq(pdfNode.base64Candidate.decodedKind, 'pdf');
+
+        // Standalone raw PDF Base64 pasted directly in main viewer
+        var rawAst = MMF.parseTrace(pdfB64);
+        assertEq(rawAst.detectedFormat, 'Base64 (PDF)');
+        assertEq(rawAst.segments.length, 1);
+        assertEq(rawAst.segments[0].type, 'base64-binary-block');
+        assert(rawAst.nodeMap[rawAst.segments[0].id] && rawAst.nodeMap[rawAst.segments[0].id].base64Candidate.decodedKind === 'pdf', 'Debe registrarse en nodeMap');
       });
 
       // 100. Scratchpad case, UTF-8 Base64, URL, XML entities & format/minify
@@ -2225,6 +2310,22 @@
         assertEq(savedSp.notes[1].lang, 'auto');
         assertEq(savedSp.activeId, 'n0');
         assertEq(savedSp.wrap, true);
+      });
+
+      test('Editor: caracteres invisibles (espacios, tabs, trailing, EOL) y conversión LF/CRLF', function () {
+        var ops = MMF.scratchpad.ops;
+        assertEq(ops.detectEolMode('a\nb\n'), 'LF');
+        assertEq(ops.detectEolMode('a\r\nb\r\n'), 'CRLF');
+        assertEq(ops.applyNoteEol('a\nb\nc', 'CRLF'), 'a\r\nb\r\nc');
+        assertEq(ops.applyNoteEol('a\r\nb\r\nc', 'LF'), 'a\nb\nc');
+
+        var html = '<span class="tok-k">a b</span>\t \n<span class="tok-v">c</span>';
+        var dec = ops.decorateInvisiblesHtml(html, 'CRLF');
+        assert(dec.indexOf('<span class="sp-ws-sp"> </span>') !== -1, 'Debe marcar espacio interior');
+        assert(dec.indexOf('<span class="sp-ws-tab is-trail">\t</span>') !== -1, 'Debe marcar tab final como trailing');
+        assert(dec.indexOf('<span class="sp-ws-sp is-trail"> </span>') !== -1, 'Debe marcar espacio final como trailing');
+        assert(dec.indexOf('<span class="sp-ws-eol" data-eol="CRLF"></span>\n') !== -1, 'Debe marcar EOL con CRLF');
+        assert(dec.indexOf('<span class="tok-k">') !== -1, 'No debe corromper etiquetas HTML existentes');
       });
 
       window.__MMF_TEST_RESULTS__ = results;

@@ -33,10 +33,10 @@
       desc: 'Formatea objetos y arrays JSON e identifica cadenas escapadas, XML dentro de JSON, Query Strings y payloads Base64 o tokens JWT.',
       steps: [
         'Los bloques embebidos se muestran en cajas diferenciadas con botón <strong>Raw</strong> / <strong>Formateado</strong> y <strong>Copiar</strong>.',
-        'En cadenas Base64 válidas aparece el botón <strong>Decodificar Base64</strong> en la misma línea.',
+        'En cadenas Base64 válidas aparece el botón <strong>Decodificar Base64</strong> en la misma línea. Si contiene un <strong>PDF, imagen (PNG/JPEG/GIF/WEBP) o ZIP</strong>, muestra tamaño estimado y botones de <strong>Abrir PDF</strong> / <strong>Ver imagen</strong> y <strong>Descargar</strong> sin consumir memoria hasta que los pulses.',
         'Si la traza combina XML, JSON y texto, usa las píldoras superiores (<code>Todo</code>, <code>XML</code>, <code>JSON</code>) para aislar cada tipo.'
       ],
-      keywords: 'json embebido base64 jwt query string'
+      keywords: 'json embebido base64 pdf imagen png jpg zip descargar jwt query string'
     },
     {
       category: 'formatos',
@@ -198,10 +198,10 @@
       steps: [
         'Ábrelo siempre con <kbd>Alt+N</kbd> o <kbd>Ctrl+K</kbd>. El botón de la barra superior está oculto por defecto y se activa en <strong>Configuración → Apariencia</strong>.',
         'Cápsulas y barra compacta: elige tipo (<code>Auto</code>, <code>JSON</code>, <code>XML</code>, <code>SQL</code>, <code>CSV</code>, <code>HTTP/Log</code>, <code>KV</code>), pulsa <strong>Formatear</strong> (<kbd>Alt+Shift+F</kbd>) o <strong>Minificar</strong>, y usa menús con pistas visuales (<strong>Sin dup.</strong>, <strong>Ordenar</strong>, <strong>Limpiar</strong>, <strong>Lista</strong>, <strong>Aa</strong>, <strong>Códecs</strong>).',
-        'Si seleccionas texto, aparece la insignia <code>Sel.</code> y todas las acciones actúan solo sobre la selección. En <em>Prefijo/Sufijo</em>, <em>Unir</em> y <em>Dividir</em> hay presets y <strong>vista previa en vivo</strong>.',
-        'Usa <strong>clic derecho contextual</strong>, la pastilla de sugerencia inferior (Base64/URL/XML/escapado), <kbd>Ctrl+K</kbd> para filtrar las 36 acciones del Editor, <kbd>Ctrl+F</kbd>/<kbd>Ctrl+H</kbd>/<kbd>F3</kbd> para buscar/reemplazar, <kbd>Ctrl+S</kbd> para descargar con extensión automática y <strong>Enviar ▾</strong> para mandarlo al Visor o Comparador.'
+        'Si seleccionas texto, aparece la insignia <code>Sel.</code> y todas las acciones actúan solo sobre la selección. En <em>Prefijo/Sufijo</em>, <em>Unir</em>, <em>Dividir</em> y <em>Plantilla por columnas</em> (<code>{{1}}</code>, <code>{{2}}</code>, presets SQL/JSON) hay presets y <strong>vista previa en vivo</strong>.',
+        'Usa <strong>clic derecho contextual</strong>, la pastilla de sugerencia inferior (Base64/URL/XML/escapado), <kbd>Ctrl+K</kbd> para filtrar las acciones del Editor, <kbd>Ctrl+F</kbd>/<kbd>Ctrl+H</kbd>/<kbd>F3</kbd> para buscar/reemplazar, <kbd>Ctrl+S</kbd> para descargar con extensión automática y <strong>Enviar ▾</strong> para mandarlo al Visor o Comparador.'
       ],
-      keywords: 'editor bloc notas scratchpad notepad formatear resaltar buscar reemplazar base64 url xml sql in duplicados ordenar presets alt+n ctrl+h ctrl+s alt+shift+f f3'
+      keywords: 'editor bloc notas scratchpad notepad formatear resaltar buscar reemplazar base64 url xml sql in duplicados ordenar presets plantilla template jcl alt+n ctrl+h ctrl+s alt+shift+f f3'
     },
     {
       category: 'herramientas',
