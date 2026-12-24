@@ -48,14 +48,31 @@
     return printable / str.length >= 0.85;
   }
 
+  function stripLeadingJsonComments(str) {
+    var s = str.trim();
+    while (s) {
+      if (s.slice(0, 2) === '//') {
+        var nl = s.indexOf('\n');
+        s = nl === -1 ? '' : s.slice(nl + 1).trim();
+      } else if (s.slice(0, 2) === '/*') {
+        var end = s.indexOf('*/', 2);
+        s = end === -1 ? '' : s.slice(end + 2).trim();
+      } else {
+        break;
+      }
+    }
+    return s;
+  }
+
   function looksLikeJsonStart(trimmed) {
     if (!trimmed) return false;
     var first = trimmed.charAt(0);
     if (first !== '{' && first !== '[') return false;
     if (first === '[') {
-      // Avoid log tags like [INFO], [ERROR], [2026-12-15], [http-nio-...]
-      var after = trimmed.slice(1).trim();
+      // Avoid log tags like [INFO], [ERROR], [2026-12-15], [31/Feb/2026:25:61:00 +9999], [http-nio-...]
+      var after = stripLeadingJsonComments(trimmed.slice(1));
       if (!after) return false;
+      if (/^\d{1,4}[\/\-:]\w/.test(after)) return false;
       var c = after.charAt(0);
       if (c === ']' || c === '{' || c === '[' || c === '"' || c === "'" || c === '-' || (c >= '0' && c <= '9')) {
         return true;
@@ -64,7 +81,7 @@
       return false;
     }
     // For '{', avoid simple placeholders like {0} or {userId}
-    var afterObj = trimmed.slice(1).trim();
+    var afterObj = stripLeadingJsonComments(trimmed.slice(1));
     if (!afterObj) return false;
     if (afterObj.charAt(0) === '}') return true;
     return /^["']/.test(afterObj) || /^[A-Za-z_$.-]+\s*:/.test(afterObj);
@@ -74,9 +91,10 @@
     if (!trimmed) return false;
     if (trimmed.charAt(0) !== '<') return false;
     if (/^<\?xml\b/i.test(trimmed)) return true;
+    if (/^<!DOCTYPE\b/i.test(trimmed) && trimmed.indexOf('>') !== -1) return true;
     if (/^<!--/.test(trimmed) && trimmed.indexOf('-->') !== -1) return true;
-    // Match <Tag ...>...</Tag> or <Tag .../> or <Tag><Child>
-    var m = /^<([A-Za-z_:][A-Za-z0-9_.:-]*)([\s>\/])/.exec(trimmed);
+    // Match <Tag ...>...</Tag> or <Tag .../> or <Tag><Child> (including Unicode XML 1.0 tag names)
+    var m = /^<([A-Za-z_:\u00C0-\u02FF\u0370-\u1FFF\u2C00-\uD7FF][A-Za-z0-9_.:-\u00B7-\u02FF\u0370-\u1FFF\u2C00-\uD7FF]*)([\s>\/])/.exec(trimmed);
     if (!m) return false;
     var tag = m[1];
     // Require either closing tag, self-closing '/>', attributes with '=', or child '<'
@@ -398,14 +416,28 @@
       };
     }
 
-    // 2. Direct XML (especially inside JSON strings or CDATA)
-    var xmlRes = tryParseXmlCandidate(trimmed);
+    // 2. Direct XML (especially inside JSON strings, CDATA, or backslash-escaped log KV strings)
+    var xmlCandidateStr = trimmed;
+    var xmlEncoding = (contextInfo && contextInfo.encoding) || 'plain';
+    if (/^<[A-Za-z_?:!]/.test(trimmed) && /=\\"/.test(trimmed)) {
+      var unescXml = trimmed
+        .replace(/\\"/g, '"')
+        .replace(/\\\\/g, '\\')
+        .replace(/\\n/g, '\n')
+        .replace(/\\r/g, '\r')
+        .replace(/\\t/g, '\t');
+      if (unescXml !== trimmed) {
+        xmlCandidateStr = unescXml;
+        xmlEncoding = 'escaped';
+      }
+    }
+    var xmlRes = tryParseXmlCandidate(xmlCandidateStr);
     if (xmlRes) {
       return {
         kind: 'embedded',
         format: 'xml',
-        encoding: (contextInfo && contextInfo.encoding) || 'plain',
-        decodedText: trimmed,
+        encoding: xmlEncoding,
+        decodedText: xmlCandidateStr,
         rootNodes: xmlRes.rootNodes,
         warnings: xmlRes.warnings
       };
@@ -1170,7 +1202,7 @@
         if (/[A-Za-z_][A-Za-z0-9_]*\s*=\s*\S/.test(lines[m])) kvLines += 1;
       }
       if (kvLines === lines.length) return null;
-      if (/^\s*(?:SELECT|INSERT|UPDATE|DELETE|MERGE|WITH)\b/i.test(lines[0])) return null;
+      if (/^\s*(?:SELECT|INSERT|UPDATE|DELETE|MERGE|WITH|CALL|EXEC|EXECUTE)\b/i.test(lines[0])) return null;
     }
     return widths;
   }
@@ -1735,7 +1767,7 @@
     var body = stripLeadingSqlComments(trimmed);
     if (!body) return null;
 
-    var headM = /^(SELECT|WITH|INSERT|UPDATE|DELETE|MERGE)\b/i.exec(body);
+    var headM = /^(SELECT|WITH|INSERT|UPDATE|DELETE|MERGE|CALL|EXEC|EXECUTE)\b/i.exec(body);
     if (!headM) return null;
     var op = headM[1].toUpperCase();
 
@@ -1761,6 +1793,8 @@
       hasSqlStructure = /\bDELETE\s+(?:FROM\s+|\w+\s+FROM\s+)[A-Za-z_"`\[][\w."`\[\]]*/i.test(codeOnly);
     } else if (op === 'MERGE') {
       hasSqlStructure = /\bMERGE\s+INTO\s+[A-Za-z_"`\[][\w."`\[\]]*[\s\S]+\bUSING\b/i.test(codeOnly);
+    } else if (op === 'CALL' || op === 'EXEC' || op === 'EXECUTE') {
+      hasSqlStructure = /^(?:CALL|EXEC|EXECUTE)\s+[A-Za-z_"`\[][A-Za-z0-9_.$"`\[\]]*\s*(?:\([\s\S]*\)|[A-Za-z0-9_:@'])/i.test(codeOnly);
     }
 
     if (!hasSqlStructure) return null;

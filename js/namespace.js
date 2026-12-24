@@ -67,11 +67,16 @@
   MMF.escapeXmlEntities = function (str, forAttribute) {
     if (str === null || str === undefined) return '';
     var out = String(str)
-      .replace(/&/g, '&amp;')
+      .replace(/&(?!(?:#x[0-9a-fA-F]+|#[0-9]+|[A-Za-z_\u00C0-\u02FF][A-Za-z0-9_.:-\u00B7-\u02FF]*);)/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;');
     if (forAttribute) {
-      out = out.replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+      out = out
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;')
+        .replace(/\r/g, '&#13;')
+        .replace(/\n/g, '&#10;')
+        .replace(/\t/g, '&#9;');
     }
     return out;
   };
@@ -344,9 +349,11 @@
     if (s.length < 10 || s.charAt(0) !== '{' || s.charAt(s.length - 1) !== '}') return null;
     if (s.indexOf('=') === -1) return null;
     var inner = s.slice(1, -1).trim();
-    if (!inner || inner.indexOf('{') === -1) return null;
+    if (!inner) return null;
+    var hasNestedBrace = inner.indexOf('{') !== -1;
     var rawEntries = splitTopLevelMap(inner);
     if (rawEntries.length < 1) return null;
+    if (!hasNestedBrace && rawEntries.length < 2) return null;
 
     var entries = [];
     var isPlSql = false;
@@ -1311,4 +1318,35 @@
     MMF.syncCustomSelect(selectEl);
     return wrap;
   };
+
+  /**
+   * Adds directional fade cues (and a full-text hover tooltip) on search inputs
+   * whenever the query overflows the visible input width.
+   */
+  MMF.syncInputOverflowCue = function (inp) {
+    if (!inp || !inp.classList) return;
+    var hasOverflow = inp.scrollWidth > inp.clientWidth + 1;
+    var left = hasOverflow && inp.scrollLeft > 1;
+    var right = hasOverflow && (inp.scrollLeft + inp.clientWidth < inp.scrollWidth - 1);
+    inp.classList.toggle('has-overflow-left', left);
+    inp.classList.toggle('has-overflow-right', right);
+    if (hasOverflow) {
+      inp.setAttribute('data-mmf-ov-title', '1');
+      inp.title = inp.value;
+    } else if (inp.getAttribute('data-mmf-ov-title') === '1') {
+      inp.removeAttribute('data-mmf-ov-title');
+      inp.removeAttribute('title');
+    }
+  };
+
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    var _onOvEvt = function (e) {
+      var t = e && e.target;
+      if (!t || !t.matches || !t.matches('.search-box-input, .viewer-find-input')) return;
+      MMF.syncInputOverflowCue(t);
+    };
+    ['input', 'keyup', 'scroll', 'focus', 'blur'].forEach(function (evName) {
+      document.addEventListener(evName, _onOvEvt, true);
+    });
+  }
 })(window);

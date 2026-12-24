@@ -1363,7 +1363,7 @@
     }
 
     function renderXmlNode(node, depth) {
-      if (!node) return '';
+      if (!node || depth > 200) return '';
       var repairedBadge = node.repaired ? '<span class="mmf-inline-badge badge-warn" title="Reparado automáticamente">reparado</span>' : '';
 
       if (node.type === 'xml-decl' || node.type === 'xml-pi') {

@@ -629,8 +629,9 @@
         }
       }
 
-      function walkXml(node, parentCtx, isEmbedded) {
-        if (!node) return;
+      function walkXml(node, parentCtx, isEmbedded, depth) {
+        var d = depth || 0;
+        if (!node || d > 200) return;
         if (node.type === 'xml-element') {
           var srcTag = isEmbedded ? 'XML (emb.)' : 'XML';
           var xmlKv = extractXmlKeyValuePair(node);
@@ -736,23 +737,25 @@
             var embChild = null;
             var b64Child = null;
             var textParts = [];
+            var allCdata = children.length > 0;
             var textIds = [node.id];
             for (var t = 0; t < children.length; t++) {
               var ch = children[t];
+              if (ch.type !== 'xml-cdata') allCdata = false;
               if (ch.type === 'xml-text' || ch.type === 'xml-cdata') {
                 textIds.push(ch.id);
                 if (ch.embedded) embChild = ch;
                 else {
                   if (ch.base64Embedded) b64Child = ch;
-                  var trimmed = (ch.text || '').trim();
-                  if (trimmed) textParts.push(trimmed);
+                  var tVal = (node.preserveSpace || allCdata) ? String(ch.text || '') : (ch.text || '').trim();
+                  if (tVal) textParts.push(tVal);
                 }
               }
             }
             if (embChild && embChild.embedded) {
               walkEmbedded(embChild.embedded, node.tag);
             } else if (textParts.length > 0) {
-              var joined = textParts.join(' ');
+              var joined = allCdata ? (node.preserveSpace ? textParts.join('') : textParts.join('').trim()) : textParts.join(' ');
               addField({
                 key: node.tag,
                 value: joined,

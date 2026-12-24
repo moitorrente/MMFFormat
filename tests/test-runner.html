@@ -2328,6 +2328,101 @@
         assert(dec.indexOf('<span class="tok-k">') !== -1, 'No debe corromper etiquetas HTML existentes');
       });
 
+      test('XML avanzado: etiquetas Unicode, DOCTYPE con subconjunto, entidades con nombre, xml:space y contenido mixto', function () {
+        var xml =
+          '<?xml version="1.0" encoding="UTF-8"?>\n' +
+          '<!DOCTYPE catalogo [\n  <!ENTITY empresa "Ejemplo &amp; Asociados">\n]>\n' +
+          '<catálogo año="2026"><editor>&empresa;</editor><año>2026</año>' +
+          '<poema xml:space="preserve">   uno\n  dos   </poema>' +
+          '<p>Hola <b>mundo</b> cruel</p>' +
+          '<nombre><![CDATA[I+D <Labs> & Co ]]]]><![CDATA[> S.L.]]></nombre>' +
+          '<m valor="l1&#10;l2&#9;l3"/></catálogo>';
+        var trace = MMF.parseTrace(xml);
+        assertEq(trace.detectedFormat, 'XML');
+        assertEq(trace.warnings.length, 0);
+        var fmt = MMF.formatter.formatTrace(trace, { indent: '  ' });
+        assert(fmt.indexOf(']&gt;') === -1, 'DOCTYPE interno no debe romperse');
+        assert(fmt.indexOf('<año>2026</año>') !== -1, 'Etiqueta Unicode intacta');
+        assert(fmt.indexOf('<editor>&empresa;</editor>') !== -1, 'Entidad con nombre no doble-escapada');
+        assert(fmt.indexOf('<poema xml:space="preserve">   uno\n  dos   </poema>') !== -1, 'xml:space="preserve" intacto');
+        assert(fmt.indexOf('<nombre><![CDATA[I+D <Labs> & Co ]]]]><![CDATA[> S.L.]]></nombre>') !== -1, 'CDATA adyacentes contiguos sin salto');
+        assert(fmt.indexOf('valor="l1&#10;l2&#9;l3"') !== -1, 'Entidades de control en atributo preservadas');
+        var min = MMF.formatter.formatTrace(trace, { minify: true });
+        assert(min.indexOf('<p>Hola <b>mundo</b> cruel</p>') !== -1, 'Minify preserva espacios en contenido mixto');
+        var an = MMF.analyzer.analyze(trace);
+        var poemaF = an.fields.filter(function (f) { return f.key === 'poema'; })[0];
+        assertEq(poemaF.displayValue, '   uno\n  dos   ');
+        var nomF = an.fields.filter(function (f) { return f.key === 'nombre'; })[0];
+        assertEq(nomF.displayValue, 'I+D <Labs> & Co ]]> S.L.');
+      });
+
+      test('JSON avanzado: comentarios JSONC, literales no estándar (.5, +5, NaN, Infinity) y escape \\u inválido', function () {
+        var jsonc = '{\n  // comentario\n  "a": 1, /* bloque */ "b": 2\n}';
+        var tCmt = MMF.parseTrace(jsonc);
+        assertEq(tCmt.detectedFormat, 'JSON');
+        var fCmt = MMF.formatter.formatTrace(tCmt, { indent: '  ' });
+        assert(fCmt.indexOf('"b": 2') !== -1, 'JSONC debe parsearse como JSON');
+
+        var nonStd = '{"a": .5, "b": +5, "c": NaN, "d": Infinity, "e": -Infinity}';
+        var tNon = MMF.parseTrace(nonStd);
+        assertEq(tNon.detectedFormat, 'JSON');
+        var anNon = MMF.analyzer.analyze(tNon);
+        assertEq(anNon.fields.length, 5);
+
+        var badU = '{"x": "bad \\u123G ok"}';
+        var tBadU = MMF.parseTrace(badU);
+        assert(tBadU.warnings.some(function (w) { return w.code === 'JSON_INVALID_UNICODE'; }), 'Debe avisar en \\u inválido');
+      });
+
+      test('Otros formatos: Query String/URL independiente, mapas Java en log-line y SQL CALL', function () {
+        var tUrl = MMF.parseTrace('https://api.example.com/search?q=hola%20mundo&tag=a%2Bb&num=42');
+        var aUrl = MMF.analyzer.analyze(tUrl);
+        assert(aUrl.fields.some(function (f) { return f.key === 'q' && f.displayValue === 'hola mundo'; }), 'URL query param q decodificado');
+        assert(aUrl.fields.some(function (f) { return f.key === 'tag' && f.displayValue === 'a+b'; }), 'URL query param tag decodificado');
+
+        var tMap = MMF.parseTrace("2026-12-24 10:00:01 INFO [svc] OPERATION=ALTA, INPUT={NOMBRE=O'CONNOR, ITEMS=[A, B], URL=https://a.com/x?p=1&q=2}, COD_ERROR=0");
+        var aMap = MMF.analyzer.analyze(tMap);
+        assert(aMap.fields.some(function (f) { return f.key === 'INPUT[NOMBRE]' && f.displayValue === "O'CONNOR"; }), 'Mapa Java expandido en Campos');
+        assert(aMap.fields.some(function (f) { return f.key === 'COD_ERROR' && f.displayValue === '0'; }), 'COD_ERROR intacto tras mapa');
+
+        var tCall = MMF.parseTrace("CALL PKG_PEDIDOS.ALTA_PEDIDO(1001, 'O''CONNOR', SYSDATE);");
+        assertEq(tCall.detectedFormat, 'SQL');
+      });
+
+      test('Robustez: JSON ultra-profundo emite 1 solo JSON_MAX_DEPTH y tag XML abierto en log no absorbe líneas siguientes', function () {
+        var deep = '';
+        for (var i = 0; i < 200; i++) deep += '[';
+        deep += '1';
+        for (var j = 0; j < 200; j++) deep += ']';
+        var tDeep = MMF.parseTrace(deep);
+        var maxDepthWarns = tDeep.warnings.filter(function (w) { return w.code === 'JSON_MAX_DEPTH'; });
+        assertEq(maxDepthWarns.length, 1);
+        assertEq(tDeep.warnings.filter(function (w) { return w.code === 'JSON_UNEXPECTED_TOKEN'; }).length, 0);
+
+        var logWithOpenTag =
+          '2026-12-24T10:00:00.000Z INFO caso=html <b onclick=x>=1\n' +
+          '2026-12-24T10:00:01.000Z INFO caso=siguiente ok=true';
+        var tLog = MMF.parseTrace(logWithOpenTag);
+        var aLog = MMF.analyzer.analyze(tLog);
+        assert(aLog.fields.some(function (f) { return f.key === 'caso' && f.displayValue === 'siguiente'; }), 'La línea siguiente de log no debe ser absorbida');
+        assert(aLog.fields.some(function (f) { return f.key === 'ok' && f.displayValue === 'true'; }), 'Los campos de la línea siguiente deben extraerse');
+
+        var deepXml = '';
+        for (var xi = 0; xi < 300; xi++) deepXml += '<n>';
+        deepXml += 'ok';
+        for (var xj = 0; xj < 300; xj++) deepXml += '</n>';
+        var tDeepXml = MMF.parseTrace(deepXml);
+        var xmlMaxWarns = tDeepXml.warnings.filter(function (w) { return w.code === 'XML_MAX_DEPTH'; });
+        assertEq(xmlMaxWarns.length, 1);
+        MMF.analyzer.analyze(tDeepXml);
+        MMF.formatter.formatTrace(tDeepXml, { indent: '  ' });
+
+        var apacheLog = '1.2.3.4 - - [24/Dec/2026:10:15:00 +0100] "GET /api HTTP/1.1" 200 123';
+        var tApache = MMF.parseTrace(apacheLog);
+        assertEq(tApache.warnings.length, 0);
+        assert(!tApache.segments.some(function (s) { return s.type === 'json-block'; }), 'Timestamp Apache no debe parsearse como array JSON');
+      });
+
       window.__MMF_TEST_RESULTS__ = results;
 
       // Render report

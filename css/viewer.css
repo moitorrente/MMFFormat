@@ -1294,6 +1294,7 @@ mark.mmf-mark.is-mark-active,
   font-family: var(--font-ui);
   font-size: 12px;
   padding: 2px 2px;
+  text-overflow: ellipsis;
 }
 
 .search-inline-count {
@@ -1367,12 +1368,12 @@ mark.mmf-mark.is-mark-active,
 .watch-filter-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 7px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
+  gap: 3px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
   color: var(--text-muted);
   font-family: var(--font-ui);
   font-size: 11px;
@@ -1382,7 +1383,7 @@ mark.mmf-mark.is-mark-active,
 .search-sub-actions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 
 .watch-filter-btn[hidden] {
@@ -1391,14 +1392,15 @@ mark.mmf-mark.is-mark-active,
 
 .only-matches-btn:hover,
 .watch-filter-btn:hover {
-  border-color: var(--border-strong);
+  background: var(--bg-hover);
+  border-color: transparent;
   color: var(--text-main);
 }
 
 .only-matches-btn.is-active {
   background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: transparent;
+  color: var(--accent-bright);
   font-weight: 600;
 }
 
@@ -1537,7 +1539,7 @@ mark.mmf-mark.is-mark-active,
 
 .field-watch-btn {
   position: absolute;
-  left: 2px;
+  right: 4px;
   top: 50%;
   transform: translateY(-50%);
   z-index: 1;
@@ -1546,7 +1548,7 @@ mark.mmf-mark.is-mark-active,
   justify-content: center;
   width: 16px;
   height: 16px;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 3px;
   background: var(--bg-panel);
   padding: 0;
@@ -1554,7 +1556,7 @@ mark.mmf-mark.is-mark-active,
   opacity: 0;
   pointer-events: none;
   cursor: pointer;
-  transition: opacity 0.12s, color 0.12s, background 0.12s;
+  transition: opacity 0.12s, color 0.12s, background 0.12s, border-color 0.12s;
 }
 
 .field-watch-btn svg {
@@ -1572,7 +1574,7 @@ mark.mmf-mark.is-mark-active,
 }
 
 .field-row.is-watched .field-key-cell {
-  padding-left: 20px;
+  padding-right: 22px;
 }
 
 .field-row.is-watched .field-watch-btn {
@@ -1620,6 +1622,22 @@ mark.mmf-mark.is-mark-active,
 .field-val-cell {
   position: relative;
   cursor: copy;
+}
+
+.field-row.is-kbd-focus {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent-bright);
+}
+
+.field-parent-ctx {
+  font-size: 10px;
+  line-height: 1.25;
+  color: var(--text-dim);
+  padding-left: 20px;
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .field-val-inner {
@@ -2080,6 +2098,26 @@ mark.mmf-mark.is-mark-active,
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   flex-shrink: 0;
+}
+
+.diff-result-bar .btn-sm {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+  box-shadow: none;
+}
+
+.diff-result-bar .btn-sm:hover {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text-main);
+}
+
+.diff-result-bar .btn-sm.is-active,
+.diff-result-bar .btn-sm[aria-expanded="true"] {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-bright);
 }
 
 .diff-toolbar-group {
@@ -2931,13 +2969,32 @@ mark.mmf-mark.is-mark-active,
   margin-bottom: 10px;
 }
 
+.ext-summary-pill {
+  border: none;
+  cursor: pointer;
+  font-family: var(--font-ui);
+  transition: filter 0.12s ease, transform 0.1s ease;
+}
+
+.ext-summary-pill:hover {
+  filter: brightness(1.15);
+}
+
+.ext-group-head-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
 .ext-group-head {
   display: flex;
   align-items: center;
   gap: 6px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: 4px 2px;
-  margin-bottom: 4px;
+  margin-bottom: 0;
   border: none;
   background: transparent;
   color: var(--text-muted);
@@ -2948,6 +3005,33 @@ mark.mmf-mark.is-mark-active,
   letter-spacing: 0.04em;
   text-align: left;
   cursor: pointer;
+}
+
+.ext-group-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-dim);
+  opacity: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 0.12s, background 0.12s, color 0.12s;
+}
+
+.ext-group-head-row:hover .ext-group-copy,
+.ext-group-copy:focus-visible {
+  opacity: 0.9;
+}
+
+.ext-group-copy:hover {
+  background: var(--bg-hover);
+  color: var(--text-main);
 }
 
 .ext-group-head:hover {
@@ -2988,7 +3072,7 @@ mark.mmf-mark.is-mark-active,
 }
 
 .ext-item-row .list-item-btn {
-  padding-right: 32px;
+  padding-right: 8px;
 }
 
 .ext-item-copy {
@@ -3001,10 +3085,10 @@ mark.mmf-mark.is-mark-active,
   width: 22px;
   height: 22px;
   padding: 0;
-  border: 1px solid transparent;
+  border: 1px solid var(--border);
   border-radius: 5px;
-  background: transparent;
-  color: var(--text-dim);
+  background: var(--bg-panel);
+  color: var(--text-muted);
   opacity: 0;
   cursor: pointer;
   transition: opacity 0.12s, background 0.12s, color 0.12s, border-color 0.12s;
@@ -3128,6 +3212,25 @@ mark.mmf-mark.is-mark-active,
   font-size: 12px;
   outline: none;
   padding: 3px 2px;
+  text-overflow: ellipsis;
+}
+
+.search-box-input.has-overflow-right,
+.viewer-find-input.has-overflow-right {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent 100%);
+}
+
+.search-box-input.has-overflow-left,
+.viewer-find-input.has-overflow-left {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 22px);
+  mask-image: linear-gradient(to right, transparent 0%, #000 22px);
+}
+
+.search-box-input.has-overflow-left.has-overflow-right,
+.viewer-find-input.has-overflow-left.has-overflow-right {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 22px, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 22px, #000 calc(100% - 22px), transparent 100%);
 }
 
 .viewer-find-error {

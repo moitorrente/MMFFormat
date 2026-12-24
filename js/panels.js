@@ -24,6 +24,8 @@
     var _lastBizErrCount = 0;
     var _fieldsRenderLimit = FIELDS_RENDER_STEP;
     var _lastFieldsKey = '';
+    var _lastVisibleFields = [];
+    var _kbdFieldIdx = -1;
     var _warningsExpanded = false;
     var _previewedBinIds = {};
     var _previewBlobUrls = {};
@@ -244,8 +246,9 @@
         '</div>' +
         '<div class="search-sub-actions">' +
         '<button type="button" id="mmf-hide-attrs" class="only-matches-btn' + (_hideXmlAttrs ? ' is-active' : '') + '" title="Ocultar atributos XML (@attr)">Sin @</button>' +
-        '<button type="button" id="mmf-search-filter" class="only-matches-btn' + (_searchState.filterOnly ? ' is-active' : '') + '" title="Oculta en el visor las líneas que no coinciden con la búsqueda">Solo coincidencias</button>' +
+        '<button type="button" id="mmf-search-filter" class="only-matches-btn' + (_searchState.filterOnly ? ' is-active' : '') + '" title="Oculta en el visor las líneas que no coinciden con la búsqueda">Solo</button>' +
         '<button type="button" id="mmf-watch-only" class="only-matches-btn watch-filter-btn' + (_watchOnly ? ' is-active' : '') + '" title="Mostrar solo campos fijados con chincheta">' + MMF.icons.pinFilled + ' <span>0</span></button>' +
+        '<button type="button" id="mmf-copy-visible-fields" class="only-matches-btn" title="Copiar todos los campos visibles como CLAVE=VALOR" hidden>Copiar</button>' +
         '</div>' +
         '</div>' +
         '<div id="mmf-search-error" class="search-error"></div>' +
@@ -261,22 +264,92 @@
       var hideAttrsBtn = document.getElementById('mmf-hide-attrs');
       var filtBtn = document.getElementById('mmf-search-filter');
       var watchBtn = document.getElementById('mmf-watch-only');
+      var copyVisBtn = document.getElementById('mmf-copy-visible-fields');
       var clearBtn = document.getElementById('mmf-search-clear');
       var prevBtn = document.getElementById('mmf-search-prev');
       var nextBtn = document.getElementById('mmf-search-next');
       var scopeBtns = document.querySelectorAll('.scope-pill');
       if (!inp) return;
 
+      function setKbdFocusRow(nextIdx) {
+        var wrapEl = document.getElementById('mmf-fields-table-wrap');
+        if (!wrapEl) return;
+        var rows = wrapEl.querySelectorAll('tr.field-row');
+        for (var r = 0; r < rows.length; r++) rows[r].classList.remove('is-kbd-focus');
+        if (nextIdx < 0 || rows.length === 0) {
+          _kbdFieldIdx = -1;
+          return;
+        }
+        _kbdFieldIdx = Math.min(nextIdx, rows.length - 1);
+        var activeRow = rows[_kbdFieldIdx];
+        if (activeRow) {
+          activeRow.classList.add('is-kbd-focus');
+          activeRow.scrollIntoView({ block: 'nearest' });
+        }
+      }
+
       inp.addEventListener(
         'input',
         MMF.debounce(function () {
           _searchState.query = inp.value;
+          _kbdFieldIdx = -1;
           runSearch(false);
         }, 120)
       );
       inp.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          setKbdFocusRow(_kbdFieldIdx + 1);
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (_kbdFieldIdx > 0) setKbdFocusRow(_kbdFieldIdx - 1);
+          else setKbdFocusRow(-1);
+          return;
+        }
+        if (e.key === 'Escape') {
+          if (_kbdFieldIdx >= 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            setKbdFocusRow(-1);
+            return;
+          }
+          if (inp.value) {
+            e.preventDefault();
+            e.stopPropagation();
+            inp.value = '';
+            _searchState.query = '';
+            _searchState.filterOnly = false;
+            if (filtBtn) filtBtn.classList.remove('is-active');
+            runSearch(false);
+            return;
+          }
+        }
         if (e.key === 'Enter') {
           e.preventDefault();
+          if (_kbdFieldIdx >= 0) {
+            var wrapEl = document.getElementById('mmf-fields-table-wrap');
+            var activeRow = wrapEl ? wrapEl.querySelector('tr.field-row.is-kbd-focus') : null;
+            if (activeRow) {
+              if (e.ctrlKey || e.metaKey) {
+                var valEl = activeRow.querySelector('.field-val-text');
+                var keyEl = activeRow.querySelector('.field-key-name');
+                var valTxt = valEl ? valEl.textContent : '';
+                if (valTxt !== '') {
+                  MMF.copyToClipboard(valTxt).then(function () {
+                    if (_callbacks.onToast) _callbacks.onToast('Valor de "' + (keyEl ? keyEl.textContent : 'campo') + '" copiado');
+                  });
+                }
+              } else {
+                var nId = activeRow.getAttribute('data-node-id');
+                if (nId && _callbacks.onRevealNode) {
+                  _callbacks.onRevealNode(nId, { keepTab: true, fromPanel: true });
+                }
+              }
+              return;
+            }
+          }
           if (e.shiftKey) navigateMatch(-1);
           else navigateMatch(1);
         }
@@ -324,6 +397,20 @@
           _watchOnly = !_watchOnly;
           watchBtn.classList.toggle('is-active', _watchOnly);
           renderFieldsList();
+        });
+      }
+
+      if (copyVisBtn) {
+        copyVisBtn.addEventListener('click', function () {
+          if (!_lastVisibleFields || _lastVisibleFields.length === 0) return;
+          var lines = _lastVisibleFields.map(function (f) {
+            return f.key + '=' + f.displayValue;
+          });
+          MMF.copyToClipboard(lines.join('\n')).then(function () {
+            if (_callbacks.onToast) {
+              _callbacks.onToast(_lastVisibleFields.length + (_lastVisibleFields.length === 1 ? ' campo copiado' : ' campos copiados'));
+            }
+          });
         });
       }
 
@@ -630,10 +717,20 @@
       }
 
       var qTrim = _searchState.query.trim();
+      _lastVisibleFields = visibleFields;
+      _kbdFieldIdx = -1;
       var hideAttrsBtn = document.getElementById('mmf-hide-attrs');
       var searchFilterBtn = document.getElementById('mmf-search-filter');
       var watchOnlyBtn = document.getElementById('mmf-watch-only');
+      var copyVisBtn = document.getElementById('mmf-copy-visible-fields');
+      var clearSearchBtn = document.getElementById('mmf-search-clear');
+      var prevSearchBtn = document.getElementById('mmf-search-prev');
+      var nextSearchBtn = document.getElementById('mmf-search-next');
       var subActionsEl = wrap.parentElement ? wrap.parentElement.querySelector('.search-sub-actions') : null;
+
+      if (clearSearchBtn) clearSearchBtn.hidden = !qTrim;
+      if (prevSearchBtn) prevSearchBtn.hidden = !qTrim;
+      if (nextSearchBtn) nextSearchBtn.hidden = !qTrim;
 
       if (hideAttrsBtn) {
         hideAttrsBtn.hidden = !hasXmlAttrFields;
@@ -648,11 +745,17 @@
         watchOnlyBtn.hidden = watchedInBase === 0 && !_watchOnly;
         watchOnlyBtn.classList.toggle('is-active', _watchOnly);
       }
+      var hasActiveFilter = !!(qTrim || _watchOnly || _onlyAlerts || _sourceFilter !== 'all');
+      if (copyVisBtn) {
+        copyVisBtn.hidden = !(hasActiveFilter && visibleFields.length > 0);
+        copyVisBtn.textContent = 'Copiar (' + visibleFields.length + ')';
+      }
       if (subActionsEl) {
         var showSubActions =
           (hideAttrsBtn && !hideAttrsBtn.hidden) ||
           (searchFilterBtn && !searchFilterBtn.hidden) ||
-          (watchOnlyBtn && !watchOnlyBtn.hidden);
+          (watchOnlyBtn && !watchOnlyBtn.hidden) ||
+          (copyVisBtn && !copyVisBtn.hidden);
         subActionsEl.hidden = !showSubActions;
       }
 
@@ -723,6 +826,16 @@
       var remainingFields = visibleFields.length - fieldsToRender.length;
       var prevScrollTop = wrap.scrollTop || 0;
 
+      function extractImmediateParent(pathStr) {
+        var p = String(pathStr || '').trim();
+        if (!p) return '';
+        var parts = p.split(/[/.>]/).map(function (s) { return s.trim(); }).filter(function (s) {
+          return s && s !== '$' && s !== 'ROOT';
+        });
+        if (parts.length < 2) return '';
+        return parts[parts.length - 2];
+      }
+
       var rowsHtml = fieldsToRender
         .map(function (f, idx) {
           var srcCls = sourceBadgeClass(f.source);
@@ -736,6 +849,8 @@
           var isBizErr = isBusinessErrorField(f);
           var dupCnt = keyCounts[normWatchKey(f.key)] || 0;
           var dupBadge = dupCnt > 1 ? '<span class="field-dup-badge" title="Clave repetida ' + dupCnt + ' veces">×' + dupCnt + '</span>' : '';
+          var parentCtx = dupCnt > 1 ? extractImmediateParent(f.path) : '';
+          var parentHtml = parentCtx ? '<div class="field-parent-ctx mono">' + MMF.escapeHtml(parentCtx) + '</div>' : '';
           var rowCls = 'field-row' + (isWatched ? ' is-watched' : '') + (isBizErr ? ' is-biz-err' : '') + (showDividerAfterLastPinned && idx === lastPinnedIdx ? ' is-last-watched' : '');
 
           return (
@@ -747,6 +862,7 @@
             '<span class="field-key-name mono">' + keyHtml + '</span>' +
             dupBadge +
             '</div>' +
+            parentHtml +
             '</td>' +
             '<td class="field-val-cell" title="Clic para copiar valor">' +
             '<div class="field-val-inner">' +
@@ -1032,17 +1148,31 @@
         { key: 'network', title: 'Red (URLs / IPs / Emails)', shortTitle: 'Red', items: ext.network, badgeCls: 'badge-fmt-query-string' },
         { key: 'tokens', title: 'Tokens / JWT', shortTitle: 'JWT', items: ext.tokens, badgeCls: 'badge-jwt' }
       ];
+      var isSinglePureTable =
+        _traceAst.segments.length === 1 &&
+        _traceAst.segments[0].type === 'csv-block' &&
+        _analysis.datasets.length === 1;
       var activeGroups = groupsSpec.filter(function (g) { return g.items && g.items.length > 0; });
+      var jumpPills = [];
+      if (binNodes.length > 0) {
+        jumpPills.push({ key: 'binaries', title: 'Adjuntos / Binarios', shortTitle: 'Adjuntos', count: binNodes.length, badgeCls: 'badge-fmt-base64' });
+      }
+      for (var agi = 0; agi < activeGroups.length; agi++) {
+        jumpPills.push({ key: activeGroups[agi].key, title: activeGroups[agi].title, shortTitle: activeGroups[agi].shortTitle, count: activeGroups[agi].items.length, badgeCls: activeGroups[agi].badgeCls });
+      }
+      if (!isSinglePureTable && _analysis.datasets.length > 0) {
+        jumpPills.push({ key: 'tables', title: 'Vista Tabular', shortTitle: 'Tablas', count: _analysis.datasets.length, badgeCls: 'badge-fmt-csv' });
+      }
 
       var summaryHtml = '';
-      if (activeGroups.length >= 2 || totalExt >= 3) {
+      if (jumpPills.length >= 2 || totalExt >= 3) {
         var allCollapsed = activeGroups.length > 0 && activeGroups.every(function (g) { return !!_collapsedGroups[g.key]; });
         summaryHtml =
           '<div class="ext-summary-bar">' +
           '<div class="ext-summary-pills">' +
-          activeGroups
+          jumpPills
             .map(function (g) {
-              return '<span class="mmf-inline-badge ' + g.badgeCls + '">' + g.shortTitle + ' ' + g.items.length + '</span>';
+              return '<button type="button" class="mmf-inline-badge ext-summary-pill js-ext-pill-jump ' + g.badgeCls + '" data-group="' + g.key + '" title="Ir a ' + MMF.escapeHtml(g.title) + '">' + g.shortTitle + ' ' + g.count + '</button>';
             })
             .join('') +
           '</div>' +
@@ -1060,10 +1190,6 @@
         var gs = groupsSpec[gi];
         html += renderExtractedGroup(gs.key, gs.title, gs.items, gs.badgeCls);
       }
-      var isSinglePureTable =
-        _traceAst.segments.length === 1 &&
-        _traceAst.segments[0].type === 'csv-block' &&
-        _analysis.datasets.length === 1;
       if (isSinglePureTable) {
         var ds0 = _analysis.datasets[0];
         var dsRows = ds0.rows ? ds0.rows.length : 0;
@@ -1110,11 +1236,14 @@
       var isCol = !!_collapsedGroups[groupKey];
       return (
         '<div class="panel-section ext-group' + (isCol ? ' is-collapsed' : '') + '" data-group="' + groupKey + '">' +
+        '<div class="ext-group-head-row">' +
         '<button type="button" class="ext-group-head js-ext-toggle" data-group="' + groupKey + '" aria-expanded="' + (!isCol ? 'true' : 'false') + '">' +
         '<span class="ext-group-chevron" aria-hidden="true">' + MMF.icons.chevron + '</span>' +
         '<span class="ext-group-title">' + title + '</span>' +
         '<span class="ext-group-count">' + items.length + '</span>' +
         '</button>' +
+        '<button type="button" class="ext-group-copy js-ext-copy-group" data-group="' + groupKey + '" title="Copiar todos los valores de ' + MMF.escapeHtml(title) + '" aria-label="Copiar grupo">' + MMF.icons.copy + '</button>' +
+        '</div>' +
         '<div class="item-list">' +
         items
           .map(function (it) {
@@ -1192,6 +1321,43 @@
     }
 
     function bindExtractorEvents(pane) {
+      var pillJumps = pane.querySelectorAll('.js-ext-pill-jump');
+      for (var pj = 0; pj < pillJumps.length; pj++) {
+        pillJumps[pj].addEventListener('click', function () {
+          var grp = this.getAttribute('data-group');
+          if (!grp) return;
+          if (_collapsedGroups[grp]) {
+            _collapsedGroups[grp] = false;
+            var gWrap = pane.querySelector('.ext-group[data-group="' + grp + '"]');
+            if (gWrap) {
+              gWrap.classList.remove('is-collapsed');
+              var gHead = gWrap.querySelector('.js-ext-toggle');
+              if (gHead) gHead.setAttribute('aria-expanded', 'true');
+            }
+          }
+          var targetGrp = grp === 'tables'
+            ? pane.querySelector('.panel-section-table')
+            : pane.querySelector('.ext-group[data-group="' + grp + '"]');
+          if (targetGrp && targetGrp.scrollIntoView) {
+            targetGrp.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        });
+      }
+
+      var copyGroupBtns = pane.querySelectorAll('.js-ext-copy-group');
+      for (var cg = 0; cg < copyGroupBtns.length; cg++) {
+        copyGroupBtns[cg].addEventListener('click', function (e) {
+          e.stopPropagation();
+          var grp = this.getAttribute('data-group');
+          var list = _analysis && _analysis.extracted && _analysis.extracted[grp];
+          if (!list || list.length === 0) return;
+          var vals = list.map(function (it) { return it.value; }).join('\n');
+          MMF.copyToClipboard(vals).then(function () {
+            if (_callbacks.onToast) _callbacks.onToast(list.length + ' elemento(s) copiado(s)');
+          });
+        });
+      }
+
       var prevBtns = pane.querySelectorAll('.js-ext-bin-preview');
       for (var bp = 0; bp < prevBtns.length; bp++) {
         prevBtns[bp].addEventListener('click', function () {

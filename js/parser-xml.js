@@ -17,6 +17,8 @@
     var rootChildren = [];
     var warnings = [];
     var stack = [{ tag: '__root__', children: rootChildren }];
+    var MAX_XML_DEPTH = 128;
+    var skipDepth = 0;
 
     function addWarning(severity, code, message, localOffset, nodeId) {
       var absOffset = base + Math.max(0, Math.min(localOffset, len));
@@ -39,7 +41,7 @@
     function checkUnescapedAmpersands(rawStr, startOffset, nodeId) {
       if (!rawStr || rawStr.indexOf('&') === -1) return false;
       var badFound = false;
-      var re = /&(?!(?:#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);)/g;
+      var re = /&(?!(?:#x[0-9a-fA-F]+|#[0-9]+|[A-Za-z_\u00C0-\u02FF\u0370-\u1FFF][A-Za-z0-9_.:-\u00B7-\u02FF\u0370-\u1FFF]*);)/g;
       var m;
       while ((m = re.exec(rawStr)) !== null) {
         badFound = true;
@@ -58,13 +60,28 @@
     function isNameStart(ch) {
       if (!ch) return false;
       var c = ch.charCodeAt(0);
-      return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 58;
+      return (
+        (c >= 65 && c <= 90) ||
+        (c >= 97 && c <= 122) ||
+        c === 95 ||
+        c === 58 ||
+        (c >= 0xC0 && c !== 0xD7 && c !== 0xF7 && c <= 0xD7FF)
+      );
     }
 
     function isNameChar(ch) {
       if (!ch) return false;
       var c = ch.charCodeAt(0);
-      return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c === 58 || c === 46 || c === 45;
+      return (
+        (c >= 65 && c <= 90) ||
+        (c >= 97 && c <= 122) ||
+        (c >= 48 && c <= 57) ||
+        c === 95 ||
+        c === 58 ||
+        c === 46 ||
+        c === 45 ||
+        (c >= 0xB7 && c !== 0xD7 && c !== 0xF7 && c <= 0xD7FF)
+      );
     }
 
     function isWsChar(ch) {
@@ -76,26 +93,68 @@
     while (pos < len) {
       var lt = src.indexOf('<', pos);
       if (lt === -1) {
-        var tail = src.slice(pos);
-        if (tail.trim().length > 0) {
-          var tailNode = makeTextNode(tail, pos, len);
-          currentParent().children.push(tailNode);
-          checkUnescapedAmpersands(tail, pos, tailNode.id);
+        if (skipDepth === 0) {
+          var tail = src.slice(pos);
+          if (tail.trim().length > 0) {
+            var tailNode = makeTextNode(tail, pos, len);
+            currentParent().children.push(tailNode);
+            checkUnescapedAmpersands(tail, pos, tailNode.id);
+          }
         }
         break;
       }
 
       if (lt > pos) {
-        var textChunk = src.slice(pos, lt);
-        if (textChunk.trim().length > 0) {
-          var tNode = makeTextNode(textChunk, pos, lt);
-          currentParent().children.push(tNode);
-          checkUnescapedAmpersands(textChunk, pos, tNode.id);
+        if (skipDepth === 0) {
+          var textChunk = src.slice(pos, lt);
+          if (textChunk.trim().length > 0) {
+            var tNode = makeTextNode(textChunk, pos, lt);
+            currentParent().children.push(tNode);
+            checkUnescapedAmpersands(textChunk, pos, tNode.id);
+          }
         }
         pos = lt;
       }
 
       // Now src[pos] === '<'
+      // Fast-skip mode when inside an over-deep XML subtree (> MAX_XML_DEPTH)
+      if (skipDepth > 0) {
+        if (src.slice(pos, pos + 4) === '<!--') {
+          var ecS = src.indexOf('-->', pos + 4);
+          pos = ecS === -1 ? len : ecS + 3;
+          continue;
+        }
+        if (src.slice(pos, pos + 9) === '<![CDATA[') {
+          var ecdS = src.indexOf(']]>', pos + 9);
+          pos = ecdS === -1 ? len : ecdS + 3;
+          continue;
+        }
+        if (src.slice(pos, pos + 2) === '<?') {
+          var epiS = src.indexOf('?>', pos + 2);
+          pos = epiS === -1 ? len : epiS + 2;
+          continue;
+        }
+        if (src.slice(pos, pos + 2) === '<!') {
+          var edtS = findTagCloseSkippingQuotes(src, pos + 2);
+          pos = edtS === -1 ? len : edtS + 1;
+          continue;
+        }
+        if (src.slice(pos, pos + 2) === '</') {
+          var ecGt = src.indexOf('>', pos + 2);
+          pos = ecGt === -1 ? len : ecGt + 1;
+          skipDepth -= 1;
+          continue;
+        }
+        if (pos + 1 < len && isNameStart(src.charAt(pos + 1))) {
+          var eoGt = findTagCloseSkippingQuotes(src, pos + 1);
+          if (eoGt === -1) { pos = len; break; }
+          if (src.charAt(eoGt - 1) !== '/') skipDepth += 1;
+          pos = eoGt + 1;
+          continue;
+        }
+        pos += 1;
+        continue;
+      }
       // 1. Comment <!-- ... -->
       if (src.slice(pos, pos + 4) === '<!--') {
         var endComment = src.indexOf('-->', pos + 4);
@@ -384,6 +443,31 @@
           addWarning('warning', 'XML_TRUNCATED_TAG', 'Etiqueta <' + tagName + '> truncada al final.', pos, elId);
         }
 
+        if (stack.length > MAX_XML_DEPTH) {
+          addWarning(
+            'error',
+            'XML_MAX_DEPTH',
+            'Profundidad máxima de XML alcanzada (subárbol omitido).',
+            pos,
+            elId
+          );
+          if (currentParent() && currentParent().tag !== '__root__') {
+            currentParent().repaired = true;
+          }
+          if (!selfClosing && !tagMalformed) {
+            skipDepth = 1;
+          }
+          pos = Math.max(pos + 1, oPos);
+          continue;
+        }
+
+        var preserveSp = false;
+        for (var ai = 0; ai < attrs.length; ai++) {
+          if (attrs[ai].name === 'xml:space' && attrs[ai].value === 'preserve') {
+            preserveSp = true;
+            break;
+          }
+        }
         var lcEl = MMF.lineColFromOffset(refText, base + pos);
         var elNode = {
           id: elId,
@@ -392,6 +476,7 @@
           attributes: attrs,
           children: [],
           selfClosing: selfClosing,
+          preserveSpace: preserveSp,
           startOffset: base + pos,
           endOffset: base + oPos,
           line: lcEl.line,
@@ -465,13 +550,16 @@
 
     function findTagCloseSkippingQuotes(s, start) {
       var q = null;
+      var bracketDepth = 0;
       for (var i = start; i < s.length; i++) {
         var c = s.charAt(i);
         if (q) {
           if (c === q) q = null;
         } else {
           if (c === '"' || c === "'") q = c;
-          else if (c === '>') return i;
+          else if (c === '[') bracketDepth += 1;
+          else if (c === ']' && bracketDepth > 0) bracketDepth -= 1;
+          else if (c === '>' && bracketDepth === 0) return i;
         }
       }
       return -1;

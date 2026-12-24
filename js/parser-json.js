@@ -62,13 +62,56 @@
       }
     }
 
+    function skipBalancedJsonSubtree() {
+      var ch = src.charAt(pos);
+      if (ch === '[' || ch === '{') {
+        var bDepth = 0;
+        var inStr = '';
+        while (pos < len) {
+          var c = src.charAt(pos);
+          if (inStr) {
+            if (c === '\\') { pos += 2; continue; }
+            if (c === inStr) inStr = '';
+            pos += 1;
+            continue;
+          }
+          if (c === '"' || c === "'") {
+            inStr = c;
+          } else if (c === '[' || c === '{') {
+            bDepth += 1;
+          } else if (c === ']' || c === '}') {
+            bDepth -= 1;
+            pos += 1;
+            if (bDepth <= 0) break;
+            continue;
+          }
+          pos += 1;
+        }
+      } else {
+        while (pos < len && !/[\s,\]\}]/.test(src.charAt(pos))) pos += 1;
+      }
+    }
+
     function parseValue(depth) {
       skipWsAndComments();
       if (pos >= len) return null;
       if (depth > 128) {
         var dId = MMF.uid('jerr');
-        addWarning('error', 'JSON_MAX_DEPTH', 'Profundidad máxima de JSON alcanzada.', pos, dId);
-        return null;
+        var dStart = pos;
+        addWarning('error', 'JSON_MAX_DEPTH', 'Profundidad máxima de JSON alcanzada (subárbol omitido).', dStart, dId);
+        skipBalancedJsonSubtree();
+        var lcD = MMF.lineColFromOffset(refText, base + dStart);
+        return {
+          id: dId,
+          type: 'json-null',
+          value: null,
+          raw: 'null',
+          startOffset: base + dStart,
+          endOffset: base + pos,
+          line: lcD.line,
+          col: lcD.col,
+          repaired: true
+        };
       }
 
       var ch = src.charAt(pos);
@@ -79,7 +122,25 @@
         var rawXmlNode = tryParseRawXmlValue();
         if (rawXmlNode) return rawXmlNode;
       }
-      if (ch === '-' || (ch >= '0' && ch <= '9')) return parseNumber();
+      if (ch === '-' && src.slice(pos + 1, pos + 9) === 'Infinity' && !isIdentChar(src.charAt(pos + 9))) {
+        var nInfNode = parseLiteral('json-null', null, '-Infinity', 9);
+        nInfNode.repaired = true;
+        addWarning('warning', 'JSON_NONSTANDARD_LITERAL', 'Valor "-Infinity" no estándar en JSON normalizado a null.', nInfNode.startOffset - base, nInfNode.id);
+        return nInfNode;
+      }
+      if (ch === '-' || ch === '+' || (ch >= '0' && ch <= '9') || (ch === '.' && src.charAt(pos + 1) >= '0' && src.charAt(pos + 1) <= '9')) return parseNumber();
+      if (src.slice(pos, pos + 3) === 'NaN' && !isIdentChar(src.charAt(pos + 3))) {
+        var nanNode = parseLiteral('json-null', null, 'NaN', 3);
+        nanNode.repaired = true;
+        addWarning('warning', 'JSON_NONSTANDARD_LITERAL', 'Valor "NaN" no estándar en JSON normalizado a null.', nanNode.startOffset - base, nanNode.id);
+        return nanNode;
+      }
+      if (src.slice(pos, pos + 8) === 'Infinity' && !isIdentChar(src.charAt(pos + 8))) {
+        var infNode = parseLiteral('json-null', null, 'Infinity', 8);
+        infNode.repaired = true;
+        addWarning('warning', 'JSON_NONSTANDARD_LITERAL', 'Valor "Infinity" no estándar en JSON normalizado a null.', infNode.startOffset - base, infNode.id);
+        return infNode;
+      }
       if (src.slice(pos, pos + 4) === 'true' && !isIdentChar(src.charAt(pos + 4))) {
         return parseLiteral('json-boolean', true, 'true', 4);
       }
@@ -167,6 +228,7 @@
               } else {
                 out += '\\u';
                 repaired = true;
+                addWarning('warning', 'JSON_INVALID_UNICODE', 'Escape Unicode "\\u' + hex + '" inválido en cadena JSON.', pos - 2, id);
               }
               break;
             default:
@@ -204,7 +266,8 @@
       var start = pos;
       numStrictRe.lastIndex = pos;
       var m = numStrictRe.exec(src);
-      if (m) {
+      var afterStrict = m ? src.charAt(pos + m[0].length) : '';
+      if (m && !/[0-9.eE+-]/.test(afterStrict)) {
         pos += m[0].length;
         var raw = m[0];
         var lc = MMF.lineColFromOffset(refText, base + start);
@@ -512,6 +575,11 @@
           pos += 1;
           break;
         }
+        if (src.charAt(pos) === '}') {
+          repaired = true;
+          addWarning('warning', 'JSON_TRUNCATED_ARRAY', 'Array JSON sin corchete de cierre "]" antes de "}".', start, id);
+          break;
+        }
         if (src.charAt(pos) === ',') {
           repaired = true;
           addWarning('warning', 'JSON_EXTRA_COMMA', 'Coma extra en array JSON.', pos, id);
@@ -547,6 +615,10 @@
           }
         } else if (nextCh === ']') {
           pos += 1;
+          break;
+        } else if (nextCh === '}') {
+          repaired = true;
+          addWarning('warning', 'JSON_TRUNCATED_ARRAY', 'Array JSON sin corchete de cierre "]" antes de "}".', start, id);
           break;
         } else {
           repaired = true;

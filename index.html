@@ -23,16 +23,18 @@
         <button type="button" id="btn-tab-add" class="btn btn-icon trace-tab-add" title="Nueva pestaña (Alt+T)" aria-label="Nueva pestaña">+</button>
       </div>
 
-      <div class="toolbar-group toolbar-group-plain">
+      <div class="toolbar-group toolbar-group-plain topbar-tools">
         <button type="button" id="btn-scratchpad" class="btn" title="Editor de texto técnico (Alt+N)" hidden>Editor</button>
         <button type="button" id="btn-diff" class="btn" title="Comparar dos trazas (Diff)">Comparar</button>
         <button type="button" id="btn-history" class="btn" title="Historial local">Historial</button>
       </div>
 
-      <div class="toolbar-group">
-        <button type="button" id="btn-toggle-left" class="btn btn-icon is-active" title="Mostrar/ocultar panel de entrada"></button>
-        <button type="button" id="btn-toggle-right" class="btn btn-icon is-active" title="Mostrar/ocultar panel de análisis"></button>
-        <button type="button" id="btn-settings" class="btn btn-icon" title="Configuración (Ctrl+,)" aria-label="Configuración"></button>
+      <div class="toolbar-group topbar-layout-group">
+        <div class="topbar-panel-seg" role="group" aria-label="Paneles">
+          <button type="button" id="btn-toggle-left" class="btn btn-icon is-active" title="Mostrar/ocultar panel de entrada"></button>
+          <button type="button" id="btn-toggle-right" class="btn btn-icon is-active" title="Mostrar/ocultar panel de análisis"></button>
+        </div>
+        <button type="button" id="btn-settings" class="btn btn-icon topbar-settings-btn" title="Configuración (Ctrl+,)" aria-label="Configuración"></button>
       </div>
     </header>
 

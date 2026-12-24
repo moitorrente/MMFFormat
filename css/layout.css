@@ -119,6 +119,85 @@ body.is-resizing {
   padding-left: 0;
 }
 
+.topbar-tools {
+  gap: 2px;
+}
+
+.topbar .topbar-tools .btn {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+  padding: 0 8px;
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.topbar .topbar-tools .btn:hover {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text-main);
+}
+
+.topbar .topbar-tools .btn:active,
+.topbar .topbar-tools .btn.is-active {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-bright);
+}
+
+.topbar-layout-group {
+  gap: 6px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+
+.topbar-panel-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px;
+  gap: 1px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--bg-input);
+}
+
+.topbar .topbar-panel-seg .btn.btn-icon {
+  width: 24px;
+  height: 22px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-dim);
+  box-shadow: none;
+  border-radius: 3px;
+}
+
+.topbar .topbar-panel-seg .btn.btn-icon:hover {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text-main);
+}
+
+.topbar .topbar-panel-seg .btn.btn-icon.is-active {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-bright);
+}
+
+.topbar .btn.btn-icon.topbar-settings-btn {
+  width: 26px;
+  height: 24px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+  box-shadow: none;
+}
+
+.topbar .btn.btn-icon.topbar-settings-btn:hover {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text-main);
+}
+
 .toolbar-spacer {
   flex: 1;
   min-width: 4px;
@@ -1006,15 +1085,47 @@ body.is-resizing .pane-right {
 }
 
 .pane-left .pane-header .btn-xs {
-  height: 21px;
-  padding: 0 5px;
+  height: 22px;
+  padding: 0 6px;
   font-size: 11px;
   gap: 3px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+  box-shadow: none;
+}
+
+.pane-left .pane-header .btn-xs:hover {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text-main);
+}
+
+.pane-left .pane-header .btn-xs.is-active,
+.pane-left .pane-header .btn-xs[aria-expanded="true"] {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-bright);
 }
 
 .pane-left .pane-header .btn-xs.btn-icon {
-  width: 21px;
+  width: 22px;
   padding: 0;
+}
+
+#btn-input-collapse {
+  position: relative;
+  margin-left: 4px;
+}
+
+#btn-input-collapse::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: 4px;
+  bottom: 4px;
+  width: 1px;
+  background: var(--border);
 }
 
 #input-transform-menu {
@@ -1360,10 +1471,20 @@ body.is-resizing .pane-right {
 .pane-right-collapse {
   margin-left: auto;
   margin-right: 6px;
-  width: 21px;
-  height: 21px;
+  width: 22px;
+  height: 22px;
   padding: 0;
   flex-shrink: 0;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+  box-shadow: none;
+}
+
+.pane-right-collapse:hover {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text-main);
 }
 
 .pane-reopen-btn {

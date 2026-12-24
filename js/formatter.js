@@ -136,7 +136,7 @@
   }
 
   function formatXmlNode(node, indentStr, depth, minify, expandEmbedded, expandBase64, sortKeys) {
-    if (!node) return '';
+    if (!node || depth > 200) return '';
     var pad = minify ? '' : rep(indentStr, depth);
 
     if (node.type === 'xml-decl') return pad + '<?' + node.text + '?>';
@@ -180,6 +180,34 @@
         return pad + '<' + node.tag + attrStr + (node.selfClosing ? '/>' : '></' + node.tag + '>');
       }
 
+      // xml:space="preserve": keep raw whitespace verbatim
+      if (node.preserveSpace) {
+        var presInner = '';
+        for (var ps = 0; ps < children.length; ps++) {
+          var pCh = children[ps];
+          if (pCh.type === 'xml-text') presInner += MMF.escapeXmlEntities(pCh.text, false);
+          else presInner += formatXmlNode(pCh, indentStr, 0, true, false, false, sortKeys);
+        }
+        return pad + '<' + node.tag + attrStr + '>' + presInner + '</' + node.tag + '>';
+      }
+
+      // Adjacent CDATA sections (e.g. split ']]>' escape) must stay contiguous without inserted whitespace
+      if (children.length >= 2) {
+        var onlyPlainCdata = true;
+        var cdataConcat = '';
+        for (var cd = 0; cd < children.length; cd++) {
+          var cdc = children[cd];
+          if (cdc.type !== 'xml-cdata' || cdc.embedded || (expandBase64 && cdc.base64Embedded)) {
+            onlyPlainCdata = false;
+            break;
+          }
+          cdataConcat += '<![CDATA[' + cdc.text + ']]>';
+        }
+        if (onlyPlainCdata) {
+          return pad + '<' + node.tag + attrStr + '>' + cdataConcat + '</' + node.tag + '>';
+        }
+      }
+
       // Single short text/cdata child inline check
       if (children.length === 1) {
         var only = children[0];
@@ -192,9 +220,23 @@
       }
 
       if (minify) {
+        var hasElInMin = false;
+        var hasTxtInMin = false;
+        for (var cm = 0; cm < children.length; cm++) {
+          if (children[cm].type === 'xml-element') hasElInMin = true;
+          else if (children[cm].type === 'xml-text' && (children[cm].text || '').trim()) hasTxtInMin = true;
+        }
+        var isMixedMin = hasElInMin && hasTxtInMin;
         var innerM = '';
         for (var c = 0; c < children.length; c++) {
-          innerM += formatXmlNode(children[c], indentStr, 0, true, false, false, sortKeys);
+          if (isMixedMin && children[c].type === 'xml-text') {
+            var mTxt = String(children[c].text || '').replace(/\s+/g, ' ');
+            if (c === 0) mTxt = mTxt.replace(/^\s+/, '');
+            if (c === children.length - 1) mTxt = mTxt.replace(/\s+$/, '');
+            innerM += MMF.escapeXmlEntities(mTxt, false);
+          } else {
+            innerM += formatXmlNode(children[c], indentStr, 0, true, false, false, sortKeys);
+          }
         }
         return '<' + node.tag + attrStr + '>' + innerM + '</' + node.tag + '>';
       }

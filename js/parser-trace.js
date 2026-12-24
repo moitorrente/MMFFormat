@@ -168,7 +168,7 @@
       }
     }
 
-    if (segments.length === 0 && /^(?:--|\/\*|(?:SELECT|WITH|INSERT|UPDATE|DELETE|MERGE)\b)/i.test(trimmed)) {
+    if (segments.length === 0 && /^(?:--|\/\*|(?:SELECT|WITH|INSERT|UPDATE|DELETE|MERGE|CALL|EXEC|EXECUTE)\b)/i.test(trimmed)) {
       var pureSqlBlk = readSqlBlock(text, leadingWs);
       if (pureSqlBlk && !text.slice(pureSqlBlk.nextPos).trim()) {
         detectedFormat = 'SQL';
@@ -393,7 +393,7 @@
     }
 
     function indexXmlNode(node, parentId, depth, parentXpath, parentHybrid, siblingIndex) {
-      if (!node) return;
+      if (!node || depth > 200) return;
       if (node.type === 'xml-element') {
         var xp = parentXpath + '/' + node.tag + (siblingIndex > 0 ? '[' + siblingIndex + ']' : '');
         var hyb = parentHybrid ? parentHybrid + '/' + node.tag : '/' + node.tag;
@@ -881,7 +881,7 @@
     var firstEnd = firstNl === -1 ? len : firstNl;
     if (firstEnd > startPos && text.charAt(firstEnd - 1) === '\r') firstEnd -= 1;
     var firstLine = text.slice(startPos, firstEnd).trim();
-    if (!/^(?:--|\/\*|(?:SELECT|WITH|INSERT|UPDATE|DELETE|MERGE)\b)/i.test(firstLine)) return null;
+    if (!/^(?:--|\/\*|(?:SELECT|WITH|INSERT|UPDATE|DELETE|MERGE|CALL|EXEC|EXECUTE)\b)/i.test(firstLine)) return null;
 
     var scanPos = startPos;
     var lastSqlEnd = -1;
@@ -1152,9 +1152,18 @@
     var pos = startPos;
     var depth = 0;
     var sawRoot = false;
+    var logLineBreakRe = /\r?\n(?:\uFEFF)?\s*\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}/;
 
     while (pos < len) {
       var lt = text.indexOf('<', pos);
+      var gapEnd = lt === -1 ? len : lt;
+      if (sawRoot && depth > 0 && gapEnd > pos) {
+        var gap = text.slice(pos, gapEnd);
+        var logM = logLineBreakRe.exec(gap);
+        if (logM) {
+          return pos + logM.index;
+        }
+      }
       if (lt === -1) return len;
       pos = lt;
 
@@ -1174,7 +1183,7 @@
         continue;
       }
       if (text.slice(pos, pos + 2) === '<!') {
-        var edt = findTagClose(text, pos + 2);
+        var edt = findTagClose(text, pos + 2, true);
         pos = edt === -1 ? len : edt + 1;
         continue;
       }
@@ -1205,31 +1214,55 @@
     return len;
   }
 
-  function findTagClose(s, from) {
+  function findTagClose(s, from, trackBrackets) {
     var q = null;
+    var bDepth = 0;
     for (var i = from; i < s.length; i++) {
       var c = s.charAt(i);
       if (q) {
         if (c === q) q = null;
       } else {
         if (c === '"' || c === "'") q = c;
-        else if (c === '>') return i;
+        else if (trackBrackets && c === '[') bDepth += 1;
+        else if (trackBrackets && c === ']' && bDepth > 0) bDepth -= 1;
+        else if (c === '>' && (!trackBrackets || bDepth === 0)) return i;
       }
     }
     return -1;
   }
 
   function findInlineStructuredPayloadStart(lineText) {
-    // Look for '={' or ':{' or ' {' mid-line, or inline XML '<tag...'
+    // Look for '={' or ':{' or ' {' mid-line, or inline XML '<tag...' outside quoted KV values like p="<e j=\"...\">"
+    var inKvQuote = '';
     for (var i = 1; i < lineText.length; i++) {
       var ch = lineText.charAt(i);
       var prev = lineText.charAt(i - 1);
+      if (inKvQuote) {
+        if (ch === '\\') { i += 1; continue; }
+        if (ch === inKvQuote) inKvQuote = '';
+        continue;
+      }
+      if ((ch === '"' || ch === "'") && (prev === '=' || prev === ':')) {
+        // Only treat as a quoted KV string if a matching unescaped closing quote exists on this line
+        var scanQ = i + 1;
+        var hasCloseQ = false;
+        while (scanQ < lineText.length) {
+          var qc = lineText.charAt(scanQ);
+          if (qc === '\\') { scanQ += 2; continue; }
+          if (qc === ch) { hasCloseQ = true; break; }
+          scanQ += 1;
+        }
+        if (hasCloseQ) {
+          inKvQuote = ch;
+          continue;
+        }
+      }
       if ((ch === '{' || ch === '[') && (prev === '=' || prev === ':' || prev === ' ' || prev === '\t')) {
         if (MMF.decoders.looksLikeJsonStart(lineText.slice(i))) {
           return i;
         }
       }
-      if (ch === '<' && looksLikeXmlBlockStart(lineText.slice(i))) {
+      if (ch === '<' && prev !== '"' && prev !== "'" && looksLikeXmlBlockStart(lineText.slice(i))) {
         return i;
       }
     }
@@ -1238,22 +1271,41 @@
 
   function buildLogLineSegment(lineText, startOffset, endOffset, fullText) {
     var lc = MMF.lineColFromOffset(fullText, startOffset);
-    var tsMatch = /^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?)/.exec(lineText.trim());
+    var trimmedLine = lineText.trim();
+    var tsMatch = /^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?)/.exec(trimmedLine);
     var lvlMatch = /\b(FATAL|ERROR|WARN(?:ING)?|INFO|DEBUG|TRACE)\b/.exec(lineText);
-    var rawKvs = MMF.decoders.extractInlineKeyValues(lineText);
-    var kvPairs = rawKvs.map(function (kv) {
-      return {
-        id: MMF.uid('kv'),
-        type: 'log-kv',
-        key: kv.key,
-        value: kv.value,
-        rawValue: kv.rawValue,
-        startOffset: startOffset + kv.start,
-        endOffset: startOffset + kv.end,
-        line: lc.line,
-        col: lc.col + kv.start
-      };
-    });
+    var standaloneQs = MMF.decoders.tryParseQueryString ? MMF.decoders.tryParseQueryString(trimmedLine) : null;
+    var kvPairs;
+    if (standaloneQs && standaloneQs.pairs && standaloneQs.pairs.length > 0) {
+      kvPairs = standaloneQs.pairs.map(function (p) {
+        return {
+          id: MMF.uid('kv'),
+          type: 'log-kv',
+          key: p.key,
+          value: p.value,
+          rawValue: p.rawValue,
+          startOffset: startOffset,
+          endOffset: endOffset,
+          line: lc.line,
+          col: lc.col
+        };
+      });
+    } else {
+      var rawKvs = MMF.decoders.extractInlineKeyValues(lineText);
+      kvPairs = rawKvs.map(function (kv) {
+        return {
+          id: MMF.uid('kv'),
+          type: 'log-kv',
+          key: kv.key,
+          value: kv.value,
+          rawValue: kv.rawValue,
+          startOffset: startOffset + kv.start,
+          endOffset: startOffset + kv.end,
+          line: lc.line,
+          col: lc.col + kv.start
+        };
+      });
+    }
 
     return {
       id: MMF.uid('log'),
