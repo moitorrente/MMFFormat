@@ -43,6 +43,7 @@
     var _csvAuditOpenIds = new Set();
     var _csvActiveCol = {};
     var _csvHiddenCols = {};
+    var _csvPinnedCol = {};
     var _stackOnlyAppIds = new Set();
     var _resolvedSqlIds = new Set();
     var _bookmarkedKeys = new Set();
@@ -508,9 +509,21 @@
 
       var delimSelect =
         '<span class="dropdown-wrap mmf-csv-menu-wrap">' +
-        '<button type="button" class="mmf-mini-btn mmf-csv-menu-btn js-csv-delim-toggle" data-csv-id="' + id + '" aria-haspopup="listbox" aria-expanded="false" title="Cambiar delimitador o modo">' + MMF.escapeHtml(curDelimLabel) + ' <span class="dropdown-caret">▾</span></button>' +
-        '<div class="dropdown-menu dropdown-menu-right dropdown-menu-compact mmf-cselect-menu mmf-csv-delim-menu" role="listbox">' +
+        '<button type="button" class="mmf-mini-btn mmf-csv-menu-btn js-csv-delim-toggle" data-csv-id="' + id + '" aria-haspopup="menu" aria-expanded="false" title="Delimitador, cabecera y formato">Ajustes' + (selDelim !== 'auto' ? ' · ' + MMF.escapeHtml(curDelimLabel) : '') + ' <span class="dropdown-caret">▾</span></button>' +
+        '<div class="dropdown-menu dropdown-menu-right dropdown-menu-compact mmf-cselect-menu mmf-csv-delim-menu" role="menu">' +
+        '<div class="dropdown-group-title">Delimitador</div>' +
         delimItemsHtml +
+        '<div class="dropdown-sep"></div>' +
+        '<button type="button" class="dropdown-item mmf-cselect-item js-csv-toggle-header' + (csvObj.hasHeader ? ' is-selected' : '') + '" data-csv-id="' + id + '" role="menuitemcheckbox" aria-checked="' + (csvObj.hasHeader ? 'true' : 'false') + '">' +
+        '<span class="mmf-cselect-item-text">1.ª fila es cabecera</span>' +
+        (csvObj.hasHeader ? '<span class="mmf-cselect-check" aria-hidden="true">✓</span>' : '') +
+        '</button>' +
+        (!isTable
+          ? '<button type="button" class="dropdown-item mmf-cselect-item js-toggle-csv-align' + (!isCompact ? ' is-selected' : '') + '" data-csv-id="' + id + '" role="menuitemcheckbox" aria-checked="' + (!isCompact ? 'true' : 'false') + '">' +
+            '<span class="mmf-cselect-item-text">Alinear columnas</span>' +
+            (!isCompact ? '<span class="mmf-cselect-check" aria-hidden="true">✓</span>' : '') +
+            '</button>'
+          : '') +
         '</div>' +
         '</span>';
 
@@ -539,18 +552,14 @@
         '<button type="button" class="mmf-csv-view-btn js-csv-view-mode' + (!isTable ? ' is-active' : '') + '" data-csv-id="' + id + '" data-mode="text">Texto</button>' +
         '<button type="button" class="mmf-csv-view-btn js-csv-view-mode' + (isTable ? ' is-active' : '') + '" data-csv-id="' + id + '" data-mode="table">Tabla</button>' +
         '</span>' +
-        (!isTable
-          ? '<button type="button" class="mmf-mini-btn js-toggle-csv-align" data-csv-id="' + id + '" title="Alternar alineación de columnas">' + (isCompact ? 'Alinear' : 'Compacto') + '</button>'
-          : '') +
-        delimSelect +
-        fwInput +
-        '<button type="button" class="mmf-mini-btn js-csv-toggle-header' + (csvObj.hasHeader ? ' is-active' : '') + '" data-csv-id="' + id + '" title="Indicar si la primera fila es cabecera">Cabecera</button>' +
         (!isEmbedded || warnCnt > 0
           ? '<button type="button" class="mmf-mini-btn js-csv-toggle-audit' + (warnCnt > 0 ? ' is-warn' : '') + (isAuditOpen ? ' is-active' : '') + '" data-csv-id="' + id + '" title="Ver auditoría de calidad y estadísticas por columna">' +
             (warnCnt > 0 ? '⚠ ' + warnCnt + (warnCnt === 1 ? ' aviso' : ' avisos') : 'Stats') +
             '</button>'
           : '') +
         exportMenu +
+        delimSelect +
+        fwInput +
         '</span>'
       );
     }
@@ -635,20 +644,13 @@
         var row = rows[ri];
         var rCells = row.cells || [];
         var hit = true;
-        if (colFilter && colFilter.needle) {
-          if (colFilter.colIdx >= 0) {
-            var tc = rCells[colFilter.colIdx];
-            hit = (tc ? String(tc.value || '') : '').toLowerCase().indexOf(colFilter.needle) !== -1;
-          } else {
-            hit = false;
-            for (var ci = 0; ci < headers.length; ci++) {
-              var ac = rCells[ci];
-              if ((ac ? String(ac.value || '') : '').toLowerCase().indexOf(colFilter.needle) !== -1) {
-                hit = true;
-                break;
-              }
-            }
+        if (colFilter) {
+          var rowVals = new Array(headers.length);
+          for (var ci = 0; ci < headers.length; ci++) {
+            var ac = rCells[ci];
+            rowVals[ci] = ac ? String(ac.value || '') : '';
           }
+          hit = MMF.tableUtils.matchesRow(colFilter, rowVals);
         }
         if (hit) matching.push(row);
       }
@@ -675,6 +677,7 @@
       var id = csvObj.id;
       var headers = csvObj.headers || [];
       var activeCol = _csvActiveCol[id];
+      var pinnedCol = typeof _csvPinnedCol[id] === 'number' ? _csvPinnedCol[id] : -1;
       var limit = _csvTableLimits[id] || CSV_TABLE_RENDER_STEP;
       var rowsSlice = matchingRows.length > limit ? matchingRows.slice(0, limit) : matchingRows;
       var trs = rowsSlice.map(function (row) {
@@ -684,18 +687,25 @@
           var val = cell ? String(cell.value || '') : '';
           var cls = ['mmf-csv-grid-cell', 'js-csv-grid-cell'];
           if (activeCol === idx) cls.push('is-col-active');
+          if (pinnedCol === idx) cls.push('is-col-pinned');
           if (cell && cell.hasTrimDiff) cls.push('has-trim-warn');
           var isNullText = val === 'Null' || val === 'NULL' || val === 'null';
           var isNumVal = val !== '' && !isNullText && /^-?\d+(?:[.,]\d+)?$/.test(val.trim());
           if (isNumVal) cls.push('is-num');
+          var isLong = val.length > 60 || val.indexOf('\n') !== -1;
+          if (isLong) cls.push('is-long-cell');
           var cellTitle = (cell && cell.hasTrimDiff ? 'Espacios sobrantes · ' : '') + 'Doble clic: copiar · Clic derecho: fila / filtrar';
           var cellInner = val === ''
             ? '<span class="td-null">vacío</span>'
             : (isNullText ? '<span class="td-null">' + MMF.escapeHtml(val) + '</span>' : MMF.escapeHtml(val));
+          var expandBtn = isLong
+            ? '<button type="button" class="mmf-cell-expand-btn js-cell-expand" title="Ver contenido completo" aria-label="Ver contenido completo">⤢</button>'
+            : '';
           var cellNodeAttr = cell && cell.id ? ' data-node-id="' + cell.id + '"' : '';
           return (
             '<td class="' + cls.join(' ') + '"' + cellNodeAttr + ' data-csv-id="' + id + '" data-col-idx="' + idx + '" data-col-name="' + MMF.escapeHtml(headers[idx]) + '" data-copy-val="' + MMF.escapeHtml(val) + '" title="' + MMF.escapeHtml(cellTitle) + '">' +
             cellInner +
+            expandBtn +
             '</td>'
           );
         }).join('');
@@ -739,6 +749,12 @@
         if (!hiddenMap[hc]) visibleColIdxs.push(hc);
       }
       if (visibleColIdxs.length === 0 && headers.length > 0) visibleColIdxs = [0];
+      var pinned = typeof _csvPinnedCol[csvObj.id] === 'number' ? _csvPinnedCol[csvObj.id] : -1;
+      var pPos = visibleColIdxs.indexOf(pinned);
+      if (pPos > 0) {
+        visibleColIdxs.splice(pPos, 1);
+        visibleColIdxs.unshift(pinned);
+      }
       return visibleColIdxs;
     }
 
@@ -749,6 +765,7 @@
       var filterVal = _csvTableFilter[id] || '';
       var sortState = _csvTableSort[id] || null;
       var activeCol = _csvActiveCol[id];
+      var pinnedCol = typeof _csvPinnedCol[id] === 'number' ? _csvPinnedCol[id] : -1;
       var visibleColIdxs = getVisibleCsvColIdxs(csvObj);
       var hiddenColCount = Math.max(0, headers.length - visibleColIdxs.length);
       var fsRes = getFilteredSortedCsvRows(csvObj);
@@ -759,19 +776,24 @@
         var arrow = sortState && sortState.colIdx === idx ? (sortState.asc ? ' ▲' : ' ▼') : '';
         var stat = audit.colStats && audit.colStats[idx];
         var activeCls = activeCol === idx ? ' is-col-active' : '';
+        var pinCls = pinnedCol === idx ? ' is-col-pinned' : '';
+        var pinMark = pinnedCol === idx ? '<span class="th-pin-dot" title="Columna fijada">📌</span>' : '';
         return (
-          '<th class="js-csv-tbl-sort tok-csv-c' + (idx % 6) + activeCls + '" data-csv-id="' + id + '" data-col-idx="' + idx + '" data-col-name="' + MMF.escapeHtml(h) + '" title="' + MMF.escapeHtml(formatCsvColStatTooltip(stat, idx) + ' · Clic derecho: opciones') + '">' +
+          '<th class="js-csv-tbl-sort tok-csv-c' + (idx % 6) + activeCls + pinCls + '" data-csv-id="' + id + '" data-col-idx="' + idx + '" data-col-name="' + MMF.escapeHtml(h) + '" title="' + MMF.escapeHtml(formatCsvColStatTooltip(stat, idx) + ' · Clic derecho: opciones') + '">' +
           '<span class="th-inner">' +
+          pinMark +
           '<span class="th-label">' + MMF.escapeHtml(h) + arrow + '</span>' +
           '<button type="button" class="th-copy-col js-csv-copy-col" data-csv-id="' + id + '" data-col-idx="' + idx + '" title="Copiar columna">' + MMF.icons.copy + '</button>' +
           '</span>' +
+          '<span class="mmf-col-resizer" title="Arrastra para redimensionar · Doble clic para auto-ajustar"></span>' +
           '</th>'
         );
       }).join('');
 
       var tbodyInner = buildCsvTableBodyHtml(csvObj, visibleColIdxs, fsRes.matchingRows);
-      var hiddenColsBtn = hiddenColCount > 0
-        ? '<button type="button" class="btn btn-xs js-csv-show-cols" data-csv-id="' + id + '" title="Volver a mostrar las columnas ocultas">+' + hiddenColCount + (hiddenColCount === 1 ? ' col oculta' : ' cols ocultas') + ' · Mostrar</button>'
+      var colsBtnLabel = hiddenColCount > 0 ? 'Columnas (' + visibleColIdxs.length + '/' + headers.length + ')' : 'Columnas';
+      var colsBtn = headers.length > 1
+        ? '<button type="button" class="btn btn-xs js-table-cols-btn js-csv-cols-btn' + (hiddenColCount > 0 || pinnedCol >= 0 ? ' is-active' : '') + '" data-csv-id="' + id + '" title="Mostrar, ocultar o fijar columnas">' + colsBtnLabel + ' ▾</button>'
         : '';
 
       return (
@@ -779,11 +801,11 @@
         '<div class="mmf-csv-table-bar">' +
         '<div class="search-box mmf-csv-tbl-search">' +
         '<span class="search-box-icon" aria-hidden="true">' + MMF.icons.search + '</span>' +
-        '<input type="text" class="search-box-input js-csv-tbl-filter" data-csv-id="' + id + '" placeholder="Filtrar filas o col:valor..." value="' + MMF.escapeHtml(filterVal) + '">' +
-        '<button type="button" class="search-icon-btn js-csv-tbl-clear" data-csv-id="' + id + '" title="Limpiar filtro" aria-label="Limpiar filtro">' + MMF.icons.close + '</button>' +
+        '<input type="text" class="search-box-input js-csv-tbl-filter" data-csv-id="' + id + '" placeholder="Filtrar (col:val, >10, !=OK)..." value="' + MMF.escapeHtml(filterVal) + '">' +
+        '<button type="button" class="search-icon-btn js-csv-tbl-clear" data-csv-id="' + id + '" title="Limpiar filtro" aria-label="Limpiar filtro"' + (filterVal ? '' : ' hidden') + '>' + MMF.icons.close + '</button>' +
         '</div>' +
-        hiddenColsBtn +
-        '<span class="mmf-csv-tbl-count" data-total-rows="' + fsRes.totalRows + '">' + visibleCount + ' / ' + fsRes.totalRows + ' filas</span>' +
+        colsBtn +
+        '<span class="mmf-csv-tbl-count" data-total-rows="' + fsRes.totalRows + '"' + (filterVal.trim() ? '' : ' hidden') + '>' + visibleCount + ' / ' + fsRes.totalRows + ' filas</span>' +
         '</div>' +
         '<div class="mmf-csv-grid-scroll">' +
         '<table class="mmf-csv-grid">' +
@@ -838,11 +860,6 @@
 
     function rowToSqlInsert(headers, row) {
       return MMF.tableUtils.rowToSqlInsert(headers, extractRowCellValues(headers, row), 'tabla');
-    }
-
-    function closeCsvCtxMenu() {
-      var m = document.getElementById('mmf-csv-ctx-menu');
-      if (m) m.classList.remove('is-open');
     }
 
     function openCsvCtxMenu(ev, items) {
@@ -2137,8 +2154,11 @@
           var lmHtml = buildCsvLoadMoreHtml(tid, fsRes.matchingRows.length);
           if (lmHtml) scrollBox.insertAdjacentHTML('beforeend', lmHtml);
         }
+        var clearBtn = wrap.querySelector('.js-csv-tbl-clear');
+        if (clearBtn) clearBtn.hidden = !queryVal;
         var countEl = wrap.querySelector('.mmf-csv-tbl-count');
         if (countEl) {
+          countEl.hidden = !String(queryVal || '').trim();
           countEl.textContent = fsRes.matchingRows.length + ' / ' + fsRes.totalRows + ' filas';
         }
       }
@@ -2240,6 +2260,10 @@
         });
       }
 
+      if (MMF.tableUtils && MMF.tableUtils.attachColumnResize) {
+        MMF.tableUtils.attachColumnResize(_container);
+      }
+
       _container.ondblclick = function (e) {
         if (_options.dblClickCopyValue === false) return;
         var td = e.target.closest('.js-csv-grid-cell');
@@ -2270,9 +2294,16 @@
           var hMap = _csvHiddenCols[thCsvId] || {};
           var hCount = Object.keys(hMap).filter(function (k) { return !!hMap[k]; }).length;
           var canHide = (totalCols - hCount) > 1;
+          var isPinned = _csvPinnedCol[thCsvId] === thColIdx;
           var items = [
             { label: 'Ordenar "' + thColName + '" A → Z', run: function () { _csvTableSort[thCsvId] = { colIdx: thColIdx, asc: true }; preserveScrollRerender(); } },
             { label: 'Ordenar "' + thColName + '" Z → A', run: function () { _csvTableSort[thCsvId] = { colIdx: thColIdx, asc: false }; preserveScrollRerender(); } },
+            { label: isPinned ? 'Desfijar columna "' + thColName + '"' : 'Fijar columna "' + thColName + '" a la izquierda', run: function () {
+              if (isPinned) delete _csvPinnedCol[thCsvId];
+              else _csvPinnedCol[thCsvId] = thColIdx;
+              preserveScrollRerender();
+              if (_options.onToast) _options.onToast(isPinned ? 'Columna desfijada' : 'Columna "' + thColName + '" fijada');
+            } },
             { label: 'Copiar columna', run: function () {
               var cb = thEl.querySelector('.js-csv-copy-col');
               if (cb) cb.click();
@@ -2281,6 +2312,7 @@
             { label: 'Ocultar columna "' + thColName + '"', disabled: !canHide, run: function () {
               _csvHiddenCols[thCsvId] = _csvHiddenCols[thCsvId] || {};
               _csvHiddenCols[thCsvId][thColIdx] = true;
+              if (_csvPinnedCol[thCsvId] === thColIdx) delete _csvPinnedCol[thCsvId];
               preserveScrollRerender();
               if (_options.onToast) _options.onToast('Columna "' + thColName + '" ocultada');
             } }
@@ -2580,8 +2612,58 @@
           return;
         }
 
+        var cellExpBtn = e.target.closest('.js-cell-expand');
+        if (cellExpBtn) {
+          e.stopPropagation();
+          var cTd = cellExpBtn.closest('td');
+          if (cTd && MMF.tableUtils && MMF.tableUtils.openCellPopover) {
+            MMF.tableUtils.openCellPopover(cTd, cTd.getAttribute('data-col-name') || '', cTd.getAttribute('data-copy-val') || '', _options.onToast);
+          }
+          return;
+        }
+
+        var csvColsBtn = e.target.closest('.js-csv-cols-btn');
+        if (csvColsBtn) {
+          e.stopPropagation();
+          var colsCsvId = csvColsBtn.getAttribute('data-csv-id');
+          var colsNode = findCsvNodeById(colsCsvId);
+          var colsCsv = colsNode ? resolveCsvObject(colsNode) : null;
+          if (colsCsv && MMF.tableUtils && MMF.tableUtils.openColumnsPopover) {
+            MMF.tableUtils.openColumnsPopover(csvColsBtn, {
+              headers: colsCsv.headers || [],
+              getHiddenMap: function () { return _csvHiddenCols[colsCsvId] || {}; },
+              getPinnedColIdx: function () { return typeof _csvPinnedCol[colsCsvId] === 'number' ? _csvPinnedCol[colsCsvId] : -1; },
+              onToggleCol: function (colIdx, visible) {
+                _csvHiddenCols[colsCsvId] = _csvHiddenCols[colsCsvId] || {};
+                if (visible) delete _csvHiddenCols[colsCsvId][colIdx];
+                else {
+                  _csvHiddenCols[colsCsvId][colIdx] = true;
+                  if (_csvPinnedCol[colsCsvId] === colIdx) delete _csvPinnedCol[colsCsvId];
+                }
+                preserveScrollRerender();
+              },
+              onShowAll: function () {
+                delete _csvHiddenCols[colsCsvId];
+                preserveScrollRerender();
+              },
+              onTogglePin: function (colIdx) {
+                if (_csvPinnedCol[colsCsvId] === colIdx) delete _csvPinnedCol[colsCsvId];
+                else {
+                  if (_csvHiddenCols[colsCsvId]) delete _csvHiddenCols[colsCsvId][colIdx];
+                  _csvPinnedCol[colsCsvId] = colIdx;
+                }
+                preserveScrollRerender();
+              }
+            });
+          }
+          return;
+        }
+
         var csvSortTh = e.target.closest('.js-csv-tbl-sort');
         if (csvSortTh) {
+          if (e.target.closest('.mmf-col-resizer') || (Date.now() - (_container._mmfJustResizedAt || 0) < 180)) {
+            return;
+          }
           e.stopPropagation();
           var stId = csvSortTh.getAttribute('data-csv-id');
           var stCol = parseInt(csvSortTh.getAttribute('data-col-idx'), 10);
@@ -3265,6 +3347,7 @@
       _csvAuditOpenIds.clear();
       _csvActiveCol = {};
       _csvHiddenCols = {};
+      _csvPinnedCol = {};
       _stackOnlyAppIds.clear();
       _resolvedSqlIds.clear();
       _bookmarkedKeys.clear();

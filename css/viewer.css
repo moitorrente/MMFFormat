@@ -829,14 +829,13 @@ mark.mmf-mark.is-mark-active,
 .mmf-csv-table-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   padding: 5px 8px;
   background: var(--bg-header);
   border-bottom: 1px solid var(--border);
 }
-.mmf-csv-tbl-search { flex: 1 1 200px; max-width: 300px; }
-.mmf-csv-tbl-count { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.mmf-csv-tbl-search { flex: 1 1 200px; max-width: 300px; min-width: 140px; }
+.mmf-csv-tbl-count { margin-left: auto; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
 .mmf-csv-grid-scroll {
   max-height: calc(100vh - 205px);
   overflow: auto;
@@ -892,10 +891,18 @@ mark.mmf-mark.is-mark-active,
 .mmf-csv-grid thead th:hover .th-copy-col { opacity: 0.9; }
 .mmf-csv-grid-rn {
   width: 36px;
+  min-width: 36px;
+  position: sticky;
+  left: 0;
+  z-index: 3;
   text-align: right !important;
   color: var(--text-dim);
   background: var(--gutter-bg);
   user-select: none;
+}
+.mmf-csv-grid thead th.mmf-csv-grid-rn {
+  z-index: 6;
+  background: var(--bg-header);
 }
 .mmf-csv-grid-cell { cursor: text; transition: background 0.1s; }
 .mmf-csv-grid-cell.is-col-hover { background: rgba(59, 130, 246, 0.11); }
@@ -3690,12 +3697,6 @@ mark.mmf-mark.is-mark-active,
   color: var(--text-main);
 }
 
-.settings-section-desc {
-  margin: -10px 0 2px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
 .settings-group {
   display: flex;
   flex-direction: column;
@@ -4459,16 +4460,6 @@ mark.mmf-mark.is-mark-active,
   font-family: var(--font-mono);
 }
 
-.sp-param-field-chk {
-  cursor: pointer;
-  user-select: none;
-}
-
-.sp-param-field-chk .sp-param-inp {
-  width: auto;
-  margin: 0;
-}
-
 .sp-param-inp.is-mono {
   font-family: var(--font-mono);
   width: 84px;
@@ -5027,13 +5018,6 @@ mark.mmf-mark.is-mark-active,
   letter-spacing: -0.01em;
 }
 
-.viewer-empty-hero-sub {
-  font-size: 12.5px;
-  color: var(--text-muted);
-  max-width: 420px;
-  line-height: 1.45;
-}
-
 .viewer-empty-hero-actions {
   display: flex;
   flex-wrap: wrap;
@@ -5058,22 +5042,6 @@ mark.mmf-mark.is-mark-active,
   background: rgba(148, 163, 184, 0.10);
   border: 1px solid var(--border);
   color: var(--text-dim);
-}
-
-.viewer-empty-hero-hints {
-  font-size: 11px;
-  color: var(--text-dim);
-  margin-top: 4px;
-}
-
-.viewer-empty-hero-hints kbd {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  padding: 1px 5px;
-  border-radius: 3px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-header);
-  color: var(--text-muted);
 }
 
 .mmf-privacy-seal {
@@ -5351,10 +5319,6 @@ mark.mmf-mark.is-mark-active,
   margin-bottom: 2px;
 }
 
-.settings-section-head .settings-section-desc {
-  margin-bottom: 0;
-}
-
 .settings-search-wrap {
   position: relative;
 }
@@ -5620,6 +5584,269 @@ mark.mmf-mark.is-mark-active,
   opacity: 0.68;
 }
 
+/* Table UX upgrades: pinned columns, column resize, Columns popover & Cell inspector */
+.js-table-cols-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.mmf-csv-grid thead th.is-col-pinned,
+.mmf-csv-grid tbody td.is-col-pinned {
+  position: sticky;
+  left: 36px;
+  z-index: 3;
+  background: var(--bg-panel);
+  box-shadow: 2px 0 6px -2px rgba(0, 0, 0, 0.25);
+}
+
+.mmf-csv-grid thead th.is-col-pinned {
+  z-index: 5;
+  background: var(--bg-header);
+}
+
+.data-table thead th.is-col-pinned,
+.data-table tbody td.is-col-pinned {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: var(--bg-panel);
+  box-shadow: 2px 0 6px -2px rgba(0, 0, 0, 0.25);
+}
+
+.data-table thead th.is-col-pinned {
+  z-index: 5;
+  background: var(--bg-header);
+}
+
+.th-pin-dot {
+  font-size: 9px;
+  margin-right: 3px;
+  opacity: 0.85;
+}
+
+.mmf-col-resizer {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 6;
+}
+
+.mmf-col-resizer:hover::after,
+body.is-col-resizing .mmf-col-resizer:active::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent-bright);
+}
+
+body.is-col-resizing {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+.mmf-csv-grid tbody td.is-long-cell,
+.data-table tbody td.is-long-cell {
+  position: relative;
+  padding-right: 22px;
+}
+
+.mmf-cell-expand-btn {
+  position: absolute;
+  top: 50%;
+  right: 3px;
+  transform: translateY(-50%);
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: var(--bg-header);
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.1s, color 0.1s, border-color 0.1s;
+}
+
+td.is-long-cell:hover .mmf-cell-expand-btn,
+.mmf-cell-expand-btn:focus-visible {
+  opacity: 1;
+}
+
+.mmf-cell-expand-btn:hover {
+  color: var(--accent-bright);
+  border-color: var(--accent);
+}
+
+.mmf-table-popover {
+  display: none;
+  position: fixed;
+  z-index: 1120;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg), inset 0 1px 0 var(--surface-highlight, rgba(255, 255, 255, 0.06));
+  color: var(--text-main);
+  font-family: var(--font-ui);
+}
+
+.mmf-table-popover.is-open {
+  display: flex;
+  flex-direction: column;
+}
+
+.mmf-cols-popover {
+  width: 235px;
+  max-height: 290px;
+  padding: 8px;
+  gap: 6px;
+}
+
+.mmf-cols-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.mmf-cols-pop-all {
+  border: none;
+  background: transparent;
+  color: var(--accent-bright);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.mmf-cols-pop-all:hover {
+  text-decoration: underline;
+}
+
+.mmf-cols-pop-search {
+  width: 100%;
+  font-size: 11.5px;
+}
+
+.mmf-cols-pop-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 205px;
+}
+
+.mmf-cols-pop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 2px 4px;
+  border-radius: var(--radius-xs);
+}
+
+.mmf-cols-pop-row:hover {
+  background: var(--bg-hover);
+}
+
+.mmf-cols-pop-chk {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+  font-size: 11.5px;
+}
+
+.mmf-cols-pop-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mmf-cols-pop-pin {
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.55;
+  flex-shrink: 0;
+}
+
+.mmf-cols-pop-row:hover .mmf-cols-pop-pin,
+.mmf-cols-pop-pin.is-active {
+  opacity: 1;
+}
+
+.mmf-cols-pop-pin.is-active {
+  color: var(--accent-bright);
+  background: var(--accent-soft);
+}
+
+.mmf-cols-pop-empty {
+  padding: 10px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.mmf-cell-popover {
+  width: min(370px, 90vw);
+  max-height: 290px;
+  overflow: hidden;
+}
+
+.mmf-cell-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--bg-header);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.mmf-cell-pop-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mmf-cell-pop-body {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 230px;
+  overflow: auto;
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-main);
+}
+
 .sp-status-suggest {
   display: inline-flex;
   align-items: center;
@@ -5641,16 +5868,4 @@ mark.mmf-mark.is-mark-active,
   filter: brightness(1.12);
 }
 
-.sp-status-hint {
-  color: var(--text-dim);
-  font-size: 10.5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
-@media (max-width: 720px) {
-  .sp-status-hint {
-    display: none;
-  }
-}

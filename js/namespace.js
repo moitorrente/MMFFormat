@@ -211,25 +211,81 @@
     parseFilterExpr: function (rawQuery, headers) {
       var q = String(rawQuery || '').trim();
       if (!q) return null;
-      var colon = q.indexOf(':');
-      if (colon > 0 && headers && headers.length > 0) {
-        var colPart = q.slice(0, colon).trim().toLowerCase();
-        var valPart = q.slice(colon + 1).trim().toLowerCase();
-        if (colPart) {
-          var exactIdx = -1;
-          var partialIdx = -1;
-          for (var i = 0; i < headers.length; i++) {
-            var hLow = String(headers[i] || '').toLowerCase();
-            if (hLow === colPart) { exactIdx = i; break; }
-            if (partialIdx === -1 && hLow.indexOf(colPart) !== -1) partialIdx = i;
-          }
-          var matchedIdx = exactIdx !== -1 ? exactIdx : partialIdx;
-          if (matchedIdx !== -1) {
-            return { colIdx: matchedIdx, colName: headers[matchedIdx], needle: valPart };
+      if (headers && headers.length > 0) {
+        var opM = /^([^:<>=!]+?)\s*(>=|<=|!=|>|<|=|:)\s*([\s\S]*)$/.exec(q);
+        if (opM) {
+          var colPart = opM[1].trim().toLowerCase();
+          var opSym = opM[2];
+          var valRaw = opM[3].trim();
+          var valPart = valRaw.toLowerCase();
+          if (colPart) {
+            var exactIdx = -1;
+            var partialIdx = -1;
+            for (var i = 0; i < headers.length; i++) {
+              var hLow = String(headers[i] || '').toLowerCase();
+              if (hLow === colPart) { exactIdx = i; break; }
+              if (partialIdx === -1 && hLow.indexOf(colPart) !== -1) partialIdx = i;
+            }
+            var matchedIdx = exactIdx !== -1 ? exactIdx : partialIdx;
+            if (matchedIdx !== -1) {
+              var op = 'contains';
+              if (opSym === ':') {
+                if (valPart === 'vacio' || valPart === 'vacío' || valPart === 'empty') op = 'empty';
+                else if (valPart === '!vacio' || valPart === '!vacío' || valPart === '!empty') op = 'not-empty';
+                else op = 'contains';
+              } else if (opSym === '=') op = 'eq';
+              else if (opSym === '!=') op = 'neq';
+              else if (opSym === '>') op = 'gt';
+              else if (opSym === '>=') op = 'gte';
+              else if (opSym === '<') op = 'lt';
+              else if (opSym === '<=') op = 'lte';
+              var numVal = parseFloat(valRaw.replace(',', '.'));
+              return {
+                colIdx: matchedIdx,
+                colName: headers[matchedIdx],
+                op: op,
+                needle: valPart,
+                numNeedle: isNaN(numVal) ? null : numVal
+              };
+            }
           }
         }
       }
-      return { colIdx: -1, colName: '', needle: q.toLowerCase() };
+      return { colIdx: -1, colName: '', op: 'contains', needle: q.toLowerCase(), numNeedle: null };
+    },
+
+    matchesRow: function (parsed, values) {
+      if (!parsed) return true;
+      var op = parsed.op || 'contains';
+      if (parsed.colIdx >= 0) {
+        var raw = values && values[parsed.colIdx] !== undefined && values[parsed.colIdx] !== null
+          ? String(values[parsed.colIdx])
+          : '';
+        var trimmed = raw.trim();
+        var low = trimmed.toLowerCase();
+        if (op === 'empty') return trimmed === '';
+        if (op === 'not-empty') return trimmed !== '';
+        if (op === 'eq') return low === parsed.needle;
+        if (op === 'neq') return low !== parsed.needle;
+        if (op === 'gt' || op === 'gte' || op === 'lt' || op === 'lte') {
+          if (parsed.numNeedle === null || trimmed === '') return false;
+          var n = parseFloat(trimmed.replace(',', '.'));
+          if (isNaN(n)) return false;
+          if (op === 'gt') return n > parsed.numNeedle;
+          if (op === 'gte') return n >= parsed.numNeedle;
+          if (op === 'lt') return n < parsed.numNeedle;
+          return n <= parsed.numNeedle;
+        }
+        return !parsed.needle || low.indexOf(parsed.needle) !== -1;
+      }
+      if (!parsed.needle) return true;
+      for (var i = 0; i < values.length; i++) {
+        var v = values[i];
+        if (v !== null && v !== undefined && String(v).toLowerCase().indexOf(parsed.needle) !== -1) {
+          return true;
+        }
+      }
+      return false;
     },
 
     rowToJson: function (headers, values) {
@@ -310,6 +366,226 @@
       menu.style.left = Math.max(6, Math.round(x)) + 'px';
       menu.style.top = Math.max(6, Math.round(y)) + 'px';
       menu.classList.add('is-open');
+    },
+
+    openColumnsPopover: function (anchorEl, opts) {
+      if (typeof document === 'undefined' || !document.body || !anchorEl || !opts) return;
+      var pop = document.getElementById('mmf-table-cols-pop');
+      if (!pop) {
+        pop = document.createElement('div');
+        pop.id = 'mmf-table-cols-pop';
+        pop.className = 'mmf-table-popover mmf-cols-popover';
+        pop.setAttribute('role', 'dialog');
+        pop.setAttribute('aria-label', 'Columnas visibles');
+        document.body.appendChild(pop);
+        document.addEventListener('click', function (ce) {
+          var p = document.getElementById('mmf-table-cols-pop');
+          if (p && p.classList.contains('is-open') && !ce.target.closest('#mmf-table-cols-pop') && !ce.target.closest('.js-table-cols-btn')) {
+            p.classList.remove('is-open');
+          }
+        });
+        document.addEventListener('keydown', function (ke) {
+          if (ke.key === 'Escape') {
+            var p = document.getElementById('mmf-table-cols-pop');
+            if (p) p.classList.remove('is-open');
+          }
+        });
+      }
+      if (pop.classList.contains('is-open') && pop._anchorEl === anchorEl) {
+        pop.classList.remove('is-open');
+        pop._anchorEl = null;
+        return;
+      }
+      pop._anchorEl = anchorEl;
+      var headers = opts.headers || [];
+      var filterQ = '';
+
+      function renderPop() {
+        var hiddenMap = typeof opts.getHiddenMap === 'function' ? (opts.getHiddenMap() || {}) : (opts.hiddenMap || {});
+        var pinnedIdx = typeof opts.getPinnedColIdx === 'function' ? opts.getPinnedColIdx() : (typeof opts.pinnedColIdx === 'number' ? opts.pinnedColIdx : -1);
+        var visibleCount = 0;
+        for (var v = 0; v < headers.length; v++) {
+          if (!hiddenMap[v]) visibleCount += 1;
+        }
+        var hiddenCount = headers.length - visibleCount;
+        var qLow = filterQ.trim().toLowerCase();
+        var itemsHtml = '';
+        for (var i = 0; i < headers.length; i++) {
+          var hName = String(headers[i] || ('Col ' + (i + 1)));
+          if (qLow && hName.toLowerCase().indexOf(qLow) === -1) continue;
+          var isVis = !hiddenMap[i];
+          var isPinned = pinnedIdx === i;
+          var disableUncheck = isVis && visibleCount <= 1;
+          itemsHtml +=
+            '<div class="mmf-cols-pop-row">' +
+            '<label class="mmf-cols-pop-chk">' +
+            '<input type="checkbox" class="js-col-pop-toggle" data-col-idx="' + i + '"' + (isVis ? ' checked' : '') + (disableUncheck ? ' disabled' : '') + '>' +
+            '<span class="mmf-cols-pop-name" title="' + MMF.escapeHtml(hName) + '">' + MMF.escapeHtml(hName) + '</span>' +
+            '</label>' +
+            '<button type="button" class="mmf-cols-pop-pin js-col-pop-pin' + (isPinned ? ' is-active' : '') + '" data-col-idx="' + i + '" title="' + (isPinned ? 'Desfijar columna' : 'Fijar columna a la izquierda') + '" aria-label="Fijar columna">' +
+            (MMF.icons && MMF.icons.pin ? (isPinned ? MMF.icons.pinFilled : MMF.icons.pin) : '📌') +
+            '</button>' +
+            '</div>';
+        }
+        var searchHtml = headers.length >= 6
+          ? '<input type="text" class="input input-sm mmf-cols-pop-search js-col-pop-search" placeholder="Filtrar columnas..." value="' + MMF.escapeHtml(filterQ) + '">'
+          : '';
+        pop.innerHTML =
+          '<div class="mmf-cols-pop-head">' +
+          '<span>Columnas (' + visibleCount + '/' + headers.length + ')</span>' +
+          (hiddenCount > 0 ? '<button type="button" class="mmf-cols-pop-all js-col-pop-all">Mostrar todas</button>' : '') +
+          '</div>' +
+          searchHtml +
+          '<div class="mmf-cols-pop-list">' + (itemsHtml || '<div class="mmf-cols-pop-empty">Sin coincidencias</div>') + '</div>';
+
+        var sInp = pop.querySelector('.js-col-pop-search');
+        if (sInp) {
+          sInp.oninput = function () {
+            filterQ = sInp.value;
+            var pos = sInp.selectionStart;
+            renderPop();
+            var nextInp = pop.querySelector('.js-col-pop-search');
+            if (nextInp) { nextInp.focus(); nextInp.setSelectionRange(pos, pos); }
+          };
+        }
+      }
+
+      renderPop();
+
+      pop.onclick = function (ce) {
+        ce.stopPropagation();
+        var allBtn = ce.target.closest('.js-col-pop-all');
+        if (allBtn) {
+          if (typeof opts.onShowAll === 'function') opts.onShowAll();
+          renderPop();
+          return;
+        }
+        var pinBtn = ce.target.closest('.js-col-pop-pin');
+        if (pinBtn) {
+          var pIdx = parseInt(pinBtn.getAttribute('data-col-idx'), 10);
+          if (typeof opts.onTogglePin === 'function') opts.onTogglePin(pIdx);
+          renderPop();
+          return;
+        }
+      };
+      pop.onchange = function (ce) {
+        var chk = ce.target.closest('.js-col-pop-toggle');
+        if (!chk) return;
+        var cIdx = parseInt(chk.getAttribute('data-col-idx'), 10);
+        if (typeof opts.onToggleCol === 'function') opts.onToggleCol(cIdx, chk.checked);
+        renderPop();
+      };
+
+      var rect = anchorEl.getBoundingClientRect();
+      var scale = MMF.getUiScale ? MMF.getUiScale() : 1;
+      var left = Math.min(rect.left / scale, (window.innerWidth / scale) - 245);
+      var top = (rect.bottom / scale) + 4;
+      if (top + 260 > window.innerHeight / scale) {
+        top = Math.max(8, (rect.top / scale) - 250);
+      }
+      pop.style.left = Math.max(6, Math.round(left)) + 'px';
+      pop.style.top = Math.round(top) + 'px';
+      pop.classList.add('is-open');
+    },
+
+    openCellPopover: function (anchorEl, colName, fullValue, onToast) {
+      if (typeof document === 'undefined' || !document.body || !anchorEl) return;
+      var pop = document.getElementById('mmf-table-cell-pop');
+      if (!pop) {
+        pop = document.createElement('div');
+        pop.id = 'mmf-table-cell-pop';
+        pop.className = 'mmf-table-popover mmf-cell-popover';
+        pop.setAttribute('role', 'dialog');
+        pop.setAttribute('aria-label', 'Contenido completo de celda');
+        document.body.appendChild(pop);
+        document.addEventListener('click', function (ce) {
+          var p = document.getElementById('mmf-table-cell-pop');
+          if (p && p.classList.contains('is-open') && !ce.target.closest('#mmf-table-cell-pop') && !ce.target.closest('.js-cell-expand')) {
+            p.classList.remove('is-open');
+          }
+        });
+        document.addEventListener('keydown', function (ke) {
+          if (ke.key === 'Escape') {
+            var p = document.getElementById('mmf-table-cell-pop');
+            if (p) p.classList.remove('is-open');
+          }
+        });
+      }
+      var valStr = String(fullValue === null || fullValue === undefined ? '' : fullValue);
+      pop.innerHTML =
+        '<div class="mmf-cell-pop-head">' +
+        '<span class="mmf-cell-pop-title">' + MMF.escapeHtml(colName || 'Celda') + ' · ' + valStr.length + ' car.</span>' +
+        '<div class="mmf-cell-pop-actions">' +
+        '<button type="button" class="btn btn-xs js-cell-pop-copy">Copiar</button>' +
+        '<button type="button" class="btn btn-xs js-cell-pop-close" aria-label="Cerrar">✕</button>' +
+        '</div>' +
+        '</div>' +
+        '<pre class="mmf-cell-pop-body mono">' + MMF.escapeHtml(valStr) + '</pre>';
+      pop.onclick = function (ce) {
+        ce.stopPropagation();
+        if (ce.target.closest('.js-cell-pop-close')) {
+          pop.classList.remove('is-open');
+          return;
+        }
+        if (ce.target.closest('.js-cell-pop-copy')) {
+          MMF.copyToClipboard(valStr).then(function () {
+            if (typeof onToast === 'function') onToast('Celda copiada');
+          });
+        }
+      };
+      var rect = anchorEl.getBoundingClientRect();
+      var scale = MMF.getUiScale ? MMF.getUiScale() : 1;
+      var left = Math.min(rect.left / scale, (window.innerWidth / scale) - 380);
+      var top = (rect.bottom / scale) + 4;
+      if (top + 240 > window.innerHeight / scale) {
+        top = Math.max(8, (rect.top / scale) - 220);
+      }
+      pop.style.left = Math.max(6, Math.round(left)) + 'px';
+      pop.style.top = Math.round(top) + 'px';
+      pop.classList.add('is-open');
+    },
+
+    attachColumnResize: function (rootEl) {
+      if (!rootEl || rootEl._mmfColResizeBound) return;
+      rootEl._mmfColResizeBound = true;
+      rootEl.addEventListener('mousedown', function (e) {
+        var handle = e.target.closest('.mmf-col-resizer');
+        if (!handle) return;
+        var th = handle.closest('th');
+        if (!th) return;
+        e.preventDefault();
+        e.stopPropagation();
+        var startX = e.clientX;
+        var scale = MMF.getUiScale ? MMF.getUiScale() : 1;
+        var startW = th.getBoundingClientRect().width / scale;
+        document.body.classList.add('is-col-resizing');
+        function onMove(me) {
+          var dx = (me.clientX - startX) / scale;
+          var nextW = Math.max(48, Math.min(720, Math.round(startW + dx)));
+          th.style.width = nextW + 'px';
+          th.style.minWidth = nextW + 'px';
+          th.style.maxWidth = nextW + 'px';
+        }
+        function onUp() {
+          document.body.classList.remove('is-col-resizing');
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', onUp);
+          rootEl._mmfJustResizedAt = Date.now();
+        }
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+      });
+      rootEl.addEventListener('dblclick', function (e) {
+        var handle = e.target.closest('.mmf-col-resizer');
+        if (!handle) return;
+        var th = handle.closest('th');
+        if (!th) return;
+        e.preventDefault();
+        e.stopPropagation();
+        th.style.width = '';
+        th.style.minWidth = '';
+        th.style.maxWidth = '';
+      });
     }
   };
 
@@ -864,7 +1140,7 @@
 
   MMF.largeTrace = (function () {
     var DEFAULT_MAX_BYTES = 1024 * 1024;
-    var DEFAULT_MAX_LINES = 15000;
+    var DEFAULT_MAX_LINES = 6000;
     var CHUNK_LINES = 300;
 
     function isLarge(text, opts) {

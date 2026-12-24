@@ -2423,6 +2423,29 @@
         assert(!tApache.segments.some(function (s) { return s.type === 'json-block'; }), 'Timestamp Apache no debe parsearse como array JSON');
       });
 
+      test('MMF.tableUtils soporta operadores de filtro (>, >=, <, <=, =, !=, :vacio, :!vacio)', function () {
+        var hdrs = ['id', 'estado', 'importe', 'nota'];
+        var rows = [
+          ['1', 'OK', '120,50', ''],
+          ['2', 'ERROR', '45.00', 'fallo'],
+          ['3', 'OK', '200', 'vip']
+        ];
+        var fGt = MMF.tableUtils.parseFilterExpr('importe>100', hdrs);
+        assertEq(rows.filter(function (r) { return MMF.tableUtils.matchesRow(fGt, r); }).length, 2);
+
+        var fNeq = MMF.tableUtils.parseFilterExpr('estado!=OK', hdrs);
+        assertEq(rows.filter(function (r) { return MMF.tableUtils.matchesRow(fNeq, r); }).length, 1);
+
+        var fEmpty = MMF.tableUtils.parseFilterExpr('nota:vacio', hdrs);
+        assertEq(rows.filter(function (r) { return MMF.tableUtils.matchesRow(fEmpty, r); }).length, 1);
+
+        var fNotEmpty = MMF.tableUtils.parseFilterExpr('nota:!vacio', hdrs);
+        assertEq(rows.filter(function (r) { return MMF.tableUtils.matchesRow(fNotEmpty, r); }).length, 2);
+
+        var fEq = MMF.tableUtils.parseFilterExpr('estado=error', hdrs);
+        assertEq(rows.filter(function (r) { return MMF.tableUtils.matchesRow(fEq, r); }).length, 1);
+      });
+
       window.__MMF_TEST_RESULTS__ = results;
 
       // Render report

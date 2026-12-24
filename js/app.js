@@ -1634,9 +1634,9 @@
     function getLargeTraceOptions() {
       var mode = (_prefs && _prefs.largeTraceThreshold) || '1mb';
       if (mode === 'off') return null;
-      if (mode === '512kb') return { maxBytes: 512 * 1024, maxLines: 8000 };
-      if (mode === '2mb') return { maxBytes: 2 * 1024 * 1024, maxLines: 30000 };
-      return { maxBytes: 1024 * 1024, maxLines: 15000 };
+      if (mode === '512kb') return { maxBytes: 512 * 1024, maxLines: 4000 };
+      if (mode === '2mb') return { maxBytes: 2 * 1024 * 1024, maxLines: 12000 };
+      return { maxBytes: 1024 * 1024, maxLines: 6000 };
     }
 
     function resolveEffectiveTheme(themePref) {

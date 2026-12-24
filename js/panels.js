@@ -1475,11 +1475,30 @@
       return _tableState.hiddenCols[key];
     }
 
+    function getPinnedColName() {
+      if (!_tableState.pinnedCols) _tableState.pinnedCols = {};
+      return _tableState.pinnedCols[String(_tableState.datasetIdx || 0)] || '';
+    }
+
+    function setPinnedColName(name) {
+      if (!_tableState.pinnedCols) _tableState.pinnedCols = {};
+      var key = String(_tableState.datasetIdx || 0);
+      if (!name) delete _tableState.pinnedCols[key];
+      else _tableState.pinnedCols[key] = name;
+    }
+
     function getVisibleTableCols(ds) {
       var cols = getActiveTableShape(ds).columns;
       var hidden = getHiddenColsMap();
       var vis = cols.filter(function (c) { return !hidden[c]; });
-      return vis.length > 0 ? vis : cols;
+      if (vis.length === 0) vis = cols.slice();
+      var pinned = getPinnedColName();
+      var pIdx = pinned ? vis.indexOf(pinned) : -1;
+      if (pIdx > 0) {
+        vis.splice(pIdx, 1);
+        vis.unshift(pinned);
+      }
+      return vis;
     }
 
     function getHiddenColsCount(ds) {
@@ -1503,24 +1522,16 @@
         };
       });
       var filterExpr = MMF.tableUtils.parseFilterExpr(_tableState.filterText, cols);
-      if (filterExpr && filterExpr.needle) {
-        if (filterExpr.colIdx >= 0 && filterExpr.colName) {
-          var fc = filterExpr.colName;
-          var fn = filterExpr.needle;
-          entries = entries.filter(function (item) {
-            var v = item.row[fc];
-            return v !== null && v !== undefined && String(v).toLowerCase().indexOf(fn) !== -1;
-          });
-        } else {
-          var gn = filterExpr.needle;
-          entries = entries.filter(function (item) {
-            var r = item.row;
-            return cols.some(function (col) {
-              var v = r[col];
-              return v !== null && v !== undefined && String(v).toLowerCase().indexOf(gn) !== -1;
-            });
-          });
-        }
+      if (filterExpr) {
+        entries = entries.filter(function (item) {
+          var r = item.row;
+          var vals = new Array(cols.length);
+          for (var ci = 0; ci < cols.length; ci++) {
+            var v = r[cols[ci]];
+            vals[ci] = v === null || v === undefined ? '' : String(v);
+          }
+          return MMF.tableUtils.matchesRow(filterExpr, vals);
+        });
       }
       if (_tableState.sortCol && cols.indexOf(_tableState.sortCol) !== -1) {
         var sc = _tableState.sortCol;
@@ -1603,11 +1614,12 @@
         '<div class="table-filter-row">' +
         '<div class="search-box table-filter-box">' +
         '<span class="search-box-icon" aria-hidden="true">' + MMF.icons.search + '</span>' +
-        '<input type="text" ' + (isModal ? '' : 'id="mmf-table-filter" ') + 'class="search-box-input js-table-filter" placeholder="Filtrar filas o col:valor..." value="' + MMF.escapeHtml(_tableState.filterText) + '">' +
+        '<input type="text" ' + (isModal ? '' : 'id="mmf-table-filter" ') + 'class="search-box-input js-table-filter" placeholder="Filtrar (col:val, >10, !=OK)..." value="' + MMF.escapeHtml(_tableState.filterText) + '">' +
         '<button type="button" class="search-icon-btn js-table-filter-clear" title="Limpiar filtro" aria-label="Limpiar filtro">' + MMF.icons.close + '</button>' +
         '</div>' +
-        (getHiddenColsCount(ds) > 0
-          ? '<button type="button" class="btn btn-xs js-ds-show-cols" title="Mostrar todas las columnas ocultas">Mostrar ' + getHiddenColsCount(ds) + ' col.</button>'
+        (getActiveTableShape(ds).columns.length > 1
+          ? '<button type="button" class="btn btn-xs js-table-cols-btn js-ds-cols-btn' + (getHiddenColsCount(ds) > 0 || getPinnedColName() ? ' is-active' : '') + '" title="Mostrar, ocultar o fijar columnas">' +
+            (getHiddenColsCount(ds) > 0 ? 'Columnas (' + getVisibleTableCols(ds).length + '/' + getActiveTableShape(ds).columns.length + ')' : 'Columnas') + ' ▾</button>'
           : '') +
         '<span class="table-row-count js-table-count">' + formatTableCountLabel(visibleEntries.length, totalRows) + '</span>' +
         '</div>' +
@@ -1624,15 +1636,20 @@
       var entriesToRender = entries.length > tLimit ? entries.slice(0, tLimit) : entries;
       var remainingRows = entries.length - entriesToRender.length;
 
+      var pinnedCol = getPinnedColName();
       var ths = cols
         .map(function (col) {
           var arrow = _tableState.sortCol === col ? (_tableState.sortAsc ? ' ▲' : ' ▼') : '';
+          var pinCls = pinnedCol === col ? ' is-col-pinned' : '';
+          var pinMark = pinnedCol === col ? '<span class="th-pin-dot" title="Columna fijada">📌</span>' : '';
           return (
-            '<th class="js-sort-col" data-col="' + MMF.escapeHtml(col) + '" title="Clic para ordenar · Clic derecho opciones de columna">' +
+            '<th class="js-sort-col' + pinCls + '" data-col="' + MMF.escapeHtml(col) + '" title="Clic para ordenar · Clic derecho opciones de columna">' +
             '<span class="th-inner">' +
+            pinMark +
             '<span class="th-label">' + MMF.escapeHtml(col) + arrow + '</span>' +
             '<button type="button" class="th-copy-col js-copy-col" data-col="' + MMF.escapeHtml(col) + '" title="Copiar columna ' + MMF.escapeHtml(col) + '" aria-label="Copiar columna">' + MMF.icons.copy + '</button>' +
             '</span>' +
+            '<span class="mmf-col-resizer" title="Arrastra para redimensionar · Doble clic para auto-ajustar"></span>' +
             '</th>'
           );
         })
@@ -1647,12 +1664,17 @@
           var tds = cols
             .map(function (col) {
               var val = r[col];
-              if (val === null || val === undefined) return '<td class="td-null" data-cell-val="">null</td>';
-              if (col === 'Valor' && val === '') return '<td class="td-null" data-cell-val="">(vacío)</td>';
+              var pinCls = pinnedCol === col ? ' is-col-pinned' : '';
+              if (val === null || val === undefined) return '<td class="td-null' + pinCls + '" data-col-name="' + MMF.escapeHtml(col) + '" data-cell-val="">null</td>';
+              var sVal = String(val);
+              if (col === 'Valor' && sVal === '') return '<td class="td-null' + pinCls + '" data-col-name="' + MMF.escapeHtml(col) + '" data-cell-val="">(vacío)</td>';
+              var isLong = sVal.length > 60 || sVal.indexOf('\n') !== -1;
+              var expBtn = isLong ? '<button type="button" class="mmf-cell-expand-btn js-cell-expand" title="Ver contenido completo" aria-label="Ver contenido completo">⤢</button>' : '';
+              var longCls = isLong ? ' is-long-cell' : '';
               if (col === 'Clave' && meta.isDuplicate) {
-                return '<td data-cell-val="' + MMF.escapeHtml(String(val)) + '">' + MMF.escapeHtml(String(val)) + ' <span class="mmf-inline-badge badge-warn" title="Clave duplicada">×' + meta.duplicateCount + '</span></td>';
+                return '<td class="' + (pinCls + longCls).trim() + '" data-col-name="' + MMF.escapeHtml(col) + '" data-cell-val="' + MMF.escapeHtml(sVal) + '">' + MMF.escapeHtml(sVal) + ' <span class="mmf-inline-badge badge-warn" title="Clave duplicada">×' + meta.duplicateCount + '</span>' + expBtn + '</td>';
               }
-              return '<td data-cell-val="' + MMF.escapeHtml(String(val)) + '">' + MMF.escapeHtml(String(val)) + '</td>';
+              return '<td class="' + (pinCls + longCls).trim() + '" data-col-name="' + MMF.escapeHtml(col) + '" data-cell-val="' + MMF.escapeHtml(sVal) + '">' + MMF.escapeHtml(sVal) + expBtn + '</td>';
             })
             .join('');
           return '<tr' + rowAttrs + '>' + tds + '</tr>';
@@ -1814,18 +1836,60 @@
           if (filterInp) filterInp.focus();
         });
       }
-      var showColsBtn = container.querySelector('.js-ds-show-cols');
-      if (showColsBtn) {
-        showColsBtn.addEventListener('click', function () {
-          if (_tableState.hiddenCols) {
-            delete _tableState.hiddenCols[String(_tableState.datasetIdx || 0)];
-          }
-          renderExtractorPane();
-          if (_callbacks.onToast) _callbacks.onToast('Todas las columnas visibles');
+      var colsPopBtn = container.querySelector('.js-ds-cols-btn');
+      if (colsPopBtn) {
+        colsPopBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var ds = _analysis && _analysis.datasets && _analysis.datasets[_tableState.datasetIdx];
+          if (!ds || !MMF.tableUtils || !MMF.tableUtils.openColumnsPopover) return;
+          var allCols = getActiveTableShape(ds).columns;
+          MMF.tableUtils.openColumnsPopover(colsPopBtn, {
+            headers: allCols,
+            getHiddenMap: function () {
+              var hm = getHiddenColsMap();
+              var byIdx = {};
+              for (var i = 0; i < allCols.length; i++) {
+                if (hm[allCols[i]]) byIdx[i] = true;
+              }
+              return byIdx;
+            },
+            getPinnedColIdx: function () {
+              var pName = getPinnedColName();
+              return pName ? allCols.indexOf(pName) : -1;
+            },
+            onToggleCol: function (colIdx, visible) {
+              var cName = allCols[colIdx];
+              if (!cName) return;
+              var hm = getHiddenColsMap();
+              if (visible) delete hm[cName];
+              else {
+                hm[cName] = true;
+                if (getPinnedColName() === cName) setPinnedColName('');
+              }
+              renderExtractorPane();
+            },
+            onShowAll: function () {
+              if (_tableState.hiddenCols) delete _tableState.hiddenCols[String(_tableState.datasetIdx || 0)];
+              renderExtractorPane();
+            },
+            onTogglePin: function (colIdx) {
+              var cName = allCols[colIdx];
+              if (!cName) return;
+              if (getPinnedColName() === cName) setPinnedColName('');
+              else {
+                delete getHiddenColsMap()[cName];
+                setPinnedColName(cName);
+              }
+              renderExtractorPane();
+            }
+          });
         });
       }
       var tableWrap = container.querySelector('.data-table-wrap');
       if (tableWrap) {
+        if (MMF.tableUtils && MMF.tableUtils.attachColumnResize) {
+          MMF.tableUtils.attachColumnResize(tableWrap);
+        }
         tableWrap.addEventListener('contextmenu', function (e) {
           var ds = _analysis && _analysis.datasets && _analysis.datasets[_tableState.datasetIdx];
           if (!ds || !MMF.tableUtils || !MMF.tableUtils.showContextMenu) return;
@@ -1836,7 +1900,13 @@
             var colName = th.getAttribute('data-col');
             var visCols = getVisibleTableCols(ds);
             var hiddenCnt = getHiddenColsCount(ds);
+            var isPinned = getPinnedColName() === colName;
             var thItems = [
+              { label: isPinned ? 'Desfijar columna "' + colName + '"' : 'Fijar columna "' + colName + '" a la izquierda', run: function () {
+                setPinnedColName(isPinned ? '' : colName);
+                renderExtractorPane();
+                if (_callbacks.onToast) _callbacks.onToast(isPinned ? 'Columna desfijada' : 'Columna "' + colName + '" fijada');
+              } },
               { label: 'Copiar columna "' + colName + '"', run: function () {
                 var entries = getFilteredSortedEntries(ds);
                 var vals = entries.map(function (item) {
@@ -1848,6 +1918,7 @@
               { label: 'Ocultar columna "' + colName + '"', disabled: visCols.length <= 1, run: function () {
                 getHiddenColsMap()[colName] = true;
                 if (_tableState.sortCol === colName) _tableState.sortCol = null;
+                if (getPinnedColName() === colName) setPinnedColName('');
                 renderExtractorPane();
                 if (_callbacks.onToast) _callbacks.onToast('Columna "' + colName + '" ocultada');
               } }
@@ -1900,6 +1971,18 @@
           }
         });
         tableWrap.addEventListener('click', function (e) {
+          var cellExpBtn = e.target.closest('.js-cell-expand');
+          if (cellExpBtn) {
+            e.stopPropagation();
+            var cTd = cellExpBtn.closest('td');
+            if (cTd && MMF.tableUtils && MMF.tableUtils.openCellPopover) {
+              MMF.tableUtils.openCellPopover(cTd, cTd.getAttribute('data-col-name') || '', cTd.getAttribute('data-cell-val') || '', _callbacks.onToast);
+            }
+            return;
+          }
+          if (e.target.closest('.mmf-col-resizer') || (Date.now() - (tableWrap._mmfJustResizedAt || 0) < 180)) {
+            return;
+          }
           if (e.target.closest('.js-ds-load-more')) {
             _tableState.renderLimit = (_tableState.renderLimit || TABLE_RENDER_STEP) + TABLE_RENDER_STEP;
             refreshDatasetTable(container);

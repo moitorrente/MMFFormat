@@ -1350,11 +1350,6 @@ body.is-resizing .pane-right {
   pointer-events: auto;
 }
 
-.input-empty-hint {
-  font-size: 11px;
-  color: var(--text-dim);
-}
-
 .input-gutter {
   flex: 0 0 38px;
   width: 38px;
