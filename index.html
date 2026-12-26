@@ -333,7 +333,11 @@
         <div id="diff-inputs-wrap" class="diff-inputs-section">
           <div class="diff-inputs-bar">
             <div class="diff-inputs-meta-left">
-              <span class="diff-inputs-label">Entradas</span>
+              <button type="button" id="btn-diff-toggle-inputs" class="diff-inputs-toggle" aria-expanded="true" title="Plegar o desplegar las cajas de entrada A y B">
+                <svg class="diff-inputs-caret" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>
+                <span class="diff-inputs-label">Entradas</span>
+                <span id="diff-inputs-summary" class="diff-inputs-summary"></span>
+              </button>
             </div>
             <div class="diff-inputs-actions">
               <button type="button" id="btn-diff-swap" class="btn btn-xs" title="Intercambiar Traza A y Traza B">A ↔ B</button>
@@ -380,7 +384,6 @@
             </div>
           </div>
           <div class="diff-toolbar-group">
-            <button type="button" id="btn-diff-toggle-inputs" class="btn btn-sm is-active" title="Mostrar u ocultar las cajas de entrada A y B">▴ Entradas</button>
             <label class="chk-pill"><input type="checkbox" id="diff-opt-only-changes"> Solo diferencias</label>
             <button type="button" id="btn-diff-wrap" class="btn btn-sm is-active" title="Ajustar líneas largas">Wrap</button>
             <div class="dropdown-wrap" id="diff-options-dropdown">

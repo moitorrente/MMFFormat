@@ -2246,6 +2246,10 @@ mark.mmf-mark.is-mark-active,
 }
 
 .diff-inputs-section.is-hidden {
+  gap: 0;
+}
+
+.diff-inputs-section.is-hidden .diff-inputs-grid {
   display: none;
 }
 
@@ -2256,6 +2260,45 @@ mark.mmf-mark.is-mark-active,
   gap: 8px;
   padding: 0 2px;
   flex-wrap: wrap;
+}
+
+.diff-inputs-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px 2px 2px;
+  margin: -2px 0 -2px -2px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.diff-inputs-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-main);
+}
+
+.diff-inputs-caret {
+  flex-shrink: 0;
+  transition: transform 0.14s ease;
+}
+
+.diff-inputs-section.is-hidden .diff-inputs-caret {
+  transform: rotate(-90deg);
+}
+
+.diff-inputs-summary {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-dim);
+  margin-left: 2px;
+}
+
+.diff-inputs-section:not(.is-hidden) .diff-inputs-summary {
+  display: none;
 }
 
 .diff-inputs-meta-left {

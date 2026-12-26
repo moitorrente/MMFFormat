@@ -158,6 +158,8 @@
         var lB = document.getElementById('diff-label-b');
         if (lA) lA.textContent = 'Traza A · ' + (_labelA || 'Original');
         if (lB) lB.textContent = 'Traza B · ' + (_labelB || 'Nueva');
+        var sumEl = document.getElementById('diff-inputs-summary');
+        if (sumEl) sumEl.textContent = '· ' + (_labelA || 'Original') + ' ↔ ' + (_labelB || 'Nueva');
       }
 
       function syncPillStates() {
@@ -1281,9 +1283,8 @@
 
       function syncInputsToggleBtn() {
         if (!toggleInputsBtn) return;
-        toggleInputsBtn.textContent = _inputsHidden ? '▾ Entradas' : '▴ Entradas';
-        toggleInputsBtn.classList.toggle('is-active', !_inputsHidden);
-        toggleInputsBtn.title = _inputsHidden ? 'Mostrar cajas de entrada A y B' : 'Ocultar cajas de entrada A y B';
+        toggleInputsBtn.setAttribute('aria-expanded', _inputsHidden ? 'false' : 'true');
+        toggleInputsBtn.title = _inputsHidden ? 'Desplegar cajas de entrada A y B' : 'Plegar cajas de entrada A y B';
       }
 
       if (toggleInputsBtn) {
