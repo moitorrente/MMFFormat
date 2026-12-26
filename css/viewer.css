@@ -4718,6 +4718,60 @@ mark.mmf-mark.is-mark-active,
   border-radius: 5px;
 }
 
+.sp-cmp-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sp-cmp-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.sp-cmp-tab:hover {
+  color: var(--text-main);
+  border-color: var(--border-strong);
+}
+
+.sp-cmp-tab.is-active {
+  color: var(--accent-bright);
+  background: var(--accent-soft);
+  border-color: var(--tab-border-active);
+  font-weight: 600;
+}
+
+.sp-cmp-tab-cnt {
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--bg-main);
+  color: var(--text-muted);
+}
+
+.sp-cmp-tab.is-active .sp-cmp-tab-cnt {
+  color: var(--accent-bright);
+}
+
+.sp-cmp-opts-row {
+  gap: 10px;
+}
+
+.sp-cmp-opts-row .sp-cmp-stats {
+  margin-left: auto;
+}
+
 .sp-rcp-preview {
   display: flex;
   flex-direction: column;

@@ -2552,6 +2552,13 @@
 
         var lookup = MMF.scratchpadRecipes.compareLists(listA, listB, { mode: 'lookup', colA: 1, colB: 1, sep: ';' });
         assertEq(lookup.text, '101;Ana;ACTIVO\n102;Luis;#N/A\n103;Marta;BAJA');
+
+        var withHdr = MMF.scratchpadRecipes.compareLists(
+          'id;nombre\n101;Ana\n102;Luis',
+          'id;estado;zona\n101;ACTIVO;NORTE',
+          { mode: 'lookup', colA: 1, colB: 1, returnColB: '3', sep: ';', hasHeader: true, notFound: 'SIN_ZONA' }
+        );
+        assertEq(withHdr.text, 'id;nombre;zona\n101;Ana;NORTE\n102;Luis;SIN_ZONA');
       });
 
       test('Scratchpad Recetas: extraccion entre delimitadores, paso desactivado y regex invalida', function () {

@@ -968,15 +968,31 @@
   }
 
   /* ---------------------------------------------------------------
-   * VLOOKUP / List comparison engine (A vs B, 100% pure & DOM-free)
+   * List comparison & cross-lookup engine (A vs B, 100% pure & DOM-free)
    * --------------------------------------------------------------- */
+  function splitRowCols(line, sep, ops) {
+    var raw = String(line || '');
+    if (ops && ops.splitTemplateRow) return ops.splitTemplateRow(raw, sep || 'auto');
+    return raw.split(sep === 'tab' ? '\t' : (sep === 'auto' ? ';' : sep));
+  }
+
+  function resolveEffectiveSepChar(sep, sampleLine) {
+    if (sep === 'tab') return '\t';
+    if (sep === 'space') return ' ';
+    if (sep && sep !== 'auto') return sep;
+    var s = String(sampleLine || '');
+    if (s.indexOf('\t') !== -1) return '\t';
+    if (s.indexOf(';') !== -1) return ';';
+    if (s.indexOf('|') !== -1) return '|';
+    if (s.indexOf(',') !== -1) return ',';
+    return ';';
+  }
+
   function extractRowKey(line, colNum, sep, trimOn, ignoreCase, ops) {
     var raw = String(line || '');
     var key;
     if (colNum > 0) {
-      var cols = ops && ops.splitTemplateRow
-        ? ops.splitTemplateRow(raw, sep || 'auto')
-        : raw.split(sep === 'tab' ? '\t' : (sep === 'auto' ? ';' : sep));
+      var cols = splitRowCols(raw, sep, ops);
       key = cols[colNum - 1] !== undefined ? String(cols[colNum - 1]) : '';
     } else {
       key = raw;
@@ -992,22 +1008,30 @@
     var mode = o.mode || 'only-a';
     var colA = Math.max(0, parseInt(o.colA, 10) || 0);
     var colB = Math.max(0, parseInt(o.colB, 10) || 0);
+    var returnColB = o.returnColB !== undefined ? String(o.returnColB) : 'rest';
     var sep = o.sep || 'auto';
     var trimOn = o.trim !== false;
     var ignoreCase = !!o.ignoreCase;
+    var hasHeader = !!o.hasHeader;
+    var dedupeOut = !!o.dedupe;
     var notFoundLabel = o.notFound !== undefined ? String(o.notFound) : '#N/A';
 
     var rawLinesA = String(textA || '').replace(/\r\n?/g, '\n').split('\n');
     var rawLinesB = String(textB || '').replace(/\r\n?/g, '\n').split('\n');
-    var rowsA = [];
-    var rowsB = [];
+    var allA = [];
+    var allB = [];
     var i;
     for (i = 0; i < rawLinesA.length; i++) {
-      if (rawLinesA[i].trim() !== '') rowsA.push(rawLinesA[i]);
+      if (rawLinesA[i].trim() !== '') allA.push(rawLinesA[i]);
     }
     for (i = 0; i < rawLinesB.length; i++) {
-      if (rawLinesB[i].trim() !== '') rowsB.push(rawLinesB[i]);
+      if (rawLinesB[i].trim() !== '') allB.push(rawLinesB[i]);
     }
+
+    var headerA = hasHeader && allA.length > 0 ? allA[0] : '';
+    var headerB = hasHeader && allB.length > 0 ? allB[0] : '';
+    var rowsA = hasHeader ? allA.slice(1) : allA;
+    var rowsB = hasHeader ? allB.slice(1) : allB;
 
     var mapB = {};
     for (i = 0; i < rowsB.length; i++) {
@@ -1028,43 +1052,73 @@
     var onlyACount = 0;
     var commonCount = 0;
     var onlyBCount = 0;
+    var unionSeen = {};
+    var unionCount = 0;
     for (i = 0; i < rowsA.length; i++) {
       var ka = extractRowKey(rowsA[i], colA, sep, trimOn, ignoreCase, ops);
       if (Object.prototype.hasOwnProperty.call(mapB, ka)) commonCount += 1;
       else onlyACount += 1;
+      if (!unionSeen[ka]) { unionSeen[ka] = true; unionCount += 1; }
     }
     for (i = 0; i < rowsB.length; i++) {
       var kb = extractRowKey(rowsB[i], colB, sep, trimOn, ignoreCase, ops);
       if (!Object.prototype.hasOwnProperty.call(mapA, kb)) onlyBCount += 1;
+      if (!unionSeen[kb]) { unionSeen[kb] = true; unionCount += 1; }
     }
 
     var out = [];
     var seen = {};
-    var joinSep = sep === 'tab' ? '\t' : (sep === 'space' ? ' ' : (sep === 'auto' ? ';' : sep));
+    var joinSep = resolveEffectiveSepChar(sep, headerA || rowsA[0] || headerB || rowsB[0]);
+
+    function pickBValue(rowBStr) {
+      if (returnColB === 'status') return 'OK';
+      var bCols = splitRowCols(rowBStr, sep, ops);
+      var numCol = parseInt(returnColB, 10);
+      if (!isNaN(numCol) && numCol > 0) {
+        return bCols[numCol - 1] !== undefined ? String(bCols[numCol - 1]).trim() : '';
+      }
+      if (colB > 0) {
+        var restCols = [];
+        for (var c = 0; c < bCols.length; c++) {
+          if (c !== colB - 1) restCols.push(String(bCols[c]).trim());
+        }
+        return restCols.length > 0 ? restCols.join(joinSep) : 'OK';
+      }
+      return 'OK';
+    }
 
     if (mode === 'only-a') {
+      if (headerA) out.push(headerA);
       for (i = 0; i < rowsA.length; i++) {
         var k1 = extractRowKey(rowsA[i], colA, sep, trimOn, ignoreCase, ops);
         if (!Object.prototype.hasOwnProperty.call(mapB, k1)) {
+          if (dedupeOut && seen[k1]) continue;
+          seen[k1] = true;
           out.push(trimOn && colA === 0 ? rowsA[i].trim() : rowsA[i]);
         }
       }
     } else if (mode === 'only-b') {
+      if (headerB) out.push(headerB);
       for (i = 0; i < rowsB.length; i++) {
         var k2 = extractRowKey(rowsB[i], colB, sep, trimOn, ignoreCase, ops);
         if (!Object.prototype.hasOwnProperty.call(mapA, k2)) {
+          if (dedupeOut && seen[k2]) continue;
+          seen[k2] = true;
           out.push(trimOn && colB === 0 ? rowsB[i].trim() : rowsB[i]);
         }
       }
     } else if (mode === 'common') {
+      if (headerA) out.push(headerA);
       for (i = 0; i < rowsA.length; i++) {
         var k3 = extractRowKey(rowsA[i], colA, sep, trimOn, ignoreCase, ops);
-        if (Object.prototype.hasOwnProperty.call(mapB, k3) && !seen[k3]) {
+        if (Object.prototype.hasOwnProperty.call(mapB, k3)) {
+          if (dedupeOut && seen[k3]) continue;
           seen[k3] = true;
           out.push(trimOn && colA === 0 ? rowsA[i].trim() : rowsA[i]);
         }
       }
     } else if (mode === 'union') {
+      if (headerA) out.push(headerA);
       for (i = 0; i < rowsA.length; i++) {
         var k4 = extractRowKey(rowsA[i], colA, sep, trimOn, ignoreCase, ops);
         if (!seen[k4]) {
@@ -1080,25 +1134,19 @@
         }
       }
     } else if (mode === 'lookup') {
+      if (headerA) {
+        var hdrExtra = returnColB === 'status'
+          ? 'ESTADO_B'
+          : (headerB ? pickBValue(headerB) : 'VALOR_B');
+        out.push((trimOn ? headerA.trim() : headerA) + joinSep + hdrExtra);
+      }
       for (i = 0; i < rowsA.length; i++) {
         var rowA = trimOn ? rowsA[i].trim() : rowsA[i];
         var kL = extractRowKey(rowsA[i], colA, sep, trimOn, ignoreCase, ops);
+        if (dedupeOut && seen[kL]) continue;
+        seen[kL] = true;
         if (Object.prototype.hasOwnProperty.call(mapB, kL)) {
-          var matchedB = mapB[kL];
-          var extra = '';
-          if (colB > 0) {
-            var bCols = ops && ops.splitTemplateRow
-              ? ops.splitTemplateRow(matchedB, sep)
-              : matchedB.split(joinSep);
-            var restCols = [];
-            for (var c = 0; c < bCols.length; c++) {
-              if (c !== colB - 1) restCols.push(String(bCols[c]).trim());
-            }
-            extra = restCols.length > 0 ? restCols.join(joinSep) : 'OK';
-          } else {
-            extra = 'OK';
-          }
-          out.push(rowA + joinSep + extra);
+          out.push(rowA + joinSep + pickBValue(mapB[kL]));
         } else {
           out.push(rowA + joinSep + notFoundLabel);
         }
@@ -1112,6 +1160,7 @@
       onlyACount: onlyACount,
       onlyBCount: onlyBCount,
       commonCount: commonCount,
+      unionCount: unionCount,
       outCount: out.length
     };
   }
@@ -1119,13 +1168,57 @@
   var _cmpState = {
     noteBId: '',
     manualB: '',
+    swapped: false,
     mode: 'only-a',
     colA: 0,
     colB: 0,
+    returnColB: 'rest',
     sep: 'auto',
     ignoreCase: false,
-    trim: true
+    trim: true,
+    hasHeader: false,
+    dedupe: false,
+    notFound: '#N/A'
   };
+
+  function getSampleCols(text, sep) {
+    var ops = MMF.scratchpad && MMF.scratchpad.ops;
+    var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].trim() !== '') {
+        return splitRowCols(lines[i], sep, ops);
+      }
+    }
+    return [];
+  }
+
+  function buildColOptionsHtml(cols, selectedCol, zeroLabel) {
+    var esc = MMF.escapeHtml;
+    var html = '<option value="0"' + (selectedCol === 0 ? ' selected' : '') + '>' + esc(zeroLabel) + '</option>';
+    var maxCols = Math.min(cols.length, 20);
+    for (var i = 0; i < maxCols; i++) {
+      var sample = String(cols[i] || '').trim();
+      if (sample.length > 16) sample = sample.slice(0, 16) + '…';
+      var lbl = 'Col ' + (i + 1) + (sample ? (' (' + sample + ')') : '');
+      html += '<option value="' + (i + 1) + '"' + (selectedCol === i + 1 ? ' selected' : '') + '>' + esc(lbl) + '</option>';
+    }
+    return html;
+  }
+
+  function buildReturnColBOptionsHtml(cols, selectedVal) {
+    var esc = MMF.escapeHtml;
+    var html =
+      '<option value="rest"' + (selectedVal === 'rest' ? ' selected' : '') + '>Resto de columnas de B</option>' +
+      '<option value="status"' + (selectedVal === 'status' ? ' selected' : '') + '>Solo marcar OK / no encontrado</option>';
+    var maxCols = Math.min(cols.length, 20);
+    for (var i = 0; i < maxCols; i++) {
+      var sample = String(cols[i] || '').trim();
+      if (sample.length > 16) sample = sample.slice(0, 16) + '…';
+      var val = String(i + 1);
+      html += '<option value="' + val + '"' + (selectedVal === val ? ' selected' : '') + '>Col ' + (i + 1) + (sample ? (' (' + sample + ')') : '') + '</option>';
+    }
+    return html;
+  }
 
   function openListComparePanel(ctx) {
     var paramBar = ctx.paramBar;
@@ -1143,34 +1236,54 @@
 
     function resolveSourceB(others) {
       if (_cmpState.noteBId === '__manual__') {
-        return { isManual: true, text: _cmpState.manualB || '' };
+        return { isManual: true, label: 'Texto pegado', text: _cmpState.manualB || '' };
       }
       for (var i = 0; i < others.length; i++) {
         if (others[i].id === _cmpState.noteBId) {
-          return { isManual: false, note: others[i], text: others[i].content || '' };
+          return { isManual: false, note: others[i], label: others[i].title, text: others[i].content || '' };
         }
       }
       if (others.length > 0) {
         _cmpState.noteBId = others[0].id;
-        return { isManual: false, note: others[0], text: others[0].content || '' };
+        return { isManual: false, note: others[0], label: others[0].title, text: others[0].content || '' };
       }
       _cmpState.noteBId = '__manual__';
-      return { isManual: true, text: _cmpState.manualB || '' };
+      return { isManual: true, label: 'Texto pegado', text: _cmpState.manualB || '' };
     }
 
-    function updatePreview() {
+    function getInputs() {
       var target = ctx.getTargetSlice();
       var others = getOtherNotes();
       var srcB = resolveSourceB(others);
-      var res = compareLists(target.text, srcB.text, _cmpState);
+      var textA = _cmpState.swapped ? srcB.text : target.text;
+      var textB = _cmpState.swapped ? target.text : srcB.text;
+      return { target: target, others: others, srcB: srcB, textA: textA, textB: textB };
+    }
+
+    function updatePreview() {
+      var inp = getInputs();
+      var res = compareLists(inp.textA, inp.textB, _cmpState);
+
+      var tabCounts = {
+        'only-a': res.onlyACount,
+        'common': res.commonCount,
+        'only-b': res.onlyBCount,
+        'lookup': res.countA,
+        'union': res.unionCount
+      };
+      var tabs = paramBody.querySelectorAll('.js-cmp-mode-tab');
+      for (var t = 0; t < tabs.length; t++) {
+        var mKey = tabs[t].getAttribute('data-cmp-mode');
+        tabs[t].classList.toggle('is-active', mKey === _cmpState.mode);
+        var cntSpan = tabs[t].querySelector('.sp-cmp-tab-cnt');
+        if (cntSpan && Object.prototype.hasOwnProperty.call(tabCounts, mKey)) {
+          cntSpan.textContent = String(tabCounts[mKey]);
+        }
+      }
 
       var statsEl = paramBody.querySelector('.sp-cmp-stats');
       if (statsEl) {
-        statsEl.textContent =
-          'A: ' + res.countA + ' · B: ' + res.countB +
-          ' · Solo A: ' + res.onlyACount +
-          ' · Comunes: ' + res.commonCount +
-          ' · Solo B: ' + res.onlyBCount;
+        statsEl.textContent = 'A: ' + res.countA + ' filas · B: ' + res.countB + ' filas';
       }
       var metaEl = paramBody.querySelector('.sp-rcp-preview-meta');
       if (metaEl) {
@@ -1179,31 +1292,37 @@
       var codeEl = paramBody.querySelector('.sp-rcp-preview-code');
       if (codeEl) {
         var lines = res.text ? res.text.split('\n') : [];
-        var head = lines.slice(0, 12).join('\n');
-        if (lines.length > 12) head += '\n… (+' + (lines.length - 12) + ' líneas más)';
-        codeEl.textContent = head || (srcB.text ? '(sin resultados)' : '(pega texto en Lista B o selecciona otra nota)');
+        var head = lines.slice(0, 14).join('\n');
+        if (lines.length > 14) head += '\n… (+' + (lines.length - 14) + ' líneas más)';
+        codeEl.textContent = head || (inp.srcB.text ? '(sin coincidencias / resultado vacío)' : '(pega texto en Lista B o selecciona otra nota)');
       }
       return res;
     }
 
     function render() {
       var esc = MMF.escapeHtml;
-      var others = getOtherNotes();
-      var srcB = resolveSourceB(others);
+      var inp = getInputs();
       var noteOpts = '';
-      for (var ni = 0; ni < others.length; ni++) {
-        var n = others[ni];
-        noteOpts += '<option value="' + esc(n.id) + '"' + (!srcB.isManual && srcB.note && n.id === srcB.note.id ? ' selected' : '') + '>' + esc(n.title) + '</option>';
+      for (var ni = 0; ni < inp.others.length; ni++) {
+        var n = inp.others[ni];
+        noteOpts += '<option value="' + esc(n.id) + '"' + (!inp.srcB.isManual && inp.srcB.note && n.id === inp.srcB.note.id ? ' selected' : '') + '>' + esc(n.title) + '</option>';
       }
-      noteOpts += '<option value="__manual__"' + (srcB.isManual ? ' selected' : '') + '>Pegar Lista B aquí…</option>';
+      noteOpts += '<option value="__manual__"' + (inp.srcB.isManual ? ' selected' : '') + '>Pegar Lista B aquí…</option>';
 
-      var m = _cmpState.mode;
+      var colsA = getSampleCols(inp.textA, _cmpState.sep);
+      var colsB = getSampleCols(inp.textB, _cmpState.sep);
+      if (_cmpState.colA > colsA.length) _cmpState.colA = 0;
+      if (_cmpState.colB > colsB.length) _cmpState.colB = 0;
+
       var sep = _cmpState.sep;
+      var isLookup = _cmpState.mode === 'lookup';
+
       paramBody.innerHTML =
         '<div class="sp-param-row sp-rcp-head">' +
           '<span class="sp-param-title">Comparar listas</span>' +
-          '<span class="sp-rcp-sep">vs B:</span>' +
+          '<span class="sp-rcp-sep">' + (_cmpState.swapped ? 'B (actual) vs A:' : 'A (actual) vs B:') + '</span>' +
           '<select class="select select-sm sp-rcp-rec-sel" data-cmp-field="noteBId">' + noteOpts + '</select>' +
+          '<button type="button" class="btn btn-xs js-cmp-swap' + (_cmpState.swapped ? ' is-active' : '') + '" title="Intercambiar Lista A y Lista B">A ↔ B</button>' +
           '<div class="sp-param-actions">' +
             '<button type="button" class="btn btn-xs js-cmp-copy">Copiar</button>' +
             (ctx.openInNewNote ? '<button type="button" class="btn btn-xs js-cmp-new-note" title="Abrir resultado en una nota nueva sin modificar esta">En nota nueva</button>' : '') +
@@ -1213,28 +1332,25 @@
         '</div>' +
         '<div class="sp-rcp-workspace">' +
           '<div class="sp-rcp-left">' +
-            (srcB.isManual
-              ? '<textarea class="sp-cmp-manual-b" data-cmp-field="manualB" spellcheck="false" placeholder="Pega aquí la Lista B (una entrada por línea)…">' + esc(_cmpState.manualB || '') + '</textarea>'
+            (inp.srcB.isManual
+              ? '<div class="sp-cmp-manual-wrap">' +
+                  '<textarea class="sp-cmp-manual-b" data-cmp-field="manualB" spellcheck="false" placeholder="Pega aquí la Lista B (una entrada por línea)…">' + esc(_cmpState.manualB || '') + '</textarea>' +
+                '</div>'
               : '') +
-            '<div class="sp-rcp-step">' +
-              '<span class="sp-rcp-badge">Operación</span>' +
-              '<div class="sp-rcp-fields">' +
-                '<select class="select select-sm sp-rcp-sel" data-cmp-field="mode">' +
-                  '<option value="only-a"' + (m === 'only-a' ? ' selected' : '') + '>Solo en A (faltan en B · A − B)</option>' +
-                  '<option value="only-b"' + (m === 'only-b' ? ' selected' : '') + '>Solo en B (faltan en A · B − A)</option>' +
-                  '<option value="common"' + (m === 'common' ? ' selected' : '') + '>Comunes en ambas (A ∩ B)</option>' +
-                  '<option value="union"' + (m === 'union' ? ' selected' : '') + '>Unión sin duplicados (A ∪ B)</option>' +
-                  '<option value="lookup"' + (m === 'lookup' ? ' selected' : '') + '>Cruzar A + B (añade columnas o #N/A)</option>' +
-                '</select>' +
-              '</div>' +
+            '<div class="sp-cmp-tabs" role="tablist">' +
+              '<button type="button" class="sp-cmp-tab js-cmp-mode-tab" data-cmp-mode="only-a">Solo en A <span class="sp-cmp-tab-cnt">0</span></button>' +
+              '<button type="button" class="sp-cmp-tab js-cmp-mode-tab" data-cmp-mode="common">Comunes <span class="sp-cmp-tab-cnt">0</span></button>' +
+              '<button type="button" class="sp-cmp-tab js-cmp-mode-tab" data-cmp-mode="only-b">Solo en B <span class="sp-cmp-tab-cnt">0</span></button>' +
+              '<button type="button" class="sp-cmp-tab js-cmp-mode-tab" data-cmp-mode="lookup">Cruzar A+B <span class="sp-cmp-tab-cnt">0</span></button>' +
+              '<button type="button" class="sp-cmp-tab js-cmp-mode-tab" data-cmp-mode="union">Unión <span class="sp-cmp-tab-cnt">0</span></button>' +
             '</div>' +
             '<div class="sp-rcp-step">' +
               '<span class="sp-rcp-badge">Clave</span>' +
               '<div class="sp-rcp-fields">' +
-                '<span class="sp-rcp-sep">Col A (0=lín.)</span>' +
-                '<input type="number" min="0" max="99" class="input input-sm sp-rcp-inp is-xs" data-cmp-field="colA" value="' + esc(String(_cmpState.colA)) + '">' +
-                '<span class="sp-rcp-sep">Col B</span>' +
-                '<input type="number" min="0" max="99" class="input input-sm sp-rcp-inp is-xs" data-cmp-field="colB" value="' + esc(String(_cmpState.colB)) + '">' +
+                '<span class="sp-rcp-sep">A:</span>' +
+                '<select class="select select-sm sp-rcp-sel" data-cmp-field="colA">' + buildColOptionsHtml(colsA, _cmpState.colA, 'Línea completa') + '</select>' +
+                '<span class="sp-rcp-sep">B:</span>' +
+                '<select class="select select-sm sp-rcp-sel" data-cmp-field="colB">' + buildColOptionsHtml(colsB, _cmpState.colB, 'Línea completa') + '</select>' +
                 '<span class="sp-rcp-sep">Sep.</span>' +
                 '<select class="select select-sm sp-rcp-sel" data-cmp-field="sep">' +
                   '<option value="auto"' + (sep === 'auto' ? ' selected' : '') + '>Auto</option>' +
@@ -1244,11 +1360,25 @@
                   '<option value="tab"' + (sep === 'tab' ? ' selected' : '') + '>Tab</option>' +
                   '<option value="space"' + (sep === 'space' ? ' selected' : '') + '>Espacios</option>' +
                 '</select>' +
-                '<label class="sp-rcp-chk"><input type="checkbox" data-cmp-field="trim"' + (_cmpState.trim ? ' checked' : '') + '>Trim</label>' +
-                '<label class="sp-rcp-chk"><input type="checkbox" data-cmp-field="ignoreCase"' + (_cmpState.ignoreCase ? ' checked' : '') + '>Ignorar Aa</label>' +
               '</div>' +
             '</div>' +
-            '<div class="sp-cmp-stats"></div>' +
+            (isLookup
+              ? '<div class="sp-rcp-step">' +
+                  '<span class="sp-rcp-badge">Traer de B</span>' +
+                  '<div class="sp-rcp-fields">' +
+                    '<select class="select select-sm sp-rcp-sel" data-cmp-field="returnColB">' + buildReturnColBOptionsHtml(colsB, _cmpState.returnColB) + '</select>' +
+                    '<span class="sp-rcp-sep">Si falta:</span>' +
+                    '<input type="text" class="input input-sm sp-rcp-inp is-xs" data-cmp-field="notFound" value="' + esc(_cmpState.notFound) + '" placeholder="#N/A">' +
+                  '</div>' +
+                '</div>'
+              : '') +
+            '<div class="sp-param-row sp-cmp-opts-row">' +
+              '<label class="sp-rcp-chk"><input type="checkbox" data-cmp-field="hasHeader"' + (_cmpState.hasHeader ? ' checked' : '') + '>1.ª fila cabecera</label>' +
+              '<label class="sp-rcp-chk"><input type="checkbox" data-cmp-field="trim"' + (_cmpState.trim ? ' checked' : '') + '>Trim</label>' +
+              '<label class="sp-rcp-chk"><input type="checkbox" data-cmp-field="ignoreCase"' + (_cmpState.ignoreCase ? ' checked' : '') + '>Ignorar Aa</label>' +
+              '<label class="sp-rcp-chk"><input type="checkbox" data-cmp-field="dedupe"' + (_cmpState.dedupe ? ' checked' : '') + '>Sin duplicados</label>' +
+              '<span class="sp-cmp-stats"></span>' +
+            '</div>' +
           '</div>' +
           '<div class="sp-rcp-preview">' +
             '<div class="sp-rcp-preview-bar"><span class="sp-rcp-preview-title">Resultado</span><span class="sp-rcp-preview-meta"></span></div>' +
@@ -1262,7 +1392,14 @@
     paramBody.oninput = function (ev) {
       var f = ev.target && ev.target.getAttribute('data-cmp-field');
       if (!f || ev.target.type === 'checkbox') return;
-      _cmpState[f] = ev.target.type === 'number' ? Math.max(0, parseInt(ev.target.value, 10) || 0) : ev.target.value;
+      _cmpState[f] = ev.target.value;
+      if (f === 'manualB') {
+        var colsB = getSampleCols(_cmpState.manualB, _cmpState.sep);
+        var selB = paramBody.querySelector('[data-cmp-field="colB"]');
+        if (selB) selB.innerHTML = buildColOptionsHtml(colsB, _cmpState.colB, 'Línea completa');
+        var selRet = paramBody.querySelector('[data-cmp-field="returnColB"]');
+        if (selRet) selRet.innerHTML = buildReturnColBOptionsHtml(colsB, _cmpState.returnColB);
+      }
       updatePreview();
     };
 
@@ -1273,13 +1410,33 @@
         _cmpState[f] = !!ev.target.checked;
         updatePreview();
       } else {
-        _cmpState[f] = ev.target.type === 'number' ? Math.max(0, parseInt(ev.target.value, 10) || 0) : ev.target.value;
-        if (f === 'noteBId') render();
+        if (f === 'colA' || f === 'colB') {
+          _cmpState[f] = Math.max(0, parseInt(ev.target.value, 10) || 0);
+        } else {
+          _cmpState[f] = ev.target.value;
+        }
+        if (f === 'noteBId' || f === 'sep') render();
         else updatePreview();
       }
     };
 
     paramBody.onclick = function (ev) {
+      var tabBtn = ev.target.closest('.js-cmp-mode-tab');
+      if (tabBtn) {
+        var nextMode = tabBtn.getAttribute('data-cmp-mode');
+        if (nextMode && nextMode !== _cmpState.mode) {
+          var needRerender = _cmpState.mode === 'lookup' || nextMode === 'lookup';
+          _cmpState.mode = nextMode;
+          if (needRerender) render();
+          else updatePreview();
+        }
+        return;
+      }
+      if (ev.target.closest('.js-cmp-swap')) {
+        _cmpState.swapped = !_cmpState.swapped;
+        render();
+        return;
+      }
       if (ev.target.closest('.js-cmp-copy')) {
         var rc = updatePreview();
         ctx.copyText(rc.text, 'Resultado copiado (' + rc.outCount + ' lín.)');
@@ -1288,7 +1445,7 @@
       if (ev.target.closest('.js-cmp-new-note')) {
         var rn = updatePreview();
         if (!rn.text) { ctx.toast('No hay resultados para abrir en nota nueva'); return; }
-        var labels = { 'only-a': 'Solo A', 'only-b': 'Solo B', common: 'Comunes', union: 'Unión', lookup: 'Cruce A+B' };
+        var labels = { 'only-a': 'Solo en A', 'only-b': 'Solo en B', common: 'Comunes', union: 'Unión', lookup: 'Cruce A+B' };
         ctx.openInNewNote(labels[_cmpState.mode] || 'Comparación', rn.text);
         ctx.close();
         return;
