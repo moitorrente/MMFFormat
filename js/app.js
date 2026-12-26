@@ -693,6 +693,32 @@
         });
       }
 
+      var clearFilterBtn = document.getElementById('btn-viewer-clear-filter');
+      if (clearFilterBtn) {
+        clearFilterBtn.addEventListener('click', function () {
+          setViewFilter('all', true);
+        });
+      }
+
+      var _focusPrevPanels = null;
+      var focusBtn = document.getElementById('btn-focus-mode');
+      if (focusBtn) {
+        focusBtn.addEventListener('click', function () {
+          var isFocused = !!(_prefs.leftCollapsed && _prefs.rightCollapsed);
+          if (isFocused) {
+            _prefs.leftCollapsed = _focusPrevPanels ? !!_focusPrevPanels.left : false;
+            _prefs.rightCollapsed = _focusPrevPanels ? !!_focusPrevPanels.right : false;
+            _focusPrevPanels = null;
+          } else {
+            _focusPrevPanels = { left: !!_prefs.leftCollapsed, right: !!_prefs.rightCollapsed };
+            _prefs.leftCollapsed = true;
+            _prefs.rightCollapsed = true;
+          }
+          MMF.storage.savePrefs(_prefs);
+          applyPanelLayout();
+        });
+      }
+
       // Context menu close on outside click / scroll
       initContextMenuEvents();
 
@@ -753,6 +779,9 @@
       }
       updateInputStats();
       processInput(false);
+      if ((!activeTab || !activeTab.content || !activeTab.content.trim()) && !_prefs.leftCollapsed && inputEl) {
+        try { inputEl.focus(); } catch (e) { /* ignore */ }
+      }
       if (activeTab && activeTab.truncated) {
         var origInfo = activeTab.originalLength ? ' (original: ' + MMF.formatBytes(activeTab.originalLength) + ')' : '';
         showToast('Pestaña restaurada incompleta: se recortó a 120.000 caracteres al guardar' + origInfo + '.', { type: 'warn', duration: 5200 });
@@ -1122,6 +1151,10 @@
         }
         var foldLt = document.querySelector('.viewer-toolbar .topbar-segmented');
         if (foldLt) foldLt.hidden = true;
+        var clearFmtLt = document.getElementById('btn-viewer-clear-filter');
+        if (clearFmtLt) clearFmtLt.hidden = true;
+        var exportDropLt = document.getElementById('export-dropdown');
+        if (exportDropLt) exportDropLt.hidden = false;
         var expLt = document.querySelectorAll('.js-export-ext');
         for (var eIdx = 0; eIdx < expLt.length; eIdx++) {
           expLt[eIdx].hidden = expLt[eIdx].getAttribute('data-ext') !== 'txt';
@@ -1144,8 +1177,14 @@
       }
       var filterBar = document.getElementById('viewer-format-filter');
       if (filterBar) filterBar.hidden = activeCats <= 1;
+      var clearFmtBtn = document.getElementById('btn-viewer-clear-filter');
+      if (clearFmtBtn) clearFmtBtn.hidden = !(_viewFilter && _viewFilter !== 'all' && activeCats > 1);
 
       var hasTrace = !!(_currentTraceAst && _currentTraceAst.segments && _currentTraceAst.segments.length > 0);
+      var exportDrop = document.getElementById('export-dropdown');
+      if (exportDrop) exportDrop.hidden = !hasTrace;
+      var findBtnCtx = document.getElementById('btn-viewer-find');
+      if (findBtnCtx) findBtnCtx.hidden = !hasTrace;
       var caps = (_currentAnalysis && _currentAnalysis.capabilities) || {
         hasXmlAttrs: false,
         hasCollapsible: false,
@@ -1858,6 +1897,12 @@
       var expRightReopen = document.getElementById('btn-expand-right');
       if (expLeftReopen) expLeftReopen.hidden = !_prefs.leftCollapsed;
       if (expRightReopen) expRightReopen.hidden = !_prefs.rightCollapsed;
+      var focusModeBtn = document.getElementById('btn-focus-mode');
+      if (focusModeBtn) {
+        var inFocus = !!(_prefs.leftCollapsed && _prefs.rightCollapsed);
+        focusModeBtn.classList.toggle('is-active', inFocus);
+        focusModeBtn.title = inFocus ? 'Salir de Modo foco (restaurar paneles)' : 'Modo foco: expandir solo el visor';
+      }
       if (!_prefs.rightCollapsed && _rightPanelDirty) {
         _rightPanelDirty = false;
         if (_largeTraceState.active && _rightPanelPendingLargeNotice) {

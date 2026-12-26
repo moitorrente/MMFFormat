@@ -119,6 +119,7 @@
             <button type="button" class="fmt-pill" data-filter="csv">CSV <span class="fmt-pill-count"></span></button>
             <button type="button" class="fmt-pill" data-filter="http-log">HTTP/Log <span class="fmt-pill-count"></span></button>
           </div>
+          <button type="button" id="btn-viewer-clear-filter" class="btn btn-xs viewer-clear-filter-btn" hidden title="Quitar filtro de formato y mostrar toda la traza">× Limpiar filtro</button>
           <span class="toolbar-spacer"></span>
           <div class="viewer-toolbar-actions">
             <div class="topbar-segmented" role="group" aria-label="Plegado del árbol">
@@ -152,6 +153,7 @@
             <div class="viewer-display-tools" role="group" aria-label="Ajustes de lectura">
               <button type="button" id="btn-viewer-find" class="viewer-tool-btn" title="Buscar en el visor (Ctrl+F)" aria-label="Buscar en el visor"></button>
               <button type="button" id="btn-hide-xml-attrs" class="viewer-tool-btn" title="Ocultar o mostrar atributos XML en el visor">Sin @</button>
+              <button type="button" id="btn-focus-mode" class="viewer-tool-btn" title="Modo foco: expandir solo el visor" aria-label="Modo foco"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
               <div class="dropdown-wrap" id="viewer-view-dropdown">
                 <button type="button" id="btn-viewer-view" class="viewer-tool-btn" aria-haspopup="true" aria-expanded="false" title="Ajustes de lectura (Wrap, sangría, fuente, guías)">Vista <span class="dropdown-caret">▾</span></button>
                 <div id="viewer-view-menu" class="dropdown-menu dropdown-menu-right viewer-view-popover" role="menu">

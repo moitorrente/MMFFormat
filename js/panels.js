@@ -249,6 +249,7 @@
         '<button type="button" id="mmf-search-filter" class="only-matches-btn' + (_searchState.filterOnly ? ' is-active' : '') + '" title="Oculta en el visor las líneas que no coinciden con la búsqueda">Solo</button>' +
         '<button type="button" id="mmf-watch-only" class="only-matches-btn watch-filter-btn' + (_watchOnly ? ' is-active' : '') + '" title="Mostrar solo campos fijados con chincheta">' + MMF.icons.pinFilled + ' <span>0</span></button>' +
         '<button type="button" id="mmf-copy-visible-fields" class="only-matches-btn" title="Copiar todos los campos visibles como CLAVE=VALOR" hidden>Copiar</button>' +
+        '<button type="button" id="mmf-clear-all-filters" class="only-matches-btn" title="Limpiar todos los filtros activos" hidden>× Limpiar</button>' +
         '</div>' +
         '</div>' +
         '<div id="mmf-search-error" class="search-error"></div>' +
@@ -265,6 +266,7 @@
       var filtBtn = document.getElementById('mmf-search-filter');
       var watchBtn = document.getElementById('mmf-watch-only');
       var copyVisBtn = document.getElementById('mmf-copy-visible-fields');
+      var clearAllFiltersBtn = document.getElementById('mmf-clear-all-filters');
       var clearBtn = document.getElementById('mmf-search-clear');
       var prevBtn = document.getElementById('mmf-search-prev');
       var nextBtn = document.getElementById('mmf-search-next');
@@ -411,6 +413,19 @@
               _callbacks.onToast(_lastVisibleFields.length + (_lastVisibleFields.length === 1 ? ' campo copiado' : ' campos copiados'));
             }
           });
+        });
+      }
+
+      if (clearAllFiltersBtn) {
+        clearAllFiltersBtn.addEventListener('click', function () {
+          _searchState.query = '';
+          _searchState.filterOnly = false;
+          _watchOnly = false;
+          _onlyAlerts = false;
+          _sourceFilter = 'all';
+          _hideXmlAttrs = false;
+          if (inp) inp.value = '';
+          runSearch(false);
         });
       }
 
@@ -723,6 +738,7 @@
       var searchFilterBtn = document.getElementById('mmf-search-filter');
       var watchOnlyBtn = document.getElementById('mmf-watch-only');
       var copyVisBtn = document.getElementById('mmf-copy-visible-fields');
+      var clearAllFiltersBtn = document.getElementById('mmf-clear-all-filters');
       var clearSearchBtn = document.getElementById('mmf-search-clear');
       var prevSearchBtn = document.getElementById('mmf-search-prev');
       var nextSearchBtn = document.getElementById('mmf-search-next');
@@ -750,12 +766,16 @@
         copyVisBtn.hidden = !(hasActiveFilter && visibleFields.length > 0);
         copyVisBtn.textContent = 'Copiar (' + visibleFields.length + ')';
       }
+      if (clearAllFiltersBtn) {
+        clearAllFiltersBtn.hidden = !(hasActiveFilter || _hideXmlAttrs || _searchState.filterOnly);
+      }
       if (subActionsEl) {
         var showSubActions =
           (hideAttrsBtn && !hideAttrsBtn.hidden) ||
           (searchFilterBtn && !searchFilterBtn.hidden) ||
           (watchOnlyBtn && !watchOnlyBtn.hidden) ||
-          (copyVisBtn && !copyVisBtn.hidden);
+          (copyVisBtn && !copyVisBtn.hidden) ||
+          (clearAllFiltersBtn && !clearAllFiltersBtn.hidden);
         subActionsEl.hidden = !showSubActions;
       }
 

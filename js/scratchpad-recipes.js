@@ -682,10 +682,18 @@
         }
       }
 
+      var quickTypes = ['filter', 'extract', 'column', 'clean', 'join'];
       var addChipsHtml = '<span class="sp-rcp-add-lbl">+ Paso:</span>';
-      for (var a = 0; a < STEP_META.length; a++) {
-        addChipsHtml += '<button type="button" class="sp-param-preset js-rcp-add" data-step-type="' + STEP_META[a].type + '">+ ' + esc(STEP_META[a].label) + '</button>';
+      for (var q = 0; q < quickTypes.length; q++) {
+        addChipsHtml += '<button type="button" class="sp-param-preset js-rcp-add" data-step-type="' + quickTypes[q] + '">+ ' + esc(stepTypeLabel(quickTypes[q])) + '</button>';
       }
+      var moreOpts = '<option value="">+ Más pasos…</option>';
+      for (var a = 0; a < STEP_META.length; a++) {
+        if (quickTypes.indexOf(STEP_META[a].type) === -1) {
+          moreOpts += '<option value="' + STEP_META[a].type + '">' + esc(STEP_META[a].label) + '</option>';
+        }
+      }
+      addChipsHtml += '<select class="select select-sm sp-rcp-more-sel" aria-label="Añadir otro tipo de paso">' + moreOpts + '</select>';
 
       paramBody.innerHTML =
         '<div class="sp-param-row sp-rcp-head">' +
@@ -700,17 +708,21 @@
             '<button type="button" class="btn btn-xs js-rcp-close">Cerrar</button>' +
           '</div>' +
         '</div>' +
-        '<div class="sp-rcp-steps">' + stepsHtml + '</div>' +
-        '<div class="sp-param-row sp-rcp-add-row">' + addChipsHtml + '</div>' +
-        '<div class="sp-rcp-preview">' +
-          '<div class="sp-rcp-preview-bar">' +
-            '<span class="sp-rcp-preview-title">Vista previa</span>' +
-            '<span class="sp-rcp-preview-right">' +
-              '<span class="sp-rcp-preview-meta"></span>' +
-              '<button type="button" class="sp-rcp-link js-rcp-expand">' + (_previewExpanded ? 'Contraer' : 'Expandir') + '</button>' +
-            '</span>' +
+        '<div class="sp-rcp-workspace">' +
+          '<div class="sp-rcp-left">' +
+            '<div class="sp-rcp-steps">' + stepsHtml + '</div>' +
+            '<div class="sp-param-row sp-rcp-add-row">' + addChipsHtml + '</div>' +
           '</div>' +
-          '<pre class="sp-rcp-preview-code"></pre>' +
+          '<div class="sp-rcp-preview">' +
+            '<div class="sp-rcp-preview-bar">' +
+              '<span class="sp-rcp-preview-title">Vista previa</span>' +
+              '<span class="sp-rcp-preview-right">' +
+                '<span class="sp-rcp-preview-meta"></span>' +
+                '<button type="button" class="sp-rcp-link js-rcp-expand">' + (_previewExpanded ? 'Contraer' : 'Expandir') + '</button>' +
+              '</span>' +
+            '</div>' +
+            '<pre class="sp-rcp-preview-code"></pre>' +
+          '</div>' +
         '</div>';
 
       updatePreviewOnly();
@@ -740,6 +752,19 @@
     };
 
     paramBody.onchange = function (ev) {
+      if (ev.target.classList.contains('sp-rcp-more-sel')) {
+        var stepType = ev.target.value;
+        ev.target.value = '';
+        if (!stepType) return;
+        if (_activeSteps.length >= MAX_STEPS) {
+          ctx.toast('Máximo ' + MAX_STEPS + ' pasos por receta.');
+          return;
+        }
+        _activeSteps.push(createDefaultStep(stepType));
+        _inspectStepIdx = -1;
+        render();
+        return;
+      }
       if (ev.target.classList.contains('sp-rcp-rec-sel')) {
         var selId = ev.target.value;
         _selectedRecipeId = selId;
