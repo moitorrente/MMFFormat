@@ -376,6 +376,17 @@ body.is-resizing {
   flex-shrink: 0;
 }
 
+.trace-tab-trunc {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--warn);
+  opacity: 0.9;
+  flex-shrink: 0;
+}
+
 .trace-tab-label {
   flex: 1 1 auto;
   min-width: 0;

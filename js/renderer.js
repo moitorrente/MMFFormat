@@ -3409,13 +3409,24 @@
         '–' +
         slice.endLine;
 
+      var MAX_LT_LINE_CHARS = 4000;
       var linesHtml = new Array(slice.lines.length);
       for (var i = 0; i < slice.lines.length; i++) {
         var ln = slice.lines[i];
+        var ltTxt = ln.text || '';
+        var codeHtml;
+        if (ltTxt.length > MAX_LT_LINE_CHARS) {
+          var omitted = ltTxt.length - MAX_LT_LINE_CHARS;
+          codeHtml =
+            MMF.escapeHtml(ltTxt.slice(0, MAX_LT_LINE_CHARS)) +
+            ' <button type="button" class="mmf-mini-btn js-lt-copy-line" data-lt-line="' + ln.lineNum + '" title="Línea muy larga truncada visualmente · Clic para copiar línea completa">… (+' + MMF.formatBytes(omitted) + ' · Copiar)</button>';
+        } else {
+          codeHtml = MMF.escapeHtml(ltTxt);
+        }
         linesHtml[i] =
           '<div class="mmf-line mmf-lt-line" data-line-num="' + ln.lineNum + '">' +
           '<span class="mmf-ln">' + ln.lineNum + '</span>' +
-          '<span class="mmf-code">' + MMF.escapeHtml(ln.text) + '</span>' +
+          '<span class="mmf-code">' + codeHtml + '</span>' +
           '</div>';
       }
 
@@ -3472,6 +3483,20 @@
           if (typeof cb.onLoadMore === 'function') cb.onLoadMore(300);
         });
       }
+      var ltCopyBtns = container.querySelectorAll('.js-lt-copy-line');
+      for (var lci = 0; lci < ltCopyBtns.length; lci++) {
+        ltCopyBtns[lci].addEventListener('click', function () {
+          var lnNum = parseInt(this.getAttribute('data-lt-line'), 10);
+          var one = MMF.largeTrace.getLineSlice(state.raw, state.lineStarts, lnNum, 1);
+          var fullLn = one && one.lines && one.lines[0] ? one.lines[0].text : '';
+          if (fullLn) {
+            MMF.copyToClipboard(fullLn).then(function () {
+              if (_options.onToast) _options.onToast('Línea ' + lnNum + ' copiada completa');
+            });
+          }
+        });
+      }
+
       var bigEls = container.querySelectorAll('.js-lt-more-big');
       for (var b = 0; b < bigEls.length; b++) {
         bigEls[b].addEventListener('click', function () {

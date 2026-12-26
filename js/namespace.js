@@ -94,6 +94,25 @@
     };
   };
 
+  var _utf8Encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
+  MMF.utf8ByteLength = function (str) {
+    if (!str) return 0;
+    var s = typeof str === 'string' ? str : String(str);
+    if (_utf8Encoder) return _utf8Encoder.encode(s).length;
+    var bytes = 0;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c < 0x80) bytes += 1;
+      else if (c < 0x800) bytes += 2;
+      else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) {
+        bytes += 4;
+        i += 1;
+      } else bytes += 3;
+    }
+    return bytes;
+  };
+
   MMF.formatBytes = function (bytes) {
     if (bytes === 0) return '0 B';
     if (bytes < 1024) return bytes + ' B';
@@ -1151,8 +1170,8 @@
 
     function isLarge(text, opts) {
       var str = typeof text === 'string' ? text : '';
-      var bytes = str.length;
-      var lines = bytes ? MMF.countLines(str) : 0;
+      var bytes = MMF.utf8ByteLength(str);
+      var lines = str.length ? MMF.countLines(str) : 0;
       var maxBytes = opts && opts.maxBytes ? opts.maxBytes : DEFAULT_MAX_BYTES;
       var maxLines = opts && opts.maxLines ? opts.maxLines : DEFAULT_MAX_LINES;
       var bySize = bytes > maxBytes;

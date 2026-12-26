@@ -760,6 +760,7 @@
     if (firstEnd > startPos && text.charAt(firstEnd - 1) === '\r') firstEnd -= 1;
     var firstLine = text.slice(startPos, firstEnd);
     if (!firstLine || !/[;\t|,]/.test(firstLine)) return null;
+    if (findInlineStructuredPayloadStart(firstLine) !== -1) return null;
 
     var scanPos = startPos;
     var lineSlices = [];
@@ -778,6 +779,13 @@
       var nextScan = nl === -1 ? len : nl + 1;
       lineSlices.push({ end: lEnd, nextPos: nextScan });
       scanPos = nextScan;
+      // Fast O(1) probe on the first 4 lines to avoid O(N^2) scanning on non-CSV log blocks
+      if (lineSlices.length === 4) {
+        var probeChunk = text.slice(startPos, lineSlices[3].end);
+        if (!MMF.decoders.tryParseCsv(probeChunk, { minRows: 1 })) {
+          return null;
+        }
+      }
     }
 
     if (lineSlices.length < 1) return null;
@@ -1258,11 +1266,11 @@
         }
       }
       if ((ch === '{' || ch === '[') && (prev === '=' || prev === ':' || prev === ' ' || prev === '\t')) {
-        if (MMF.decoders.looksLikeJsonStart(lineText.slice(i))) {
+        if (MMF.decoders.looksLikeJsonStart(lineText.slice(i, Math.min(lineText.length, i + 512)))) {
           return i;
         }
       }
-      if (ch === '<' && prev !== '"' && prev !== "'" && looksLikeXmlBlockStart(lineText.slice(i))) {
+      if (ch === '<' && prev !== '"' && prev !== "'" && looksLikeXmlBlockStart(lineText.slice(i, Math.min(lineText.length, i + 4096)))) {
         return i;
       }
     }
@@ -1371,7 +1379,7 @@
   }
 
   function computeBasicStats(text, segments, allNodes, embedStats) {
-    var bytes = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(text).length : text.length;
+    var bytes = MMF.utf8ByteLength ? MMF.utf8ByteLength(text) : text.length;
     var lines = MMF.countLines(text);
     var xmlCount = 0;
     var jsonCount = 0;

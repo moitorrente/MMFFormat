@@ -199,6 +199,10 @@
         }
 
         setTimeout(function () {
+          if (_inputProcessTimer) {
+            clearTimeout(_inputProcessTimer);
+            _inputProcessTimer = null;
+          }
           updateInputStats();
           syncActiveTabContent(true);
           processInput(true);
@@ -749,6 +753,17 @@
       }
       updateInputStats();
       processInput(false);
+      if (activeTab && activeTab.truncated) {
+        var origInfo = activeTab.originalLength ? ' (original: ' + MMF.formatBytes(activeTab.originalLength) + ')' : '';
+        showToast('Pestaña restaurada incompleta: se recortó a 120.000 caracteres al guardar' + origInfo + '.', { type: 'warn', duration: 5200 });
+      }
+
+      // Flush any pending debounced tab save before leaving/reloading the page
+      var flushBeforeLeave = function () {
+        syncActiveTabContent(false);
+      };
+      window.addEventListener('pagehide', flushBeforeLeave);
+      window.addEventListener('beforeunload', flushBeforeLeave);
     }
 
     function initTopbarIconsAndDropdowns() {
@@ -1486,7 +1501,7 @@
     }
 
     function renderPlainInputGutter(gutter, inputEl, lineCount) {
-      var total = Math.max(1, Math.min(20000, lineCount || 1));
+      var total = Math.max(1, Math.min(4000, lineCount || 1));
       if (total !== _lastInputGutterLines) {
         _lastInputGutterLines = total;
         var nums = new Array(total);
@@ -1584,8 +1599,14 @@
       var el = document.getElementById('input-meta');
       if (!inputEl || !el) return;
       var text = inputEl.value;
+      // Avoid Chromium O(n^2) textarea soft-wrap freeze on huge inputs (>400 KB)
+      if (text.length > 400000 && inputEl.getAttribute('wrap') !== 'off') {
+        inputEl.setAttribute('wrap', 'off');
+        inputEl.classList.remove('is-wrapped');
+      }
       var lines = MMF.countLines(text);
-      el.textContent = lines + ' líneas · ' + MMF.formatBytes(text.length);
+      var byteLen = MMF.utf8ByteLength ? MMF.utf8ByteLength(text) : text.length;
+      el.textContent = lines + ' líneas · ' + MMF.formatBytes(byteLen);
       updateInputGutter(lines);
       updateInputCursorStatus();
       updateInputPanelControls();
@@ -2832,7 +2853,13 @@
       var tab = getActiveTab();
       var inputEl = document.getElementById('trace-input');
       if (!tab || !inputEl) return;
-      tab.content = inputEl.value;
+      var nextVal = inputEl.value;
+      if (tab.truncated && nextVal !== tab.content) {
+        tab.truncated = false;
+        tab.originalLength = 0;
+        renderTabsBar();
+      }
+      tab.content = nextVal;
       tab.viewFilter = _viewFilter || 'all';
       if (debounced) persistTabsDebounced();
       else persistTabsNow();
@@ -2854,12 +2881,16 @@
           } else if (t.errorState === 'biz' && t.errorCount > 0) {
             errTip = ' · ' + t.errorCount + (t.errorCount === 1 ? ' alerta de negocio' : ' alertas de negocio');
           }
+          var truncTip = t.truncated
+            ? ' · truncada al guardar' + (t.originalLength ? ' (' + MMF.formatBytes(t.originalLength) + ' → 120 KB)' : '')
+            : '';
           var tipSuffix = (isLocked
             ? ' (protegida · doble clic renombrar · clic derecho opciones)'
-            : ' (doble clic renombrar · clic derecho opciones)') + errTip;
+            : ' (doble clic renombrar · clic derecho opciones)') + errTip + truncTip;
           return (
-            '<div class="trace-tab' + (isAct ? ' is-active' : '') + (hasData ? ' has-data' : '') + (isLocked ? ' is-locked' : '') + errCls + '" draggable="true" data-tab-id="' + MMF.escapeHtml(t.id) + '" role="tab" aria-selected="' + (isAct ? 'true' : 'false') + '" title="' + MMF.escapeHtml(t.title + tipSuffix) + '">' +
+            '<div class="trace-tab' + (isAct ? ' is-active' : '') + (hasData ? ' has-data' : '') + (isLocked ? ' is-locked' : '') + (t.truncated ? ' is-truncated' : '') + errCls + '" draggable="true" data-tab-id="' + MMF.escapeHtml(t.id) + '" role="tab" aria-selected="' + (isAct ? 'true' : 'false') + '" title="' + MMF.escapeHtml(t.title + tipSuffix) + '">' +
             (isLocked ? '<span class="trace-tab-lock" aria-label="Pestaña protegida" title="Pestaña protegida">' + MMF.icons.lock + '</span>' : '') +
+            (t.truncated ? '<span class="trace-tab-trunc" aria-label="Contenido truncado al guardar" title="Contenido truncado al guardar">✂</span>' : '') +
             '<span class="trace-tab-label">' + MMF.escapeHtml(t.title) + '</span>' +
             (canClose && !isLocked ? '<button type="button" class="trace-tab-close" title="Cerrar pestaña" aria-label="Cerrar pestaña"><svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>' : '') +
             '</div>'

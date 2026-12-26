@@ -362,17 +362,35 @@
 
     saveHistoryEntry: function (content, detectedFormat, titleHint, meta) {
       if (!content || !content.trim()) return null;
-      if (content.length > MAX_ENTRY_CHARS) {
+      var origLength = content.length;
+      var origBytes = MMF.utf8ByteLength ? MMF.utf8ByteLength(content) : origLength;
+      var isTruncated = origLength > MAX_ENTRY_CHARS;
+      // Fast FNV-1a 32-bit hash over full content BEFORE truncation so two >120 KB traces
+      // sharing the same prefix are not treated as duplicates.
+      var h = 2166136261;
+      for (var hi = 0; hi < origLength; hi++) {
+        h ^= content.charCodeAt(hi);
+        h += (h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24);
+      }
+      var fullHash = (h >>> 0).toString(36);
+      if (isTruncated) {
         content = content.slice(0, MAX_ENTRY_CHARS);
       }
       var list = this.getHistory();
+      function isSameEntry(item) {
+        if (!item) return false;
+        if (item.fullHash) {
+          return item.fullHash === fullHash && item.origLength === origLength;
+        }
+        return !isTruncated && item.content === content;
+      }
       // Preserve custom title, envTag & pin state if an identical entry existed
       var preservedTitle = '';
       var preservedPinned = false;
       var preservedTag = '';
       var preservedErr = false;
       for (var tIdx = 0; tIdx < list.length; tIdx++) {
-        if (list[tIdx].content === content) {
+        if (isSameEntry(list[tIdx])) {
           if (list[tIdx].title) preservedTitle = list[tIdx].title;
           if (list[tIdx].pinned) preservedPinned = true;
           if (list[tIdx].envTag) preservedTag = list[tIdx].envTag;
@@ -382,7 +400,7 @@
       }
       // Remove older identical entry if present
       list = list.filter(function (item) {
-        return item.content !== content;
+        return !isSameEntry(item);
       });
 
       var linesArr = content.split(/\r?\n/);
@@ -403,7 +421,10 @@
         envTag: envTag,
         hasBizError: hasBizErr,
         format: detectedFormat || 'Mixto',
-        bytes: content.length,
+        bytes: origBytes,
+        origLength: origLength,
+        fullHash: fullHash,
+        truncated: isTruncated,
         lines: linesArr.length,
         preview: MMF.truncate(firstNonEmpty.trim(), 90),
         content: content
@@ -539,7 +560,9 @@
             title: String(t.title || ('Traza ' + (cleanTabs.length + 1))).slice(0, 40),
             content: typeof t.content === 'string' ? t.content.slice(0, MAX_ENTRY_CHARS) : '',
             viewFilter: String(t.viewFilter || 'all'),
-            locked: !!t.locked
+            locked: !!t.locked,
+            truncated: !!t.truncated,
+            originalLength: t.originalLength ? Number(t.originalLength) : 0
           });
         }
         if (cleanTabs.length === 0) return null;
@@ -562,8 +585,12 @@
       for (var i = 0; i < state.tabs.length && compact.length < MAX_TABS; i++) {
         var t = state.tabs[i];
         var rawContent = typeof t.content === 'string' ? t.content : '';
+        var wasTruncated = !!t.truncated;
+        var origLen = t.originalLength ? Number(t.originalLength) : 0;
         if (rawContent.length > MAX_ENTRY_CHARS) {
           truncatedCount += 1;
+          wasTruncated = true;
+          origLen = rawContent.length;
           rawContent = rawContent.slice(0, MAX_ENTRY_CHARS);
         }
         compact.push({
@@ -571,7 +598,9 @@
           title: String(t.title || ('Traza ' + (compact.length + 1))).slice(0, 40),
           content: rawContent,
           viewFilter: String(t.viewFilter || 'all'),
-          locked: !!t.locked
+          locked: !!t.locked,
+          truncated: wasTruncated,
+          originalLength: wasTruncated ? origLen : 0
         });
       }
       var serialized = JSON.stringify({ tabs: compact, activeId: activeId });

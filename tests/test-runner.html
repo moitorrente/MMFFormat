@@ -2446,6 +2446,63 @@
         assertEq(rows.filter(function (r) { return MMF.tableUtils.matchesRow(fEq, r); }).length, 1);
       });
 
+      test('utf8ByteLength: cuenta bytes UTF-8 reales (ASCII, acentos y emojis)', function () {
+        assertEq(MMF.utf8ByteLength(''), 0);
+        assertEq(MMF.utf8ByteLength('abc'), 3);
+        assertEq(MMF.utf8ByteLength('áéíóú'), 10);
+        assertEq(MMF.utf8ByteLength('🚀'), 4);
+        assert(MMF.largeTrace.isLarge('á'.repeat(10), { maxBytes: 15, maxLines: 100 }).isLarge, 'debe medir bytes UTF-8 en largeTrace');
+      });
+
+      test('Parser rendimiento: XML truncado repetido sin bloqueo O(n^2)', function () {
+        var line = 'INFO ' + new Array(4001).join('<a ');
+        var t0 = Date.now();
+        var ast = MMF.parseTrace(line);
+        var elapsed = Date.now() - t0;
+        assert(ast && ast.segments && ast.segments.length >= 1, 'debe devolver AST valido');
+        assert(elapsed < 1000, 'no debe tardar mas de 1s (tardo ' + elapsed + 'ms)');
+      });
+
+      test('Storage historial: no colisiona dos trazas >120 KB con el mismo prefijo', function () {
+        var backup = MMF.storage.getHistory();
+        try {
+          MMF.storage.clearHistory();
+          var sharedPrefix = new Array(120001).join('A');
+          var trace1 = sharedPrefix + '_TAIL_UNO';
+          var trace2 = sharedPrefix + '_TAIL_DOS';
+          MMF.storage.saveHistoryEntry(trace1, 'Texto', 'T1');
+          MMF.storage.saveHistoryEntry(trace2, 'Texto', 'T2');
+          var list = MMF.storage.getHistory();
+          assertEq(list.length, 2, 'debe conservar ambas entradas distintas');
+          assert(list[0].truncated === true && list[1].truncated === true, 'debe marcar truncated=true');
+          assert(list[0].fullHash !== list[1].fullHash, 'los hashes completos deben diferir');
+        } finally {
+          MMF.storage.clearHistory();
+          for (var bi = backup.length - 1; bi >= 0; bi--) {
+            MMF.storage.saveHistoryEntry(backup[bi].content, backup[bi].format, backup[bi].title);
+          }
+        }
+      });
+
+      test('Storage pestanas: marca truncated y originalLength al recortar >120 KB', function () {
+        var prevTabs = MMF.storage.loadTabs();
+        try {
+          var big = new Array(125001).join('X');
+          var res = MMF.storage.saveTabs({
+            activeId: 'tab_big',
+            tabs: [{ id: 'tab_big', title: 'Grande', content: big, viewFilter: 'all', locked: false }]
+          });
+          assert(res && res.ok && res.truncated === true, 'saveTabs debe reportar truncated=true');
+          var loaded = MMF.storage.loadTabs();
+          assert(loaded && loaded.tabs && loaded.tabs.length === 1, 'debe restaurar la pestana');
+          assertEq(loaded.tabs[0].content.length, 120000);
+          assertEq(loaded.tabs[0].truncated, true);
+          assertEq(loaded.tabs[0].originalLength, 125000);
+        } finally {
+          if (prevTabs) MMF.storage.saveTabs(prevTabs);
+        }
+      });
+
       window.__MMF_TEST_RESULTS__ = results;
 
       // Render report
