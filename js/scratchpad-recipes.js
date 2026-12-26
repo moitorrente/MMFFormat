@@ -1118,6 +1118,7 @@
 
   var _cmpState = {
     noteBId: '',
+    manualB: '',
     mode: 'only-a',
     colA: 0,
     colB: 0,
@@ -1140,23 +1141,28 @@
       return all.filter(function (n) { return n && n.id !== actId; });
     }
 
-    function getSelectedNoteB(others) {
+    function resolveSourceB(others) {
+      if (_cmpState.noteBId === '__manual__') {
+        return { isManual: true, text: _cmpState.manualB || '' };
+      }
       for (var i = 0; i < others.length; i++) {
-        if (others[i].id === _cmpState.noteBId) return others[i];
+        if (others[i].id === _cmpState.noteBId) {
+          return { isManual: false, note: others[i], text: others[i].content || '' };
+        }
       }
       if (others.length > 0) {
         _cmpState.noteBId = others[0].id;
-        return others[0];
+        return { isManual: false, note: others[0], text: others[0].content || '' };
       }
-      _cmpState.noteBId = '';
-      return null;
+      _cmpState.noteBId = '__manual__';
+      return { isManual: true, text: _cmpState.manualB || '' };
     }
 
     function updatePreview() {
       var target = ctx.getTargetSlice();
       var others = getOtherNotes();
-      var noteB = getSelectedNoteB(others);
-      var res = compareLists(target.text, noteB ? noteB.content : '', _cmpState);
+      var srcB = resolveSourceB(others);
+      var res = compareLists(target.text, srcB.text, _cmpState);
 
       var statsEl = paramBody.querySelector('.sp-cmp-stats');
       if (statsEl) {
@@ -1175,7 +1181,7 @@
         var lines = res.text ? res.text.split('\n') : [];
         var head = lines.slice(0, 12).join('\n');
         if (lines.length > 12) head += '\n… (+' + (lines.length - 12) + ' líneas más)';
-        codeEl.textContent = head || (noteB ? '(sin resultados)' : '(crea una segunda nota en el Editor con la lista B)');
+        codeEl.textContent = head || (srcB.text ? '(sin resultados)' : '(pega texto en Lista B o selecciona otra nota)');
       }
       return res;
     }
@@ -1183,19 +1189,20 @@
     function render() {
       var esc = MMF.escapeHtml;
       var others = getOtherNotes();
-      var noteB = getSelectedNoteB(others);
-      var noteOpts = others.length === 0
-        ? '<option value="">(Sin otra nota — pulsa + arriba)</option>'
-        : others.map(function (n) {
-            return '<option value="' + esc(n.id) + '"' + (noteB && n.id === noteB.id ? ' selected' : '') + '>' + esc(n.title) + '</option>';
-          }).join('');
+      var srcB = resolveSourceB(others);
+      var noteOpts = '';
+      for (var ni = 0; ni < others.length; ni++) {
+        var n = others[ni];
+        noteOpts += '<option value="' + esc(n.id) + '"' + (!srcB.isManual && srcB.note && n.id === srcB.note.id ? ' selected' : '') + '>' + esc(n.title) + '</option>';
+      }
+      noteOpts += '<option value="__manual__"' + (srcB.isManual ? ' selected' : '') + '>Pegar Lista B aquí…</option>';
 
       var m = _cmpState.mode;
       var sep = _cmpState.sep;
       paramBody.innerHTML =
         '<div class="sp-param-row sp-rcp-head">' +
-          '<span class="sp-param-title">Comparar listas (BUSCARV)</span>' +
-          '<span class="sp-rcp-sep">vs Nota B:</span>' +
+          '<span class="sp-param-title">Comparar listas</span>' +
+          '<span class="sp-rcp-sep">vs B:</span>' +
           '<select class="select select-sm sp-rcp-rec-sel" data-cmp-field="noteBId">' + noteOpts + '</select>' +
           '<div class="sp-param-actions">' +
             '<button type="button" class="btn btn-xs js-cmp-copy">Copiar</button>' +
@@ -1206,6 +1213,9 @@
         '</div>' +
         '<div class="sp-rcp-workspace">' +
           '<div class="sp-rcp-left">' +
+            (srcB.isManual
+              ? '<textarea class="sp-cmp-manual-b" data-cmp-field="manualB" spellcheck="false" placeholder="Pega aquí la Lista B (una entrada por línea)…">' + esc(_cmpState.manualB || '') + '</textarea>'
+              : '') +
             '<div class="sp-rcp-step">' +
               '<span class="sp-rcp-badge">Operación</span>' +
               '<div class="sp-rcp-fields">' +
@@ -1214,7 +1224,7 @@
                   '<option value="only-b"' + (m === 'only-b' ? ' selected' : '') + '>Solo en B (faltan en A · B − A)</option>' +
                   '<option value="common"' + (m === 'common' ? ' selected' : '') + '>Comunes en ambas (A ∩ B)</option>' +
                   '<option value="union"' + (m === 'union' ? ' selected' : '') + '>Unión sin duplicados (A ∪ B)</option>' +
-                  '<option value="lookup"' + (m === 'lookup' ? ' selected' : '') + '>Cruzar A + B (BUSCARV · añade datos o #N/A)</option>' +
+                  '<option value="lookup"' + (m === 'lookup' ? ' selected' : '') + '>Cruzar A + B (añade columnas o #N/A)</option>' +
                 '</select>' +
               '</div>' +
             '</div>' +
@@ -1261,10 +1271,12 @@
       if (!f) return;
       if (ev.target.type === 'checkbox') {
         _cmpState[f] = !!ev.target.checked;
+        updatePreview();
       } else {
         _cmpState[f] = ev.target.type === 'number' ? Math.max(0, parseInt(ev.target.value, 10) || 0) : ev.target.value;
+        if (f === 'noteBId') render();
+        else updatePreview();
       }
-      updatePreview();
     };
 
     paramBody.onclick = function (ev) {
@@ -1276,7 +1288,7 @@
       if (ev.target.closest('.js-cmp-new-note')) {
         var rn = updatePreview();
         if (!rn.text) { ctx.toast('No hay resultados para abrir en nota nueva'); return; }
-        var labels = { 'only-a': 'Solo A', 'only-b': 'Solo B', common: 'Comunes', union: 'Unión', lookup: 'BUSCARV' };
+        var labels = { 'only-a': 'Solo A', 'only-b': 'Solo B', common: 'Comunes', union: 'Unión', lookup: 'Cruce A+B' };
         ctx.openInNewNote(labels[_cmpState.mode] || 'Comparación', rn.text);
         ctx.close();
         return;

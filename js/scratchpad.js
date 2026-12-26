@@ -3933,7 +3933,7 @@
       { op: 'sql-in', title: 'Convertir a lista SQL IN', kw: 'sql in comillas lista' },
       { op: 'template', title: 'Generar desde plantilla ({{1}}, {{2}}…)', kw: 'plantilla template csv sql update insert jcl json columnas' },
       { op: 'recipe', title: 'Receta por pasos (filtrar, extraer, ordenar…)', kw: 'receta pipeline pasos script dsl filtrar extraer reemplazar ordenar plantilla unir' },
-      { op: 'compare-lists', title: 'Comparar listas entre notas (BUSCARV: faltantes, comunes, cruce)', kw: 'buscarv vlookup comparar listas notas faltantes comunes diferencia interseccion union cruzar' },
+      { op: 'compare-lists', title: 'Comparar listas (faltantes, comunes, cruce A+B)', kw: 'comparar listas notas faltantes comunes diferencia interseccion union cruzar' },
       { op: 'split', title: 'Dividir en líneas por separador…', kw: 'dividir split' },
       { op: 'upper', title: 'Convertir a MAYÚSCULAS', kw: 'mayusculas upper case' },
       { op: 'lower', title: 'Convertir a minúsculas', kw: 'minusculas lower case' },
