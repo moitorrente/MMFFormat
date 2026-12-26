@@ -1057,12 +1057,17 @@
         viewBtns[vIdx].addEventListener('click', function () {
           var nextView = this.getAttribute('data-diff-view');
           if (!nextView || nextView === _viewMode) return;
+          var prevView = _viewMode;
           _viewMode = nextView;
           _originFilter = 'all';
           for (var j = 0; j < viewBtns.length; j++) {
             viewBtns[j].classList.toggle('is-active', viewBtns[j] === this);
           }
-          runDiff(false);
+          if (prevView !== 'fields' && nextView !== 'fields' && _lastLineDiff) {
+            renderCurrentResultView();
+          } else {
+            runDiff(false);
+          }
         });
       }
 
@@ -1133,7 +1138,8 @@
           var sKey = skipRow.getAttribute('data-skip-key');
           if (sKey) {
             _expandedSkips.add(sKey);
-            runDiff(true);
+            if (_lastLineDiff) renderCurrentResultView();
+            else runDiff(true);
           }
           return;
         }

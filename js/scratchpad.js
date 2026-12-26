@@ -472,18 +472,17 @@
   }
 
   function decodeBase64Utf8(text) {
+    var clean = String(text || '').replace(/\s+/g, '');
+    if (!clean) return { ok: true, text: '', error: null };
+    if (MMF.decoders && MMF.decoders.decodeUtf8FromBase64) {
+      var decoded = MMF.decoders.decodeUtf8FromBase64(clean);
+      if (decoded !== null) return { ok: true, text: decoded, error: null };
+      return { ok: false, text: '', error: 'Base64 inválido' };
+    }
     try {
-      var clean = String(text || '').replace(/\s+/g, '');
-      if (!clean) return { ok: true, text: '', error: null };
       var norm = clean.replace(/-/g, '+').replace(/_/g, '/');
       while (norm.length % 4 !== 0) norm += '=';
-      var bin = atob(norm);
-      if (typeof TextDecoder !== 'undefined') {
-        var bytes = new Uint8Array(bin.length);
-        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        return { ok: true, text: new TextDecoder('utf-8').decode(bytes), error: null };
-      }
-      return { ok: true, text: decodeURIComponent(escape(bin)), error: null };
+      return { ok: true, text: decodeURIComponent(escape(atob(norm))), error: null };
     } catch (e) {
       return { ok: false, text: '', error: 'Base64 inválido' };
     }
@@ -1752,10 +1751,11 @@
       updateActiveLine(lc.line);
       updateSmartButtonsAndSuggest(val, start, end);
       updateJsonValidatorBadge(val, note);
-      scheduleHighlightRender(true);
+      scheduleHighlightRender(false);
     }
 
     var _lastJsonErr = null;
+    var _lastJsonValidKey = null;
     var statusValidEl = document.getElementById('sp-status-valid');
     if (statusValidEl) {
       statusValidEl.addEventListener('click', function () {
@@ -1780,8 +1780,12 @@
       if (effLang !== 'json' || !val.trim()) {
         statusValidEl.hidden = true;
         _lastJsonErr = null;
+        _lastJsonValidKey = null;
         return;
       }
+      var vKey = effLang + '|' + val.length + '|' + val;
+      if (vKey === _lastJsonValidKey) return;
+      _lastJsonValidKey = vKey;
       var res = validateJsonSyntax(val);
       statusValidEl.hidden = false;
       if (res.ok) {
@@ -1852,6 +1856,8 @@
       highlightEl.scrollLeft = editor.scrollLeft;
     }
 
+    var _lastHlCache = null;
+
     function renderHighlight() {
       if (!editor || !highlightEl || !editorStage) return;
       var note = getActiveNote();
@@ -1893,15 +1899,46 @@
         }
       }
       var showWs = !!(_state && _state.showInvisibles);
+      var eolMode = (note && note.eol === 'CRLF') ? 'CRLF' : 'LF';
       var activeOverlay = !tooBig && (effLang !== 'plain' || hasMarks || extraRanges.length > 0 || showWs);
       editorStage.classList.toggle('has-highlight', activeOverlay);
       if (!activeOverlay) {
-        highlightEl.innerHTML = '';
+        if (_lastHlCache !== null) {
+          highlightEl.innerHTML = '';
+          _lastHlCache = null;
+        }
         return;
       }
+      var extraSig = extraRanges.length === 0
+        ? ''
+        : (extraRanges.length + ':' + extraRanges[0].start + ':' + extraRanges[0].end + ':' + extraRanges[extraRanges.length - 1].start);
+      if (
+        _lastHlCache &&
+        _lastHlCache.val === val &&
+        _lastHlCache.effLang === effLang &&
+        _lastHlCache.hasMarks === hasMarks &&
+        _lastHlCache.matchesRef === (hasMarks ? _lastMatches : null) &&
+        _lastHlCache.activeIdx === (hasMarks ? _activeMatchIdx : -1) &&
+        _lastHlCache.extraSig === extraSig &&
+        _lastHlCache.showWs === showWs &&
+        _lastHlCache.eolMode === eolMode
+      ) {
+        syncHighlightBox();
+        return;
+      }
+      _lastHlCache = {
+        val: val,
+        effLang: effLang,
+        hasMarks: hasMarks,
+        matchesRef: hasMarks ? _lastMatches : null,
+        activeIdx: hasMarks ? _activeMatchIdx : -1,
+        extraSig: extraSig,
+        showWs: showWs,
+        eolMode: eolMode
+      };
       var html = highlightSyntax(val, effLang, hasMarks ? _lastMatches : null, _activeMatchIdx, extraRanges);
       if (showWs) {
-        html = decorateInvisiblesHtml(html, (note && note.eol === 'CRLF') ? 'CRLF' : 'LF');
+        html = decorateInvisiblesHtml(html, eolMode);
       }
       highlightEl.innerHTML = html + '\n';
       syncHighlightBox();

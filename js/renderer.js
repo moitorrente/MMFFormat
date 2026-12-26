@@ -2296,12 +2296,12 @@
           var canHide = (totalCols - hCount) > 1;
           var isPinned = _csvPinnedCol[thCsvId] === thColIdx;
           var items = [
-            { label: 'Ordenar "' + thColName + '" A → Z', run: function () { _csvTableSort[thCsvId] = { colIdx: thColIdx, asc: true }; preserveScrollRerender(); } },
-            { label: 'Ordenar "' + thColName + '" Z → A', run: function () { _csvTableSort[thCsvId] = { colIdx: thColIdx, asc: false }; preserveScrollRerender(); } },
+            { label: 'Ordenar "' + thColName + '" A → Z', run: function () { _csvTableSort[thCsvId] = { colIdx: thColIdx, asc: true }; rerenderCsvTableInPlace(thCsvId); } },
+            { label: 'Ordenar "' + thColName + '" Z → A', run: function () { _csvTableSort[thCsvId] = { colIdx: thColIdx, asc: false }; rerenderCsvTableInPlace(thCsvId); } },
             { label: isPinned ? 'Desfijar columna "' + thColName + '"' : 'Fijar columna "' + thColName + '" a la izquierda', run: function () {
               if (isPinned) delete _csvPinnedCol[thCsvId];
               else _csvPinnedCol[thCsvId] = thColIdx;
-              preserveScrollRerender();
+              rerenderCsvTableInPlace(thCsvId);
               if (_options.onToast) _options.onToast(isPinned ? 'Columna desfijada' : 'Columna "' + thColName + '" fijada');
             } },
             { label: 'Copiar columna', run: function () {
@@ -2313,14 +2313,14 @@
               _csvHiddenCols[thCsvId] = _csvHiddenCols[thCsvId] || {};
               _csvHiddenCols[thCsvId][thColIdx] = true;
               if (_csvPinnedCol[thCsvId] === thColIdx) delete _csvPinnedCol[thCsvId];
-              preserveScrollRerender();
+              rerenderCsvTableInPlace(thCsvId);
               if (_options.onToast) _options.onToast('Columna "' + thColName + '" ocultada');
             } }
           ];
           if (hCount > 0) {
             items.push({ label: 'Mostrar todas las columnas (' + totalCols + ')', run: function () {
               delete _csvHiddenCols[thCsvId];
-              preserveScrollRerender();
+              rerenderCsvTableInPlace(thCsvId);
               if (_options.onToast) _options.onToast('Todas las columnas visibles');
             } });
           }
@@ -2640,11 +2640,11 @@
                   _csvHiddenCols[colsCsvId][colIdx] = true;
                   if (_csvPinnedCol[colsCsvId] === colIdx) delete _csvPinnedCol[colsCsvId];
                 }
-                preserveScrollRerender();
+                rerenderCsvTableInPlace(colsCsvId);
               },
               onShowAll: function () {
                 delete _csvHiddenCols[colsCsvId];
-                preserveScrollRerender();
+                rerenderCsvTableInPlace(colsCsvId);
               },
               onTogglePin: function (colIdx) {
                 if (_csvPinnedCol[colsCsvId] === colIdx) delete _csvPinnedCol[colsCsvId];
@@ -2652,7 +2652,7 @@
                   if (_csvHiddenCols[colsCsvId]) delete _csvHiddenCols[colsCsvId][colIdx];
                   _csvPinnedCol[colsCsvId] = colIdx;
                 }
-                preserveScrollRerender();
+                rerenderCsvTableInPlace(colsCsvId);
               }
             });
           }
@@ -2671,7 +2671,7 @@
           _csvTableSort[stId] = prevS && prevS.colIdx === stCol
             ? { colIdx: stCol, asc: !prevS.asc }
             : { colIdx: stCol, asc: true };
-          preserveScrollRerender();
+          rerenderCsvTableInPlace(stId);
           return;
         }
 
@@ -2878,7 +2878,7 @@
           var hId = b64Btn.getAttribute('data-host-id');
           if (_decodedB64NodeIds.has(hId)) _decodedB64NodeIds.delete(hId);
           else _decodedB64NodeIds.add(hId);
-          preserveScrollRerender();
+          if (!rerenderBinaryB64InPlace(hId)) preserveScrollRerender();
           return;
         }
 
@@ -2914,6 +2914,33 @@
           if (nId) selectNode(nId, { fromViewer: true });
         }
       };
+    }
+
+    function rerenderCsvTableInPlace(csvId) {
+      if (!_container || !csvId) { preserveScrollRerender(); return; }
+      var wrap = _container.querySelector('.mmf-csv-table-wrap[data-csv-id="' + csvId + '"]');
+      var node = findCsvNodeById(csvId);
+      if (!wrap || !node) { preserveScrollRerender(); return; }
+      var oldScroll = wrap.querySelector('.mmf-csv-grid-scroll');
+      var prevLeft = oldScroll ? oldScroll.scrollLeft : 0;
+      var prevTop = oldScroll ? oldScroll.scrollTop : 0;
+      wrap.outerHTML = renderCsvInlineTable(resolveCsvObject(node));
+      var nextWrap = _container.querySelector('.mmf-csv-table-wrap[data-csv-id="' + csvId + '"]');
+      var nextScroll = nextWrap ? nextWrap.querySelector('.mmf-csv-grid-scroll') : null;
+      if (nextScroll) {
+        nextScroll.scrollLeft = prevLeft;
+        nextScroll.scrollTop = prevTop;
+      }
+    }
+
+    function rerenderBinaryB64InPlace(hostId) {
+      if (!_container || !hostId) return false;
+      var hostNode = _traceAst && _traceAst.nodeMap ? _traceAst.nodeMap[hostId] : null;
+      if (!hostNode || !hostNode.base64Candidate || !hostNode.base64Candidate.isBinary) return false;
+      var box = _container.querySelector('.mmf-b64-box[data-b64-host="' + hostId + '"]');
+      if (!box) return false;
+      box.outerHTML = renderBase64Widget(hostNode, 0);
+      return true;
     }
 
     function preserveScrollRerender() {

@@ -1696,6 +1696,28 @@
       return '<table class="data-table"><thead><tr>' + ths + '</tr></thead><tbody>' + trs + '</tbody></table>' + loadMoreHtml;
     }
 
+    function refreshDatasetSection() {
+      var pane = document.getElementById('pane-extractor');
+      if (pane && _analysis && _analysis.datasets && _analysis.datasets.length > 0) {
+        var oldSec = pane.querySelector('.panel-section-table');
+        if (oldSec) {
+          var prevTop = pane.scrollTop;
+          var tmp = document.createElement('div');
+          tmp.innerHTML = renderDatasetsSection(_analysis.datasets, false);
+          var nextSec = tmp.firstElementChild;
+          if (nextSec) {
+            oldSec.parentNode.replaceChild(nextSec, oldSec);
+            bindTableEvents(nextSec);
+            pane.scrollTop = prevTop;
+          }
+        }
+      }
+      var modal = document.getElementById('modal-table');
+      if (modal && modal.classList.contains('is-open')) {
+        renderTableModal();
+      }
+    }
+
     function refreshDatasetTable(container) {
       var ds = _analysis && _analysis.datasets && _analysis.datasets[_tableState.datasetIdx];
       if (!container || !ds) return;
@@ -1757,7 +1779,7 @@
           _tableState.sortCol = null;
           _tableState.filterText = '';
           _tableState.renderLimit = TABLE_RENDER_STEP;
-          renderExtractorPane();
+          refreshDatasetSection();
         });
       }
       var flatBtn = container.querySelector('.js-flat-ds');
@@ -1765,7 +1787,7 @@
         flatBtn.addEventListener('click', function () {
           _tableState.flatten = !_tableState.flatten;
           _tableState.sortCol = null;
-          renderExtractorPane();
+          refreshDatasetSection();
         });
       }
       var csvBtn = container.querySelector('.js-export-csv');
@@ -1866,11 +1888,11 @@
                 hm[cName] = true;
                 if (getPinnedColName() === cName) setPinnedColName('');
               }
-              renderExtractorPane();
+              refreshDatasetSection();
             },
             onShowAll: function () {
               if (_tableState.hiddenCols) delete _tableState.hiddenCols[String(_tableState.datasetIdx || 0)];
-              renderExtractorPane();
+              refreshDatasetSection();
             },
             onTogglePin: function (colIdx) {
               var cName = allCols[colIdx];
@@ -1880,7 +1902,7 @@
                 delete getHiddenColsMap()[cName];
                 setPinnedColName(cName);
               }
-              renderExtractorPane();
+              refreshDatasetSection();
             }
           });
         });
@@ -1904,7 +1926,7 @@
             var thItems = [
               { label: isPinned ? 'Desfijar columna "' + colName + '"' : 'Fijar columna "' + colName + '" a la izquierda', run: function () {
                 setPinnedColName(isPinned ? '' : colName);
-                renderExtractorPane();
+                refreshDatasetSection();
                 if (_callbacks.onToast) _callbacks.onToast(isPinned ? 'Columna desfijada' : 'Columna "' + colName + '" fijada');
               } },
               { label: 'Copiar columna "' + colName + '"', run: function () {
@@ -1919,7 +1941,7 @@
                 getHiddenColsMap()[colName] = true;
                 if (_tableState.sortCol === colName) _tableState.sortCol = null;
                 if (getPinnedColName() === colName) setPinnedColName('');
-                renderExtractorPane();
+                refreshDatasetSection();
                 if (_callbacks.onToast) _callbacks.onToast('Columna "' + colName + '" ocultada');
               } }
             ];
@@ -1927,7 +1949,7 @@
               thItems.push({ sep: true });
               thItems.push({ label: 'Mostrar todas las columnas (' + hiddenCnt + ' ocultas)', run: function () {
                 if (_tableState.hiddenCols) delete _tableState.hiddenCols[String(_tableState.datasetIdx || 0)];
-                renderExtractorPane();
+                refreshDatasetSection();
                 if (_callbacks.onToast) _callbacks.onToast('Todas las columnas visibles');
               } });
             }
