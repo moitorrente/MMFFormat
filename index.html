@@ -398,8 +398,11 @@
                     <div class="dropdown-sep"></div>
                     <div class="dropdown-group-title">Presets rápidos</div>
                     <div class="diff-presets-row">
-                      <button type="button" class="btn btn-xs js-diff-preset" data-preset="meta">Ignorar metadatos</button>
-                      <button type="button" class="btn btn-xs js-diff-preset" data-preset="xml-values">Solo valores XML</button>
+                      <button type="button" class="btn btn-xs js-diff-preset" data-preset="log-noise" title="Ignora fechas, UUIDs, espacios extra y campos de traza">Ruido de log</button>
+                      <button type="button" class="btn btn-xs js-diff-preset" data-preset="json-eq" title="Formatea, ordena claves A-Z y empareja listas por ID">JSON equivalente</button>
+                      <button type="button" class="btn btn-xs js-diff-preset" data-preset="xml-values" title="Formatea e ignora atributos (@) y namespaces (ns:)">Solo valores XML</button>
+                      <button type="button" class="btn btn-xs js-diff-preset" data-preset="text-flex" title="Ignora espacios extra y mayúsculas/minúsculas">Texto flexible</button>
+                      <button type="button" class="btn btn-xs js-diff-preset" data-preset="exact" title="Desactiva todas las reglas de ignorado">Exacto</button>
                     </div>
                   </div>
                   <div class="diff-options-col">

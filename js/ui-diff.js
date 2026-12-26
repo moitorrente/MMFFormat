@@ -88,21 +88,89 @@
         if (!optCaret) optionsBtn.innerHTML = MMF.icons.sliders + ' Reglas <span id="diff-options-badge" class="tab-badge"></span> <span class="dropdown-caret">▾</span>';
         optionsBadge = document.getElementById('diff-options-badge');
       }
+      var DIFF_PRESETS = {
+        'log-noise': {
+          label: 'Ruido de log',
+          fmt: true, sortKeys: false, smartMatch: true,
+          ts: true, uuid: true, ws: true, icase: false, xmlAttrs: false, xmlNs: false,
+          fields: 'timestamp, traceId, requestId, correlationId', regex: ''
+        },
+        'json-eq': {
+          label: 'JSON equivalente',
+          fmt: true, sortKeys: true, smartMatch: true,
+          ts: false, uuid: false, ws: false, icase: false, xmlAttrs: false, xmlNs: false,
+          fields: '', regex: ''
+        },
+        'xml-values': {
+          label: 'Solo valores XML',
+          fmt: true, sortKeys: false, smartMatch: true,
+          ts: false, uuid: false, ws: false, icase: false, xmlAttrs: true, xmlNs: true,
+          fields: '', regex: ''
+        },
+        'text-flex': {
+          label: 'Texto flexible',
+          fmt: false, sortKeys: false, smartMatch: true,
+          ts: false, uuid: false, ws: true, icase: true, xmlAttrs: false, xmlNs: false,
+          fields: '', regex: ''
+        },
+        'exact': {
+          label: 'Exacto',
+          fmt: true, sortKeys: false, smartMatch: true,
+          ts: false, uuid: false, ws: false, icase: false, xmlAttrs: false, xmlNs: false,
+          fields: '', regex: ''
+        }
+      };
+
+      function syncActivePresetButtons() {
+        if (!diffOptMenuEl) return;
+        var btns = diffOptMenuEl.querySelectorAll('.js-diff-preset');
+        var curFields = ignoreFieldsInp ? ignoreFieldsInp.value.trim().toLowerCase() : '';
+        var curRegex = ignoreRegexInp ? ignoreRegexInp.value.trim() : '';
+        for (var i = 0; i < btns.length; i++) {
+          var key = btns[i].getAttribute('data-preset');
+          var p = DIFF_PRESETS[key];
+          var match = false;
+          if (p) {
+            match =
+              (!chkFmt || chkFmt.checked === p.fmt) &&
+              (!chkSortKeys || chkSortKeys.checked === p.sortKeys) &&
+              (!chkSmartMatch || chkSmartMatch.checked === p.smartMatch) &&
+              (!chkTs || chkTs.checked === p.ts) &&
+              (!chkUuid || chkUuid.checked === p.uuid) &&
+              (!chkWs || chkWs.checked === p.ws) &&
+              (!chkCase || chkCase.checked === p.icase) &&
+              (!chkXmlAttrs || chkXmlAttrs.checked === p.xmlAttrs) &&
+              (!chkXmlNs || chkXmlNs.checked === p.xmlNs) &&
+              curFields === p.fields.toLowerCase() &&
+              curRegex === p.regex;
+          }
+          btns[i].classList.toggle('is-active', match);
+        }
+      }
+
       var diffOptMenuEl = document.getElementById('diff-options-menu');
       if (diffOptMenuEl) {
         diffOptMenuEl.addEventListener('click', function (e) {
           var pBtn = e.target.closest('.js-diff-preset');
           if (!pBtn) return;
           var preset = pBtn.getAttribute('data-preset');
-          if (preset === 'meta') {
-            if (chkTs) chkTs.checked = true;
-            if (chkUuid) chkUuid.checked = true;
-            notifyToast('Preset aplicado: ignorar fechas y UUIDs');
-          } else if (preset === 'xml-values') {
-            if (chkXmlAttrs) chkXmlAttrs.checked = true;
-            if (chkXmlNs) chkXmlNs.checked = true;
-            notifyToast('Preset aplicado: solo valores XML');
-          }
+          var cfg = DIFF_PRESETS[preset];
+          if (!cfg) return;
+          if (chkFmt) chkFmt.checked = cfg.fmt;
+          if (chkSortKeys) chkSortKeys.checked = cfg.sortKeys;
+          if (chkSmartMatch) chkSmartMatch.checked = cfg.smartMatch;
+          if (chkTs) chkTs.checked = cfg.ts;
+          if (chkUuid) chkUuid.checked = cfg.uuid;
+          if (chkWs) chkWs.checked = cfg.ws;
+          if (chkCase) chkCase.checked = cfg.icase;
+          if (chkXmlAttrs) chkXmlAttrs.checked = cfg.xmlAttrs;
+          if (chkXmlNs) chkXmlNs.checked = cfg.xmlNs;
+          if (ignoreFieldsInp) ignoreFieldsInp.value = cfg.fields;
+          if (ignoreRegexInp) ignoreRegexInp.value = cfg.regex;
+          if (regexErrEl) { regexErrEl.hidden = true; regexErrEl.textContent = ''; }
+          syncPillStates();
+          updateOptionsBadge();
+          notifyToast('Preset aplicado: ' + cfg.label);
           runDiff(false);
         });
       }
@@ -187,6 +255,7 @@
         optionsBadge.textContent = count > 0 ? String(count) : '';
         optionsBadge.style.display = count > 0 ? 'inline-flex' : 'none';
         if (optFootEl) optFootEl.hidden = count === 0;
+        syncActivePresetButtons();
       }
 
       if (resetRulesBtn) {
