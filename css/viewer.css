@@ -3772,8 +3772,8 @@ mark.mmf-mark.is-mark-active,
 
 /* Settings Modal */
 .mmf-modal-settings {
-  max-width: 860px;
-  height: min(640px, 88%);
+  max-width: 880px;
+  height: min(680px, 88%);
 }
 
 .settings-body {
@@ -3782,18 +3782,28 @@ mark.mmf-mark.is-mark-active,
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 200px 1fr;
+  grid-template-columns: 215px 1fr;
   overflow: hidden;
 }
 
 .settings-nav {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 12px 10px;
+  gap: 4px;
+  padding: 14px 12px;
   background: var(--bg-header);
   border-right: 1px solid var(--border);
   overflow-y: auto;
+}
+
+.settings-nav .mmf-privacy-seal {
+  margin-top: auto;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  line-height: 1.35;
 }
 
 .settings-nav-btn {
@@ -3801,7 +3811,7 @@ mark.mmf-mark.is-mark-active,
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 8px 11px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -3827,15 +3837,18 @@ mark.mmf-mark.is-mark-active,
 }
 
 .settings-content {
-  padding: 16px 20px;
+  padding: 18px 24px 28px;
   overflow-y: auto;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
 }
 
 .settings-section {
   display: none;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .settings-section.is-active {
@@ -3844,9 +3857,19 @@ mark.mmf-mark.is-mark-active,
 
 .settings-section-title {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
+  letter-spacing: -0.01em;
   color: var(--text-main);
+}
+
+.settings-sub-title {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
 }
 
 .settings-group {
@@ -3855,7 +3878,6 @@ mark.mmf-mark.is-mark-active,
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-header);
-  overflow: hidden;
 }
 
 .settings-row {
@@ -3863,12 +3885,24 @@ mark.mmf-mark.is-mark-active,
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 11px 14px;
+  padding: 11px 16px;
   border-bottom: 1px solid var(--border);
+  transition: background 0.1s;
+}
+
+.settings-row:first-child {
+  border-top-left-radius: var(--radius-md);
+  border-top-right-radius: var(--radius-md);
 }
 
 .settings-row:last-child {
   border-bottom: none;
+  border-bottom-left-radius: var(--radius-md);
+  border-bottom-right-radius: var(--radius-md);
+}
+
+.settings-row:hover {
+  background: rgba(148, 163, 184, 0.04);
 }
 
 .settings-row.is-stacked {
@@ -3885,8 +3919,8 @@ mark.mmf-mark.is-mark-active,
 }
 
 .settings-row-title {
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text-main);
 }
 
@@ -4156,7 +4190,7 @@ mark.mmf-mark.is-mark-active,
 }
 
 .settings-select {
-  min-width: 150px;
+  min-width: 175px;
 }
 
 .settings-text-input {
@@ -5434,13 +5468,13 @@ mark.mmf-mark.is-mark-active,
 
 .settings-search-wrap {
   position: relative;
-  padding: 2px 2px 8px;
+  margin-bottom: 10px;
 }
 
 .settings-search-inp {
   width: 100%;
-  height: 26px;
-  padding-right: 24px;
+  height: 28px;
+  padding-right: 26px;
   font-size: 12px;
 }
 
@@ -5901,20 +5935,20 @@ mark.mmf-mark.is-mark-active,
 
 .settings-section-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 10px;
+  margin-bottom: 0;
 }
 
 .settings-section-head .settings-section-title {
-  margin-bottom: 2px;
+  margin-bottom: 0;
 }
 
 .settings-search-clear {
   position: absolute;
   top: 50%;
-  right: 6px;
+  right: 7px;
   transform: translateY(-50%);
   border: none;
   background: transparent;
