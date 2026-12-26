@@ -2569,6 +2569,64 @@
         assertEq(multiLookup.text, 'ES;101;Ana;OK\nFR;101;Jean;#N/A\nES;102;Luis;KO');
       });
 
+      test('Diff sintetico CSV: comparar CSV completo contra 1 sola fila no rompe por padding ni crea modified falso', function () {
+        var csvFull = [
+          'id;cliente;email;departamento;pais;importe;estado;fecha_operacion;observaciones',
+          '101;"García, Ana; Vip";ana.garcia@example.com;VENTAS_ONLINE;ES;14.95;OK;2026-12-15T10:20:00Z;Entrega estándar confirmada',
+          '102;"López ""Norte""";luis.lopez@example.com;FACTURACION_B2B;ES;120.50;ERROR;2026-12-15T10:21:05Z;Reintento pendiente',
+          '103;Comercial Sur;sur@example.com;LOGISTICA_EXPRESS;PT;9.99;OK;2026-12-15T10:22:10Z;Enviado'
+        ].join('\n');
+        var singleRow = '101;"García, Ana; Vip";ana.garcia@example.com;VENTAS_ONLINE;ES;14.95;OK;2026-12-15T10:20:00Z;Entrega estándar confirmada';
+        var res = MMF.diff.computeDiff(csvFull, singleRow, { formatBeforeDiff: true });
+        assertEq(res.stats.equal, 1, 'la fila 101 debe coincidir exactamente');
+        assertEq(res.stats.modified, 0, 'la cabecera no debe emparejarse como modified con la fila 101');
+        assertEq(res.stats.removed, 3, 'las otras 3 filas deben salir como eliminadas');
+        assertEq(res.stats.added, 0);
+      });
+
+      test('Diff sintetico CSV: cambiar longitud de 1 celda solo marca esa fila como modificada', function () {
+        var csvA = 'id;nombre;importe\n1;Ana;10.00\n2;Luis;20.00\n3;Marta;30.00';
+        var csvB = 'id;nombre;importe\n1;Ana Maria de la Fuente;10.00\n2;Luis;20.00\n3;Marta;30.00';
+        var res = MMF.diff.computeDiff(csvA, csvB, { formatBeforeDiff: true });
+        assertEq(res.stats.equal, 3, 'cabecera y filas 2 y 3 deben seguir siendo iguales');
+        assertEq(res.stats.modified, 1, 'solo la fila 1 debe aparecer modificada');
+      });
+
+      test('Diff sintetico similitud: lineas sin relacion son removed+added, lineas similares son modified', function () {
+        var a = 'HEADER_COMPLETAMENTE_DISTINTO\n"precio": 10.50\n"moneda": "EUR"';
+        var b = '99999;otro_registro_ajeno\n"precio": 12.50\n"moneda": "EUR"';
+        var res = MMF.diff.computeDiff(a, b, { formatBeforeDiff: false });
+        assertEq(res.stats.equal, 1);
+        assertEq(res.stats.modified, 1, 'solo la linea de precio debe ser modified');
+        assertEq(res.stats.removed, 1, 'HEADER debe quedar como removed');
+        assertEq(res.stats.added, 1, '99999 debe quedar como added');
+      });
+
+      test('Diff sintetico JSON + reglas: sortKeys + timestamps + UUIDs + campos ignorados = 0 cambios', function () {
+        var jA = '{"b":2,"a":1,"ts":"2026-12-24T10:00:00Z","reqId":"550e8400-e29b-41d4-a716-446655440000","trace":"AAA"}';
+        var jB = '{"a":1,"b":2,"ts":"2026-12-26T14:30:00Z","reqId":"123e4567-e89b-12d3-a456-426614174000","trace":"BBB"}';
+        var res = MMF.diff.computeDiff(jA, jB, {
+          formatBeforeDiff: true,
+          sortKeys: true,
+          ignoreTimestamps: true,
+          ignoreUuids: true,
+          ignoreFields: 'trace'
+        });
+        assertEq(res.stats.modified, 0);
+        assertEq(res.stats.added, 0);
+        assertEq(res.stats.removed, 0);
+      });
+
+      test('Diff sintetico Por campos: emparejado por ID en arrays desordenados + delta numerico', function () {
+        var jA = '{"items":[{"id":"P1","precio":10.00},{"id":"P2","precio":25.50}]}';
+        var jB = '{"items":[{"id":"P2","precio":30.00},{"id":"P1","precio":10.00}]}';
+        var fRes = MMF.diff.computeFieldDiff(jA, jB, { smartMatchLists: true });
+        var mods = fRes.rows.filter(function (r) { return r.type === 'modified'; });
+        assertEq(mods.length, 1, 'solo debe detectar el cambio de precio en P2');
+        assertEq(mods[0].key, 'precio');
+        assert(mods[0].delta && mods[0].delta.sign === 'pos', 'debe calcular delta numerico positivo');
+      });
+
       test('Scratchpad Recetas: extraccion entre delimitadores, paso desactivado y regex invalida', function () {
         var sample = 'user=ana, role=admin\nuser=luis, role=ops\nsin_usuario';
         var res = MMF.scratchpadRecipes.runPipeline(sample, [

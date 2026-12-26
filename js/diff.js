@@ -289,44 +289,174 @@
         }
 
         var pairCount = Math.min(removedRun.length, addedRun.length);
-        for (var p = 0; p < pairCount; p++) {
-          var rem = removedRun[p];
-          var add = addedRun[p];
-          stats.modified += 1;
-          var inline = computeWordDiff(rem.text, add.text);
-          rows.push({
-            type: 'modified',
-            leftLine: rem.leftIdx + 1,
-            rightLine: add.rightIdx + 1,
-            leftText: rem.text,
-            rightText: add.text,
-            inlineLeft: inline.left,
-            inlineRight: inline.right
-          });
-        }
-        for (var r = pairCount; r < removedRun.length; r++) {
-          stats.removed += 1;
-          rows.push({
-            type: 'removed',
-            leftLine: removedRun[r].leftIdx + 1,
-            rightLine: null,
-            leftText: removedRun[r].text,
-            rightText: '',
-            inlineLeft: null,
-            inlineRight: null
-          });
-        }
-        for (var a = pairCount; a < addedRun.length; a++) {
-          stats.added += 1;
-          rows.push({
-            type: 'added',
-            leftLine: null,
-            rightLine: addedRun[a].rightIdx + 1,
-            leftText: '',
-            rightText: addedRun[a].text,
-            inlineLeft: null,
-            inlineRight: null
-          });
+        var remMatched = [];
+        var addMatched = [];
+        if (pairCount > 0 && removedRun.length <= 40 && addedRun.length <= 40) {
+          // Match removed/added lines only when they are genuinely similar (>= 0.35),
+          // avoiding bogus 'modified' pairs between unrelated lines (e.g. CSV header vs data row).
+          var cands = [];
+          for (var ri = 0; ri < removedRun.length; ri++) {
+            for (var ai = 0; ai < addedRun.length; ai++) {
+              var sim = computeLineSimilarity(removedRun[ri].text, addedRun[ai].text);
+              if (sim >= 0.35) {
+                cands.push({ ri: ri, ai: ai, sim: sim });
+              }
+            }
+          }
+          cands.sort(function (x, y) { return y.sim - x.sim || (x.ri - y.ri) || (x.ai - y.ai); });
+          var pairs = [];
+          for (var ci = 0; ci < cands.length; ci++) {
+            var c = cands[ci];
+            if (remMatched[c.ri] || addMatched[c.ai]) continue;
+            remMatched[c.ri] = true;
+            addMatched[c.ai] = true;
+            pairs.push(c);
+          }
+          pairs.sort(function (x, y) { return x.ri - y.ri; });
+
+          var pIdx = 0;
+          var rPtr = 0;
+          var aPtr = 0;
+          while (pIdx < pairs.length) {
+            var curP = pairs[pIdx];
+            while (rPtr < curP.ri) {
+              if (!remMatched[rPtr]) {
+                stats.removed += 1;
+                rows.push({
+                  type: 'removed',
+                  leftLine: removedRun[rPtr].leftIdx + 1,
+                  rightLine: null,
+                  leftText: removedRun[rPtr].text,
+                  rightText: '',
+                  inlineLeft: null,
+                  inlineRight: null
+                });
+              }
+              rPtr += 1;
+            }
+            while (aPtr < curP.ai) {
+              if (!addMatched[aPtr]) {
+                stats.added += 1;
+                rows.push({
+                  type: 'added',
+                  leftLine: null,
+                  rightLine: addedRun[aPtr].rightIdx + 1,
+                  leftText: '',
+                  rightText: addedRun[aPtr].text,
+                  inlineLeft: null,
+                  inlineRight: null
+                });
+              }
+              aPtr += 1;
+            }
+            var remP = removedRun[curP.ri];
+            var addP = addedRun[curP.ai];
+            stats.modified += 1;
+            var inlineP = computeWordDiff(remP.text, addP.text);
+            rows.push({
+              type: 'modified',
+              leftLine: remP.leftIdx + 1,
+              rightLine: addP.rightIdx + 1,
+              leftText: remP.text,
+              rightText: addP.text,
+              inlineLeft: inlineP.left,
+              inlineRight: inlineP.right
+            });
+            rPtr = curP.ri + 1;
+            aPtr = curP.ai + 1;
+            pIdx += 1;
+          }
+          for (var rr = rPtr; rr < removedRun.length; rr++) {
+            if (!remMatched[rr]) {
+              stats.removed += 1;
+              rows.push({
+                type: 'removed',
+                leftLine: removedRun[rr].leftIdx + 1,
+                rightLine: null,
+                leftText: removedRun[rr].text,
+                rightText: '',
+                inlineLeft: null,
+                inlineRight: null
+              });
+            }
+          }
+          for (var aa = aPtr; aa < addedRun.length; aa++) {
+            if (!addMatched[aa]) {
+              stats.added += 1;
+              rows.push({
+                type: 'added',
+                leftLine: null,
+                rightLine: addedRun[aa].rightIdx + 1,
+                leftText: '',
+                rightText: addedRun[aa].text,
+                inlineLeft: null,
+                inlineRight: null
+              });
+            }
+          }
+        } else {
+          for (var p = 0; p < pairCount; p++) {
+            var rem = removedRun[p];
+            var add = addedRun[p];
+            if (computeLineSimilarity(rem.text, add.text) >= 0.35) {
+              stats.modified += 1;
+              var inline = computeWordDiff(rem.text, add.text);
+              rows.push({
+                type: 'modified',
+                leftLine: rem.leftIdx + 1,
+                rightLine: add.rightIdx + 1,
+                leftText: rem.text,
+                rightText: add.text,
+                inlineLeft: inline.left,
+                inlineRight: inline.right
+              });
+            } else {
+              stats.removed += 1;
+              rows.push({
+                type: 'removed',
+                leftLine: rem.leftIdx + 1,
+                rightLine: null,
+                leftText: rem.text,
+                rightText: '',
+                inlineLeft: null,
+                inlineRight: null
+              });
+              stats.added += 1;
+              rows.push({
+                type: 'added',
+                leftLine: null,
+                rightLine: add.rightIdx + 1,
+                leftText: '',
+                rightText: add.text,
+                inlineLeft: null,
+                inlineRight: null
+              });
+            }
+          }
+          for (var r = pairCount; r < removedRun.length; r++) {
+            stats.removed += 1;
+            rows.push({
+              type: 'removed',
+              leftLine: removedRun[r].leftIdx + 1,
+              rightLine: null,
+              leftText: removedRun[r].text,
+              rightText: '',
+              inlineLeft: null,
+              inlineRight: null
+            });
+          }
+          for (var a = pairCount; a < addedRun.length; a++) {
+            stats.added += 1;
+            rows.push({
+              type: 'added',
+              leftLine: null,
+              rightLine: addedRun[a].rightIdx + 1,
+              leftText: '',
+              rightText: addedRun[a].text,
+              inlineLeft: null,
+              inlineRight: null
+            });
+          }
         }
       }
 
@@ -1166,7 +1296,8 @@
       out = MMF.formatter.formatTrace(MMF.parseTrace(raw), {
         indent: indentStr,
         expandEmbedded: true,
-        sortKeys: !!opts.sortKeys
+        sortKeys: !!opts.sortKeys,
+        preserveCsvRaw: true
       });
     }
     out = diffApi.normalizeText(out, opts);
@@ -1357,6 +1488,41 @@
     } else {
       arr.push({ text: text, changed: changed });
     }
+  }
+
+  function computeLineSimilarity(a, b) {
+    var sA = String(a || '').trim();
+    var sB = String(b || '').trim();
+    if (!sA && !sB) return 1;
+    if (!sA || !sB) return 0;
+    if (sA === sB) return 1;
+    var maxLen = Math.max(sA.length, sB.length);
+    var minLen = Math.min(sA.length, sB.length);
+    if (minLen / maxLen < 0.15) return 0;
+    // Compare alphanumeric word tokens (ignoring pure punctuation/delimiter coincidence like ';')
+    var wA = sA.toLowerCase().match(/[a-z0-9_\u00C0-\u024F]+/g) || [];
+    var wB = sB.toLowerCase().match(/[a-z0-9_\u00C0-\u024F]+/g) || [];
+    if (wA.length === 0 || wB.length === 0) {
+      // Fallback: prefix/suffix ratio for symbol-only lines
+      var p = 0;
+      while (p < minLen && sA.charAt(p) === sB.charAt(p)) p += 1;
+      return p / maxLen;
+    }
+    var counts = {};
+    for (var i = 0; i < wA.length; i++) {
+      counts[wA[i]] = (counts[wA[i]] || 0) + 1;
+    }
+    var sharedChars = 0;
+    var totalChars = 0;
+    for (var j = 0; j < wA.length; j++) totalChars += wA[j].length;
+    for (var k = 0; k < wB.length; k++) {
+      totalChars += wB[k].length;
+      if (counts[wB[k]] > 0) {
+        counts[wB[k]] -= 1;
+        sharedChars += wB[k].length * 2;
+      }
+    }
+    return totalChars > 0 ? sharedChars / totalChars : 0;
   }
 
   function computeWordDiff(strA, strB) {

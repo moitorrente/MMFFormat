@@ -2517,6 +2517,8 @@ mark.mmf-mark.is-mark-active,
   padding: 3px 9px;
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
+  overflow: hidden;
   border-right: 1px solid var(--border);
 }
 
@@ -2632,30 +2634,34 @@ mark.mmf-mark.is-mark-active,
 
 /* High-contrast inline changed tokens */
 .diff-tok-rem {
-  background: rgba(239, 68, 68, 0.42);
-  box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.65);
-  border-radius: 3px;
-  padding: 0 2px;
+  background: rgba(239, 68, 68, 0.40);
+  box-shadow: inset 0 0 0 1px rgba(239, 68, 68, 0.65);
+  border-radius: 2px;
+  padding: 0 1px;
   font-weight: 600;
   color: #fff;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 .diff-tok-add {
-  background: rgba(34, 197, 94, 0.38);
-  box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.65);
-  border-radius: 3px;
-  padding: 0 2px;
+  background: rgba(34, 197, 94, 0.36);
+  box-shadow: inset 0 0 0 1px rgba(34, 197, 94, 0.65);
+  border-radius: 2px;
+  padding: 0 1px;
   font-weight: 600;
   color: #fff;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 [data-theme="light"] .diff-tok-rem {
   background: rgba(239, 68, 68, 0.28);
-  box-shadow: 0 0 0 1px rgba(220, 38, 38, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(220, 38, 38, 0.55);
   color: #7f1d1d;
 }
 [data-theme="light"] .diff-tok-add {
   background: rgba(34, 197, 94, 0.28);
-  box-shadow: 0 0 0 1px rgba(22, 163, 74, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(22, 163, 74, 0.55);
   color: #14532d;
 }
 

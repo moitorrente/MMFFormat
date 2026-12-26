@@ -1711,7 +1711,7 @@
       .join('\n');
   }
 
-  function formatSegment(seg, indentStr, minify, expandEmbedded, expandBase64, sortKeys) {
+  function formatSegment(seg, indentStr, minify, expandEmbedded, expandBase64, sortKeys, preserveCsvRaw) {
     if (!seg) return '';
     if (seg.type === 'json-block') {
       return formatJsonNode(seg.ast, indentStr, 0, minify, expandEmbedded, expandBase64, sortKeys);
@@ -1739,7 +1739,7 @@
       return formatKvPairList(seg.pairs, seg.delimiter, indentStr, minify, expandEmbedded, expandBase64, sortKeys);
     }
     if (seg.type === 'csv-block') {
-      return formatCsvTable(seg, minify);
+      return formatCsvTable(seg, minify || !!preserveCsvRaw);
     }
     if (seg.type === 'sql-block') {
       var sqlOut = formatSqlText(seg.rawSql || '', indentStr, minify);
@@ -1784,11 +1784,12 @@
       var expandEmbedded = opts.expandEmbedded !== false;
       var expandBase64 = !!opts.expandBase64;
       var sortKeys = !!opts.sortKeys;
+      var preserveCsvRaw = !!opts.preserveCsvRaw;
       var outStr = '';
       var prevSeg = null;
       for (var i = 0; i < traceAst.segments.length; i++) {
         var curSeg = traceAst.segments[i];
-        var s = formatSegment(curSeg, indentStr, minify, expandEmbedded, expandBase64, sortKeys);
+        var s = formatSegment(curSeg, indentStr, minify, expandEmbedded, expandBase64, sortKeys, preserveCsvRaw);
         if (!s) continue;
         if (!prevSeg) {
           outStr = s;
