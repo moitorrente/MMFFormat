@@ -2133,6 +2133,11 @@
         paramBody.oninput = null;
         paramBody.onchange = null;
         paramBody.onclick = null;
+        paramBody.onkeydown = null;
+        paramBody.ondragstart = null;
+        paramBody.ondragover = null;
+        paramBody.ondrop = null;
+        paramBody.ondragend = null;
         paramBody.innerHTML = '';
       }
       _paramHandler = null;

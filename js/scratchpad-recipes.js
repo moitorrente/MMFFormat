@@ -19,9 +19,20 @@
   }
 
   /* ---------------------------------------------------------------
-   * Built-in starter recipes
+   * Built-in starter recipes (simple & practical)
    * --------------------------------------------------------------- */
   var BUILTIN_RECIPES = [
+    {
+      id: 'builtin_clean_list',
+      name: 'Lista limpia y ordenada',
+      builtin: true,
+      steps: [
+        { type: 'clean', enabled: true, action: 'trim' },
+        { type: 'clean', enabled: true, action: 'rm-empty' },
+        { type: 'clean', enabled: true, action: 'dedupe' },
+        { type: 'sort', enabled: true, mode: 'asc' }
+      ]
+    },
     {
       id: 'builtin_err_sql_in',
       name: 'IDs de errores → SQL IN',
@@ -35,10 +46,33 @@
       ]
     },
     {
-      id: 'builtin_clean_list',
-      name: 'Lista limpia y ordenada',
+      id: 'builtin_freq_summary',
+      name: 'Resumen de frecuencias',
       builtin: true,
       steps: [
+        { type: 'clean', enabled: true, action: 'trim' },
+        { type: 'clean', enabled: true, action: 'rm-empty' },
+        { type: 'freq', enabled: true }
+      ]
+    },
+    {
+      id: 'builtin_csv_col_sql_in',
+      name: 'Columna CSV → SQL IN',
+      builtin: true,
+      steps: [
+        { type: 'slice', enabled: true, mode: 'skip', count: 1 },
+        { type: 'column', enabled: true, col: 1, sep: ';' },
+        { type: 'clean', enabled: true, action: 'rm-empty' },
+        { type: 'clean', enabled: true, action: 'dedupe' },
+        { type: 'join', enabled: true, mode: 'sql-in', sep: ', ' }
+      ]
+    },
+    {
+      id: 'builtin_commas_to_lines',
+      name: 'Lista por comas → líneas únicas',
+      builtin: true,
+      steps: [
+        { type: 'split', enabled: true, sep: ',' },
         { type: 'clean', enabled: true, action: 'trim' },
         { type: 'clean', enabled: true, action: 'rm-empty' },
         { type: 'clean', enabled: true, action: 'dedupe' },
@@ -64,14 +98,29 @@
     if (type === 'extract') {
       return { id: id, type: 'extract', enabled: true, mode: 'between', start: 'ID=', end: ',', pattern: 'ID=([A-Za-z0-9_-]+)', dropNoMatch: true };
     }
+    if (type === 'column') {
+      return { id: id, type: 'column', enabled: true, col: 1, sep: 'auto' };
+    }
+    if (type === 'split') {
+      return { id: id, type: 'split', enabled: true, sep: ',' };
+    }
+    if (type === 'slice') {
+      return { id: id, type: 'slice', enabled: true, mode: 'skip', count: 1 };
+    }
     if (type === 'replace') {
       return { id: id, type: 'replace', enabled: true, find: '', rep: '', useRegex: false, caseSensitive: false };
+    }
+    if (type === 'affix') {
+      return { id: id, type: 'affix', enabled: true, prefix: "'", suffix: "'," };
     }
     if (type === 'clean') {
       return { id: id, type: 'clean', enabled: true, action: 'dedupe' };
     }
     if (type === 'sort') {
       return { id: id, type: 'sort', enabled: true, mode: 'asc' };
+    }
+    if (type === 'freq') {
+      return { id: id, type: 'freq', enabled: true };
     }
     if (type === 'template') {
       return { id: id, type: 'template', enabled: true, tpl: "'{{1|sql}}'", sep: 'auto' };
@@ -125,7 +174,6 @@
       }
       return { text: out.join('\n'), error: null };
     }
-    // mode === 'between'
     var startTok = String(step.start || '');
     var endTok = String(step.end || '');
     if (!startTok && !endTok) return { text: text, error: null };
@@ -147,6 +195,31 @@
     return { text: out.join('\n'), error: null };
   }
 
+  function runColumnStep(text, step, ops) {
+    var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    var colIdx = Math.max(1, parseInt(step.col, 10) || 1) - 1;
+    var sep = step.sep || 'auto';
+    var out = [];
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i];
+      if (!ln.trim()) continue;
+      var cols = ops.splitTemplateRow ? ops.splitTemplateRow(ln, sep) : ln.split(sep === 'tab' ? '\t' : (sep === 'auto' ? ';' : sep));
+      out.push(cols[colIdx] !== undefined ? String(cols[colIdx]).trim() : '');
+    }
+    return { text: out.join('\n'), error: null };
+  }
+
+  function runSliceStep(text, step) {
+    if (!text) return { text: '', error: null };
+    var lines = String(text).replace(/\r\n?/g, '\n').split('\n');
+    var n = Math.max(0, parseInt(step.count, 10) || 0);
+    var mode = step.mode || 'skip';
+    if (mode === 'skip') return { text: lines.slice(n).join('\n'), error: null };
+    if (mode === 'head') return { text: lines.slice(0, n).join('\n'), error: null };
+    if (mode === 'tail') return { text: (n === 0 ? [] : lines.slice(-n)).join('\n'), error: null };
+    return { text: text, error: null };
+  }
+
   function runSingleStep(text, step) {
     var ops = MMF.scratchpad && MMF.scratchpad.ops;
     if (!ops || !step || !step.type) return { text: text, error: null };
@@ -165,6 +238,21 @@
       return runExtractStep(text, step);
     }
 
+    if (step.type === 'column') {
+      return runColumnStep(text, step, ops);
+    }
+
+    if (step.type === 'split') {
+      var sSep = String(step.sep || '');
+      if (!sSep) return { text: text, error: null };
+      var expSep = ops.expandExtended ? ops.expandExtended(sSep) : sSep;
+      return { text: ops.splitLines(text, expSep), error: null };
+    }
+
+    if (step.type === 'slice') {
+      return runSliceStep(text, step);
+    }
+
     if (step.type === 'replace') {
       var findStr = String(step.find || '');
       if (!findStr) return { text: text, error: null };
@@ -173,6 +261,10 @@
         caseSensitive: !!step.caseSensitive
       });
       return { text: rRes.text, error: rRes.error || null };
+    }
+
+    if (step.type === 'affix') {
+      return { text: ops.wrapLinesAffix(text, String(step.prefix || ''), String(step.suffix || ''), true), error: null };
     }
 
     if (step.type === 'clean') {
@@ -188,6 +280,10 @@
 
     if (step.type === 'sort') {
       return { text: ops.sortLines(text, step.mode || 'asc'), error: null };
+    }
+
+    if (step.type === 'freq') {
+      return { text: ops.countLineFrequencies(text), error: null };
     }
 
     if (step.type === 'template') {
@@ -211,11 +307,13 @@
     return { text: text, error: null };
   }
 
-  function runPipeline(inputText, steps) {
+  function runPipeline(inputText, steps, stopAtIndex) {
     var cur = String(inputText === undefined || inputText === null ? '' : inputText);
     var list = Array.isArray(steps) ? steps : [];
     var stepStats = [];
     var firstError = null;
+    var stopText = null;
+    var limitIdx = typeof stopAtIndex === 'number' && stopAtIndex >= 0 ? stopAtIndex : -1;
 
     for (var i = 0; i < list.length; i++) {
       var st = list[i];
@@ -223,23 +321,28 @@
       var inLines = countTextLines(cur);
       if (st.enabled === false) {
         stepStats.push({ id: st.id || i, type: st.type, enabled: false, inLines: inLines, outLines: inLines, error: null });
-        continue;
+      } else {
+        var res = runSingleStep(cur, st);
+        if (res.error) {
+          if (!firstError) firstError = 'Paso ' + (i + 1) + ': ' + res.error;
+          stepStats.push({ id: st.id || i, type: st.type, enabled: true, inLines: inLines, outLines: inLines, error: res.error });
+        } else {
+          cur = res.text;
+          var outLines = countTextLines(cur);
+          stepStats.push({ id: st.id || i, type: st.type, enabled: true, inLines: inLines, outLines: outLines, error: null });
+        }
       }
-      var res = runSingleStep(cur, st);
-      if (res.error) {
-        if (!firstError) firstError = 'Paso ' + (i + 1) + ': ' + res.error;
-        stepStats.push({ id: st.id || i, type: st.type, enabled: true, inLines: inLines, outLines: inLines, error: res.error });
-        continue;
+      if (i === limitIdx) {
+        stopText = cur;
       }
-      cur = res.text;
-      var outLines = countTextLines(cur);
-      stepStats.push({ id: st.id || i, type: st.type, enabled: true, inLines: inLines, outLines: outLines, error: null });
     }
 
+    var finalOut = stopText !== null ? stopText : cur;
     return {
-      text: cur,
+      text: finalOut,
+      fullText: cur,
       inLines: countTextLines(inputText),
-      outLines: countTextLines(cur),
+      outLines: countTextLines(finalOut),
       stepStats: stepStats,
       error: firstError
     };
@@ -248,24 +351,30 @@
   /* ---------------------------------------------------------------
    * Saved recipes persistence (localStorage)
    * --------------------------------------------------------------- */
+  function sanitizeRecipesList(parsed) {
+    if (!Array.isArray(parsed)) return [];
+    var clean = [];
+    for (var i = 0; i < parsed.length && clean.length < MAX_SAVED_RECIPES; i++) {
+      var r = parsed[i];
+      if (!r || typeof r !== 'object' || Array.isArray(r)) continue;
+      if (typeof r.id !== 'string' || !r.id.trim()) continue;
+      if (typeof r.name !== 'string' || !r.name.trim()) continue;
+      if (!Array.isArray(r.steps)) continue;
+      clean.push({
+        id: r.id.trim().slice(0, 64),
+        name: r.name.trim().slice(0, 50),
+        builtin: false,
+        steps: cloneSteps(r.steps)
+      });
+    }
+    return clean;
+  }
+
   function loadSavedRecipes() {
     try {
       var raw = global.localStorage && global.localStorage.getItem(STORAGE_KEY);
       if (!raw) return [];
-      var parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      var clean = [];
-      for (var i = 0; i < parsed.length && clean.length < MAX_SAVED_RECIPES; i++) {
-        var r = parsed[i];
-        if (!r || typeof r !== 'object' || !r.id || !r.name || !Array.isArray(r.steps)) continue;
-        clean.push({
-          id: String(r.id),
-          name: String(r.name).slice(0, 50),
-          builtin: false,
-          steps: cloneSteps(r.steps)
-        });
-      }
-      return clean;
+      return sanitizeRecipesList(JSON.parse(raw));
     } catch (e) {
       return [];
     }
@@ -290,15 +399,24 @@
   /* ---------------------------------------------------------------
    * Interactive UI inside #sp-param-bar
    * --------------------------------------------------------------- */
-  var _activeSteps = cloneSteps(BUILTIN_RECIPES[1].steps);
-  var _selectedRecipeId = BUILTIN_RECIPES[1].id;
+  var _activeSteps = cloneSteps(BUILTIN_RECIPES[0].steps);
+  var _selectedRecipeId = BUILTIN_RECIPES[0].id;
+  var _inspectStepIdx = -1;
+  var _previewExpanded = false;
+  var _saveInlineOpen = false;
+  var _dragStepIdx = -1;
 
   var STEP_META = [
     { type: 'filter', label: 'Filtrar' },
     { type: 'extract', label: 'Extraer' },
+    { type: 'column', label: 'Columna' },
+    { type: 'split', label: 'Dividir' },
+    { type: 'slice', label: 'Recortar' },
     { type: 'replace', label: 'Reemplazar' },
+    { type: 'affix', label: 'Prefijo/Sufijo' },
     { type: 'clean', label: 'Limpiar' },
     { type: 'sort', label: 'Ordenar' },
+    { type: 'freq', label: 'Frecuencias' },
     { type: 'template', label: 'Plantilla' },
     { type: 'join', label: 'Unir' }
   ];
@@ -331,6 +449,40 @@
         '<label class="sp-rcp-chk" title="Descartar líneas sin coincidencia"><input type="checkbox" data-rcp-field="dropNoMatch"' + (st.dropNoMatch !== false ? ' checked' : '') + '>Solo coincid.</label>'
       );
     }
+    if (st.type === 'column') {
+      var cs = st.sep || 'auto';
+      return (
+        '<span class="sp-rcp-sep">Col #</span>' +
+        '<input type="number" min="1" max="99" class="input input-sm sp-rcp-inp is-xs" data-rcp-field="col" value="' + esc(String(st.col || 1)) + '">' +
+        '<span class="sp-rcp-sep">sep.</span>' +
+        '<select class="select select-sm sp-rcp-sel" data-rcp-field="sep">' +
+          '<option value="auto"' + (cs === 'auto' ? ' selected' : '') + '>Auto</option>' +
+          '<option value=";"' + (cs === ';' ? ' selected' : '') + '>;</option>' +
+          '<option value=","' + (cs === ',' ? ' selected' : '') + '>,</option>' +
+          '<option value="|"' + (cs === '|' ? ' selected' : '') + '>|</option>' +
+          '<option value="tab"' + (cs === 'tab' ? ' selected' : '') + '>Tab</option>' +
+          '<option value="space"' + (cs === 'space' ? ' selected' : '') + '>Espacios</option>' +
+        '</select>'
+      );
+    }
+    if (st.type === 'split') {
+      return (
+        '<span class="sp-rcp-sep">por</span>' +
+        '<input type="text" class="input input-sm sp-rcp-inp is-sm" data-rcp-field="sep" value="' + esc(st.sep !== undefined ? st.sep : ',') + '" placeholder=", o ; o \\t">'
+      );
+    }
+    if (st.type === 'slice') {
+      var slm = st.mode || 'skip';
+      return (
+        '<select class="select select-sm sp-rcp-sel" data-rcp-field="mode">' +
+          '<option value="skip"' + (slm === 'skip' ? ' selected' : '') + '>Saltar primeras</option>' +
+          '<option value="head"' + (slm === 'head' ? ' selected' : '') + '>Solo primeras</option>' +
+          '<option value="tail"' + (slm === 'tail' ? ' selected' : '') + '>Solo últimas</option>' +
+        '</select>' +
+        '<input type="number" min="0" max="99999" class="input input-sm sp-rcp-inp is-xs" data-rcp-field="count" value="' + esc(String(st.count !== undefined ? st.count : 1)) + '">' +
+        '<span class="sp-rcp-sep">lín.</span>'
+      );
+    }
     if (st.type === 'replace') {
       return (
         '<input type="text" class="input input-sm sp-rcp-inp is-sm" data-rcp-field="find" value="' + esc(st.find || '') + '" placeholder="buscar…">' +
@@ -338,6 +490,13 @@
         '<input type="text" class="input input-sm sp-rcp-inp is-sm" data-rcp-field="rep" value="' + esc(st.rep || '') + '" placeholder="reemplazar…">' +
         '<label class="sp-rcp-chk" title="Expresión regular"><input type="checkbox" data-rcp-field="useRegex"' + (st.useRegex ? ' checked' : '') + '>.*</label>' +
         '<label class="sp-rcp-chk" title="Mayúsculas/minúsculas"><input type="checkbox" data-rcp-field="caseSensitive"' + (st.caseSensitive ? ' checked' : '') + '>Aa</label>'
+      );
+    }
+    if (st.type === 'affix') {
+      return (
+        '<input type="text" class="input input-sm sp-rcp-inp is-sm" data-rcp-field="prefix" value="' + esc(st.prefix || '') + '" placeholder="prefijo…">' +
+        '<span class="sp-rcp-sep">+ texto +</span>' +
+        '<input type="text" class="input input-sm sp-rcp-inp is-sm" data-rcp-field="suffix" value="' + esc(st.suffix || '') + '" placeholder="sufijo…">'
       );
     }
     if (st.type === 'clean') {
@@ -364,6 +523,9 @@
           '<option value="reverse"' + (sm === 'reverse' ? ' selected' : '') + '>Invertir orden</option>' +
         '</select>'
       );
+    }
+    if (st.type === 'freq') {
+      return '<span class="sp-rcp-sep">Agrupa líneas repetidas con su recuento (desc.)</span>';
     }
     if (st.type === 'template') {
       return (
@@ -397,6 +559,7 @@
     var paramBody = ctx.paramBody;
     if (!paramBar || !paramBody) return;
 
+    _saveInlineOpen = false;
     paramBar.classList.add('is-stacked');
     paramBar.hidden = false;
 
@@ -406,7 +569,8 @@
 
     function updatePreviewOnly() {
       var target = ctx.getTargetSlice();
-      var res = runPipeline(target.text, _activeSteps);
+      if (_inspectStepIdx >= _activeSteps.length) _inspectStepIdx = -1;
+      var res = runPipeline(target.text, _activeSteps, _inspectStepIdx);
       var statEls = paramBody.querySelectorAll('.sp-rcp-stat');
       for (var i = 0; i < statEls.length && i < res.stepStats.length; i++) {
         var st = res.stepStats[i];
@@ -417,6 +581,12 @@
       }
       var previewEl = paramBody.querySelector('.sp-rcp-preview-code');
       var metaEl = paramBody.querySelector('.sp-rcp-preview-meta');
+      var titleEl = paramBody.querySelector('.sp-rcp-preview-title');
+      if (titleEl) {
+        titleEl.innerHTML = _inspectStepIdx >= 0
+          ? 'Vista previa · <strong>hasta paso ' + (_inspectStepIdx + 1) + '</strong> <button type="button" class="sp-rcp-link js-rcp-uninspect">Ver final</button>'
+          : 'Vista previa';
+      }
       if (metaEl) {
         metaEl.textContent = res.error
           ? ('⚠ ' + res.error)
@@ -424,12 +594,46 @@
         metaEl.classList.toggle('is-error', !!res.error);
       }
       if (previewEl) {
+        var maxLines = _previewExpanded ? 14 : 4;
         var lines = String(res.text || '').split('\n');
-        var head = lines.slice(0, 4).join('\n');
-        if (lines.length > 4) head += '\n… (+' + (lines.length - 4) + ' líneas más)';
+        var head = lines.slice(0, maxLines).join('\n');
+        if (lines.length > maxLines) head += '\n… (+' + (lines.length - maxLines) + ' líneas más)';
         previewEl.textContent = head || '(resultado vacío)';
+        previewEl.classList.toggle('is-expanded', _previewExpanded);
       }
       return res;
+    }
+
+    function commitInlineSave() {
+      var nameInp = paramBody.querySelector('.sp-rcp-save-inp');
+      var name = String(nameInp ? nameInp.value : '').trim().slice(0, 50);
+      if (!name) {
+        ctx.toast('Escribe un nombre para la receta.');
+        if (nameInp) nameInp.focus();
+        return;
+      }
+      var saved = loadSavedRecipes();
+      var existingIdx = -1;
+      for (var i = 0; i < saved.length; i++) {
+        if (saved[i].name.toLowerCase() === name.toLowerCase()) {
+          existingIdx = i;
+          break;
+        }
+      }
+      if (existingIdx !== -1) {
+        saved[existingIdx].name = name;
+        saved[existingIdx].steps = cloneSteps(_activeSteps);
+        _selectedRecipeId = saved[existingIdx].id;
+        ctx.toast('Receta «' + name + '» actualizada');
+      } else {
+        var newRec = { id: 'rcp_' + Date.now(), name: name, builtin: false, steps: cloneSteps(_activeSteps) };
+        saved.unshift(newRec);
+        _selectedRecipeId = newRec.id;
+        ctx.toast('Receta «' + name + '» guardada');
+      }
+      saveUserRecipes(saved);
+      _saveInlineOpen = false;
+      render();
     }
 
     function render() {
@@ -444,6 +648,15 @@
           esc((rec.builtin ? '★ ' : '') + rec.name) + '</option>';
       }
       var canDelete = !!(curRec && !curRec.builtin);
+      var saveDefaultName = canDelete ? curRec.name : '';
+
+      var saveInlineHtml = _saveInlineOpen
+        ? '<span class="sp-rcp-save-inline">' +
+            '<input type="text" class="input input-sm sp-rcp-save-inp" value="' + esc(saveDefaultName) + '" placeholder="Nombre de la receta…" maxlength="50">' +
+            '<button type="button" class="btn btn-xs btn-primary js-rcp-save-ok">OK</button>' +
+            '<button type="button" class="btn btn-xs js-rcp-save-cancel">✕</button>' +
+          '</span>'
+        : '<button type="button" class="btn btn-xs js-rcp-save" title="Guardar o actualizar esta receta">Guardar</button>';
 
       var stepsHtml = '';
       if (_activeSteps.length === 0) {
@@ -451,13 +664,16 @@
       } else {
         for (var i = 0; i < _activeSteps.length; i++) {
           var st = _activeSteps[i];
+          var isInsp = i === _inspectStepIdx;
           stepsHtml +=
-            '<div class="sp-rcp-step' + (st.enabled === false ? ' is-disabled' : '') + '" data-step-idx="' + i + '">' +
+            '<div class="sp-rcp-step' + (st.enabled === false ? ' is-disabled' : '') + (isInsp ? ' is-inspected' : '') + '" data-step-idx="' + i + '" draggable="true">' +
+              '<span class="sp-rcp-drag" title="Arrastrar para reordenar" aria-hidden="true">⋮⋮</span>' +
               '<input type="checkbox" class="sp-rcp-en" data-rcp-field="enabled"' + (st.enabled !== false ? ' checked' : '') + ' title="Activar o desactivar este paso">' +
-              '<span class="sp-rcp-badge">' + (i + 1) + '. ' + esc(stepTypeLabel(st.type)) + '</span>' +
+              '<button type="button" class="sp-rcp-badge js-rcp-inspect" title="Clic para previsualizar salida hasta este paso">' + (i + 1) + '. ' + esc(stepTypeLabel(st.type)) + '</button>' +
               '<div class="sp-rcp-fields">' + renderStepFieldsHtml(st) + '</div>' +
-              '<span class="sp-rcp-stat"></span>' +
+              '<button type="button" class="sp-rcp-stat js-rcp-inspect" title="Clic para previsualizar salida hasta este paso"></button>' +
               '<div class="sp-rcp-move">' +
+                '<button type="button" class="btn btn-xs js-rcp-dup" title="Duplicar paso">⧉</button>' +
                 '<button type="button" class="btn btn-xs js-rcp-up" title="Subir paso"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
                 '<button type="button" class="btn btn-xs js-rcp-dn" title="Bajar paso"' + (i === _activeSteps.length - 1 ? ' disabled' : '') + '>↓</button>' +
                 '<button type="button" class="btn btn-xs js-rcp-rm" title="Quitar paso">×</button>' +
@@ -475,8 +691,9 @@
         '<div class="sp-param-row sp-rcp-head">' +
           '<span class="sp-param-title">Receta</span>' +
           '<select class="select select-sm sp-rcp-rec-sel" aria-label="Cargar receta">' + optsHtml + '</select>' +
-          '<button type="button" class="btn btn-xs js-rcp-save" title="Guardar esta receta en el navegador">Guardar</button>' +
-          (canDelete ? '<button type="button" class="btn btn-xs js-rcp-del" title="Eliminar receta guardada">Borrar</button>' : '') +
+          saveInlineHtml +
+          (canDelete && !_saveInlineOpen ? '<button type="button" class="btn btn-xs js-rcp-del" title="Eliminar receta guardada">Borrar</button>' : '') +
+          (_activeSteps.length > 0 ? '<button type="button" class="btn btn-xs js-rcp-clear" title="Quitar todos los pasos">Vaciar</button>' : '') +
           '<div class="sp-param-actions">' +
             '<button type="button" class="btn btn-xs js-rcp-copy">Copiar</button>' +
             '<button type="button" class="btn btn-xs btn-primary js-rcp-apply">Aplicar</button>' +
@@ -486,12 +703,30 @@
         '<div class="sp-rcp-steps">' + stepsHtml + '</div>' +
         '<div class="sp-param-row sp-rcp-add-row">' + addChipsHtml + '</div>' +
         '<div class="sp-rcp-preview">' +
-          '<div class="sp-rcp-preview-bar"><span>Vista previa</span><span class="sp-rcp-preview-meta"></span></div>' +
+          '<div class="sp-rcp-preview-bar">' +
+            '<span class="sp-rcp-preview-title">Vista previa</span>' +
+            '<span class="sp-rcp-preview-right">' +
+              '<span class="sp-rcp-preview-meta"></span>' +
+              '<button type="button" class="sp-rcp-link js-rcp-expand">' + (_previewExpanded ? 'Contraer' : 'Expandir') + '</button>' +
+            '</span>' +
+          '</div>' +
           '<pre class="sp-rcp-preview-code"></pre>' +
         '</div>';
 
       updatePreviewOnly();
+
+      if (_saveInlineOpen) {
+        var inp = paramBody.querySelector('.sp-rcp-save-inp');
+        if (inp) { inp.focus(); inp.select(); }
+      }
     }
+
+    paramBody.onkeydown = function (ev) {
+      if (ev.target && ev.target.classList && ev.target.classList.contains('sp-rcp-save-inp')) {
+        if (ev.key === 'Enter') { ev.preventDefault(); commitInlineSave(); }
+        else if (ev.key === 'Escape') { ev.preventDefault(); _saveInlineOpen = false; render(); }
+      }
+    };
 
     paramBody.oninput = function (ev) {
       var stepEl = ev.target.closest('.sp-rcp-step');
@@ -500,7 +735,7 @@
       var field = ev.target.getAttribute('data-rcp-field');
       if (isNaN(idx) || !_activeSteps[idx] || !field) return;
       if (ev.target.type === 'checkbox') return;
-      _activeSteps[idx][field] = ev.target.value;
+      _activeSteps[idx][field] = ev.target.type === 'number' ? (parseInt(ev.target.value, 10) || 0) : ev.target.value;
       updatePreviewOnly();
     };
 
@@ -508,6 +743,8 @@
       if (ev.target.classList.contains('sp-rcp-rec-sel')) {
         var selId = ev.target.value;
         _selectedRecipeId = selId;
+        _inspectStepIdx = -1;
+        _saveInlineOpen = false;
         var list = allRecipes();
         for (var i = 0; i < list.length; i++) {
           if (list[i].id === selId) {
@@ -533,6 +770,54 @@
       }
     };
 
+    paramBody.ondragstart = function (ev) {
+      var stepEl = ev.target.closest('.sp-rcp-step');
+      if (!stepEl || ev.target.closest('input, select, button')) {
+        ev.preventDefault();
+        return;
+      }
+      _dragStepIdx = parseInt(stepEl.getAttribute('data-step-idx'), 10);
+      stepEl.classList.add('is-dragging');
+      if (ev.dataTransfer) {
+        ev.dataTransfer.effectAllowed = 'move';
+        try { ev.dataTransfer.setData('text/plain', String(_dragStepIdx)); } catch (e) { /* ignore */ }
+      }
+    };
+
+    paramBody.ondragover = function (ev) {
+      if (_dragStepIdx < 0) return;
+      var targetEl = ev.target.closest('.sp-rcp-step');
+      if (!targetEl) return;
+      ev.preventDefault();
+      var prev = paramBody.querySelectorAll('.sp-rcp-step.is-drop-over');
+      for (var i = 0; i < prev.length; i++) prev[i].classList.remove('is-drop-over');
+      targetEl.classList.add('is-drop-over');
+    };
+
+    paramBody.ondrop = function (ev) {
+      if (_dragStepIdx < 0) return;
+      var targetEl = ev.target.closest('.sp-rcp-step');
+      var from = _dragStepIdx;
+      _dragStepIdx = -1;
+      if (!targetEl) return;
+      ev.preventDefault();
+      var to = parseInt(targetEl.getAttribute('data-step-idx'), 10);
+      if (!isNaN(to) && to !== from && from >= 0 && from < _activeSteps.length) {
+        var moved = _activeSteps.splice(from, 1)[0];
+        _activeSteps.splice(to, 0, moved);
+        _inspectStepIdx = -1;
+        render();
+      }
+    };
+
+    paramBody.ondragend = function () {
+      _dragStepIdx = -1;
+      var els = paramBody.querySelectorAll('.sp-rcp-step.is-dragging, .sp-rcp-step.is-drop-over');
+      for (var i = 0; i < els.length; i++) {
+        els[i].classList.remove('is-dragging', 'is-drop-over');
+      }
+    };
+
     paramBody.onclick = function (ev) {
       var addBtn = ev.target.closest('.js-rcp-add');
       if (addBtn) {
@@ -541,14 +826,48 @@
           return;
         }
         _activeSteps.push(createDefaultStep(addBtn.getAttribute('data-step-type')));
+        _inspectStepIdx = -1;
+        render();
+        return;
+      }
+      if (ev.target.closest('.js-rcp-uninspect')) {
+        _inspectStepIdx = -1;
+        render();
+        return;
+      }
+      if (ev.target.closest('.js-rcp-expand')) {
+        _previewExpanded = !_previewExpanded;
+        render();
+        return;
+      }
+      if (ev.target.closest('.js-rcp-clear')) {
+        _activeSteps = [];
+        _selectedRecipeId = '';
+        _inspectStepIdx = -1;
         render();
         return;
       }
       var stepEl = ev.target.closest('.sp-rcp-step');
       if (stepEl) {
         var idx = parseInt(stepEl.getAttribute('data-step-idx'), 10);
+        if (ev.target.closest('.js-rcp-inspect')) {
+          _inspectStepIdx = _inspectStepIdx === idx ? -1 : idx;
+          render();
+          return;
+        }
+        if (ev.target.closest('.js-rcp-dup')) {
+          if (_activeSteps.length >= MAX_STEPS) {
+            ctx.toast('Máximo ' + MAX_STEPS + ' pasos por receta.');
+            return;
+          }
+          var dup = cloneSteps([_activeSteps[idx]])[0];
+          _activeSteps.splice(idx + 1, 0, dup);
+          render();
+          return;
+        }
         if (ev.target.closest('.js-rcp-rm')) {
           _activeSteps.splice(idx, 1);
+          if (_inspectStepIdx >= _activeSteps.length) _inspectStepIdx = -1;
           render();
           return;
         }
@@ -556,6 +875,7 @@
           var tmpU = _activeSteps[idx - 1];
           _activeSteps[idx - 1] = _activeSteps[idx];
           _activeSteps[idx] = tmpU;
+          _inspectStepIdx = -1;
           render();
           return;
         }
@@ -563,6 +883,7 @@
           var tmpD = _activeSteps[idx + 1];
           _activeSteps[idx + 1] = _activeSteps[idx];
           _activeSteps[idx] = tmpD;
+          _inspectStepIdx = -1;
           render();
           return;
         }
@@ -572,15 +893,16 @@
           ctx.toast('Añade al menos un paso antes de guardar.');
           return;
         }
-        var name = global.prompt ? global.prompt('Nombre para la receta:', '') : '';
-        name = String(name || '').trim().slice(0, 50);
-        if (!name) return;
-        var saved = loadSavedRecipes();
-        var newRec = { id: 'rcp_' + Date.now(), name: name, builtin: false, steps: cloneSteps(_activeSteps) };
-        saved.unshift(newRec);
-        saveUserRecipes(saved);
-        _selectedRecipeId = newRec.id;
-        ctx.toast('Receta «' + name + '» guardada');
+        _saveInlineOpen = true;
+        render();
+        return;
+      }
+      if (ev.target.closest('.js-rcp-save-ok')) {
+        commitInlineSave();
+        return;
+      }
+      if (ev.target.closest('.js-rcp-save-cancel')) {
+        _saveInlineOpen = false;
         render();
         return;
       }
@@ -598,7 +920,7 @@
           ctx.toast(resC.error);
           return;
         }
-        ctx.copyText(resC.text, 'Resultado de la receta copiado (' + resC.outLines + ' lín.)');
+        ctx.copyText(resC.fullText, 'Resultado de la receta copiado (' + countTextLines(resC.fullText) + ' lín.)');
         return;
       }
       if (ev.target.closest('.js-rcp-apply')) {
@@ -608,7 +930,7 @@
           ctx.toast(resA.error);
           return;
         }
-        ctx.applyResult(resA.text, 'Receta aplicada (' + resA.inLines + ' → ' + resA.outLines + ' lín.)', target.isSelection);
+        ctx.applyResult(resA.fullText, 'Receta aplicada (' + resA.inLines + ' → ' + resA.outLines + ' lín.)', target.isSelection);
         ctx.close();
         return;
       }
@@ -621,9 +943,11 @@
   }
 
   MMF.scratchpadRecipes = {
+    STORAGE_KEY: STORAGE_KEY,
     BUILTIN_RECIPES: BUILTIN_RECIPES,
     createDefaultStep: createDefaultStep,
     runPipeline: runPipeline,
+    sanitizeRecipesList: sanitizeRecipesList,
     loadSavedRecipes: loadSavedRecipes,
     saveUserRecipes: saveUserRecipes,
     openPanel: openPanel

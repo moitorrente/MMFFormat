@@ -249,6 +249,14 @@
         exportedAt: new Date().toISOString(),
         prefs: this.loadPrefs()
       };
+      if (MMF.scratchpadRecipes && MMF.scratchpadRecipes.loadSavedRecipes) {
+        var savedRcp = MMF.scratchpadRecipes.loadSavedRecipes();
+        if (savedRcp && savedRcp.length > 0) {
+          bundle.recipes = savedRcp.map(function (r) {
+            return { id: r.id, name: r.name, steps: r.steps };
+          });
+        }
+      }
       if (includeSession) {
         bundle.bundleType = 'session';
         bundle.tabs = this.loadTabs();
@@ -298,6 +306,13 @@
 
       var restoredTabs = false;
       var restoredScratchpad = false;
+      var restoredRecipes = false;
+      if (Array.isArray(parsed.recipes) && MMF.scratchpadRecipes && MMF.scratchpadRecipes.sanitizeRecipesList && MMF.scratchpadRecipes.saveUserRecipes) {
+        var cleanRecipes = MMF.scratchpadRecipes.sanitizeRecipesList(parsed.recipes);
+        if (cleanRecipes.length > 0) {
+          restoredRecipes = MMF.scratchpadRecipes.saveUserRecipes(cleanRecipes);
+        }
+      }
       if (parsed.tabs && typeof parsed.tabs === 'object' && Array.isArray(parsed.tabs.tabs) && parsed.tabs.tabs.length > 0) {
         this.saveTabs(parsed.tabs);
         restoredTabs = true;
@@ -335,7 +350,7 @@
           }
         }
       }
-      return { ok: true, prefs: clean, restoredTabs: restoredTabs, restoredScratchpad: restoredScratchpad };
+      return { ok: true, prefs: clean, restoredTabs: restoredTabs, restoredScratchpad: restoredScratchpad, restoredRecipes: restoredRecipes };
     },
 
     trimHistoryToLimit: function (maxItems) {

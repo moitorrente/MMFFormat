@@ -2489,13 +2489,49 @@
           'ERROR ID=B002 reintento',
           'WARN ID=C003 lento'
         ].join('\n');
-        var steps = MMF.scratchpadRecipes.BUILTIN_RECIPES[0].steps;
+        var steps = MMF.scratchpadRecipes.BUILTIN_RECIPES[1].steps;
         var res = MMF.scratchpadRecipes.runPipeline(sample, steps);
         assertEq(res.error, null);
         assertEq(res.text, "'A009', 'B002'");
         assertEq(res.stepStats.length, 5);
         assertEq(res.stepStats[0].outLines, 3);
         assertEq(res.stepStats[2].outLines, 2);
+        // Inspeccion de paso intermedio (hasta paso 2: extraccion)
+        var mid = MMF.scratchpadRecipes.runPipeline(sample, steps, 1);
+        assertEq(mid.text, 'B002\nA009\nB002');
+      });
+
+      test('Scratchpad Recetas: pasos column, slice, split, affix, freq y backup en config', function () {
+        var csv = 'id;estado;importe\n101;OK;10\n102;ERROR;25\n101;OK;10';
+        var rCsv = MMF.scratchpadRecipes.runPipeline(csv, [
+          { type: 'slice', enabled: true, mode: 'skip', count: 1 },
+          { type: 'column', enabled: true, col: 1, sep: ';' },
+          { type: 'clean', enabled: true, action: 'dedupe' },
+          { type: 'affix', enabled: true, prefix: '[', suffix: ']' }
+        ]);
+        assertEq(rCsv.text, '[101]\n[102]');
+
+        var rSplitFreq = MMF.scratchpadRecipes.runPipeline('b, a, b, c, b', [
+          { type: 'split', enabled: true, sep: ',' },
+          { type: 'clean', enabled: true, action: 'trim' },
+          { type: 'freq', enabled: true }
+        ]);
+        assert(rSplitFreq.text.indexOf('3') !== -1 && rSplitFreq.text.indexOf('b') !== -1, 'freq debe contar repeticiones');
+
+        var prevRcp = MMF.scratchpadRecipes.loadSavedRecipes();
+        try {
+          MMF.scratchpadRecipes.saveUserRecipes([
+            { id: 'rcp_test', name: 'Mi Receta', steps: [{ type: 'clean', enabled: true, action: 'trim' }] }
+          ]);
+          var exported = MMF.storage.exportConfigBundle();
+          MMF.scratchpadRecipes.saveUserRecipes([]);
+          var imp = MMF.storage.importConfigBundle(exported);
+          assert(imp.ok && imp.restoredRecipes === true, 'importConfigBundle debe restaurar recetas');
+          assertEq(MMF.scratchpadRecipes.loadSavedRecipes().length, 1);
+          assertEq(MMF.scratchpadRecipes.loadSavedRecipes()[0].name, 'Mi Receta');
+        } finally {
+          MMF.scratchpadRecipes.saveUserRecipes(prevRcp);
+        }
       });
 
       test('Scratchpad Recetas: extraccion entre delimitadores, paso desactivado y regex invalida', function () {
