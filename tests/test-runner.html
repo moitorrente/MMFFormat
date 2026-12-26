@@ -29,6 +29,7 @@
   <script src="../js/storage.js"></script>
   <script src="../js/renderer.js"></script>
   <script src="../js/scratchpad.js"></script>
+  <script src="../js/scratchpad-recipes.js"></script>
   <script>
     (function () {
       var results = [];
@@ -2478,6 +2479,39 @@
         var ast2 = MMF.parseTrace(unclosed);
         assert(Date.now() - t0 < 1000, 'etiquetas <a> sin cierre no deben bloquear');
         assertEq(ast2.segments.filter(function (s) { return s.type === 'xml-block'; }).length, 0);
+      });
+
+      test('Scratchpad Recetas: pipeline encadenado (filtrar -> extraer -> dedupe -> sort -> SQL IN)', function () {
+        var sample = [
+          'INFO ID=A001 ok',
+          'ERROR ID=B002 fallo pago',
+          'ERROR ID=A009 timeout',
+          'ERROR ID=B002 reintento',
+          'WARN ID=C003 lento'
+        ].join('\n');
+        var steps = MMF.scratchpadRecipes.BUILTIN_RECIPES[0].steps;
+        var res = MMF.scratchpadRecipes.runPipeline(sample, steps);
+        assertEq(res.error, null);
+        assertEq(res.text, "'A009', 'B002'");
+        assertEq(res.stepStats.length, 5);
+        assertEq(res.stepStats[0].outLines, 3);
+        assertEq(res.stepStats[2].outLines, 2);
+      });
+
+      test('Scratchpad Recetas: extraccion entre delimitadores, paso desactivado y regex invalida', function () {
+        var sample = 'user=ana, role=admin\nuser=luis, role=ops\nsin_usuario';
+        var res = MMF.scratchpadRecipes.runPipeline(sample, [
+          { type: 'extract', enabled: true, mode: 'between', start: 'user=', end: ',', dropNoMatch: true },
+          { type: 'clean', enabled: false, action: 'upper' },
+          { type: 'template', enabled: true, tpl: 'USER:{{1}}' }
+        ]);
+        assertEq(res.error, null);
+        assertEq(res.text, 'USER:ana\nUSER:luis');
+
+        var bad = MMF.scratchpadRecipes.runPipeline('hola', [
+          { type: 'filter', enabled: true, mode: 'keep', query: '[sin_cerrar', useRegex: true }
+        ]);
+        assert(bad.error && bad.error.indexOf('Paso 1') === 0, 'debe reportar error en regex invalida');
       });
 
       test('Storage historial: no colisiona dos trazas >120 KB con el mismo prefijo', function () {

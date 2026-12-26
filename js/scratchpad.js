@@ -2129,7 +2129,12 @@
         paramBar.hidden = true;
         paramBar.classList.remove('is-stacked');
       }
-      if (paramBody) paramBody.innerHTML = '';
+      if (paramBody) {
+        paramBody.oninput = null;
+        paramBody.onchange = null;
+        paramBody.onclick = null;
+        paramBody.innerHTML = '';
+      }
       _paramHandler = null;
       _paramCopyHandler = null;
       _paramPreviewFn = null;
@@ -2686,6 +2691,23 @@
       else if (op === 'collapse') applyTextUpdate(collapseSpaces(t.text), 'Espacios colapsados', t.isSelection);
       else if (op === 'number') applyTextUpdate(numberLines(t.text), 'Líneas numeradas', t.isSelection);
       else if (op === 'sql-in') applyTextUpdate(joinLines(t.text, ', ', 'sql-in'), 'Convertido a lista SQL IN', t.isSelection);
+      else if (op === 'recipe' && MMF.scratchpadRecipes && MMF.scratchpadRecipes.openPanel) {
+        closeSpDropdowns();
+        closeCtxMenu();
+        closeParamBar();
+        MMF.scratchpadRecipes.openPanel({
+          paramBar: paramBar,
+          paramBody: paramBody,
+          getTargetSlice: function () { return getTargetSlice(true); },
+          applyResult: applyTextUpdate,
+          copyText: function (txt, msg) {
+            if (!txt) { toast('No hay salida para copiar'); return; }
+            MMF.copyToClipboard(txt).then(function () { toast(msg || 'Copiado'); });
+          },
+          toast: toast,
+          close: closeParamBar
+        });
+      }
       else if (op === 'template') {
         var SEP_LABELS = { 'tab': 'Tab', ';': ';', ',': ',', '|': '|', 'space': 'Esp.' };
         var resolveSepMode = function (v) {
@@ -3850,6 +3872,7 @@
       { op: 'join', title: 'Unir líneas con separador…', kw: 'unir join coma' },
       { op: 'sql-in', title: 'Convertir a lista SQL IN', kw: 'sql in comillas lista' },
       { op: 'template', title: 'Generar desde plantilla ({{1}}, {{2}}…)', kw: 'plantilla template csv sql update insert jcl json columnas' },
+      { op: 'recipe', title: 'Receta por pasos (filtrar, extraer, ordenar…)', kw: 'receta pipeline pasos script dsl filtrar extraer reemplazar ordenar plantilla unir' },
       { op: 'split', title: 'Dividir en líneas por separador…', kw: 'dividir split' },
       { op: 'upper', title: 'Convertir a MAYÚSCULAS', kw: 'mayusculas upper case' },
       { op: 'lower', title: 'Convertir a minúsculas', kw: 'minusculas lower case' },
