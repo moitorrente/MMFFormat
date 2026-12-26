@@ -1279,11 +1279,21 @@
         runDiff(false);
       });
 
-      toggleInputsBtn.addEventListener('click', function () {
-        _inputsHidden = !_inputsHidden;
-        inputsWrap.classList.toggle('is-hidden', _inputsHidden);
-        toggleInputsBtn.textContent = _inputsHidden ? 'Editar entradas' : 'Ocultar entradas';
-      });
+      function syncInputsToggleBtn() {
+        if (!toggleInputsBtn) return;
+        toggleInputsBtn.textContent = _inputsHidden ? '▾ Entradas' : '▴ Entradas';
+        toggleInputsBtn.classList.toggle('is-active', !_inputsHidden);
+        toggleInputsBtn.title = _inputsHidden ? 'Mostrar cajas de entrada A y B' : 'Ocultar cajas de entrada A y B';
+      }
+
+      if (toggleInputsBtn) {
+        syncInputsToggleBtn();
+        toggleInputsBtn.addEventListener('click', function () {
+          _inputsHidden = !_inputsHidden;
+          inputsWrap.classList.toggle('is-hidden', _inputsHidden);
+          syncInputsToggleBtn();
+        });
+      }
 
       document.getElementById('btn-diff-prev').addEventListener('click', function () { navigateChange(-1); });
       document.getElementById('btn-diff-next').addEventListener('click', function () { navigateChange(1); });
@@ -1433,7 +1443,7 @@
           if (contentA && contentB && inputsWrap && toggleInputsBtn) {
             _inputsHidden = true;
             inputsWrap.classList.add('is-hidden');
-            toggleInputsBtn.textContent = 'Editar entradas';
+            syncInputsToggleBtn();
           }
           updateDiffHeaders();
           runDiff(false);

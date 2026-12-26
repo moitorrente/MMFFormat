@@ -325,8 +325,7 @@
           </div>
         </div>
         <div class="diff-header-meta">
-          <button type="button" id="btn-diff-toggle-inputs" class="btn btn-sm">Ocultar entradas</button>
-          <button type="button" id="btn-diff-fullscreen" class="btn btn-sm btn-icon" title="Pantalla completa"></button>
+          <button type="button" id="btn-diff-fullscreen" class="btn btn-sm btn-icon" title="Pantalla completa (Alt+Enter)"></button>
           <button type="button" class="btn btn-sm js-close-modal">Cerrar</button>
         </div>
       </div>
@@ -381,6 +380,7 @@
             </div>
           </div>
           <div class="diff-toolbar-group">
+            <button type="button" id="btn-diff-toggle-inputs" class="btn btn-sm is-active" title="Mostrar u ocultar las cajas de entrada A y B">▴ Entradas</button>
             <label class="chk-pill"><input type="checkbox" id="diff-opt-only-changes"> Solo diferencias</label>
             <button type="button" id="btn-diff-wrap" class="btn btn-sm is-active" title="Ajustar líneas largas">Wrap</button>
             <div class="dropdown-wrap" id="diff-options-dropdown">
@@ -391,7 +391,7 @@
                     <div class="dropdown-group-title">Preparación</div>
                     <label class="chk-pill"><input type="checkbox" id="diff-opt-format" checked> Formatear antes</label>
                     <label class="chk-pill"><input type="checkbox" id="diff-opt-sort-keys"> Ordenar claves A-Z</label>
-                    <label class="chk-pill"><input type="checkbox" id="diff-opt-smart-match" checked> Emparejar listas (id)</label>
+                    <label class="chk-pill" title="En la vista Por campos, empareja elementos de arrays/listas por su id/código aunque cambien de orden"><input type="checkbox" id="diff-opt-smart-match" checked> Emparejar elementos por ID (Por campos)</label>
                     <div class="dropdown-sep"></div>
                     <div class="dropdown-group-title">Presets rápidos</div>
                     <div class="diff-presets-row">
