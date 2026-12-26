@@ -594,7 +594,7 @@
         metaEl.classList.toggle('is-error', !!res.error);
       }
       if (previewEl) {
-        var maxLines = _previewExpanded ? 14 : 4;
+        var maxLines = _previewExpanded ? 40 : 12;
         var lines = String(res.text || '').split('\n');
         var head = lines.slice(0, maxLines).join('\n');
         if (lines.length > maxLines) head += '\n… (+' + (lines.length - maxLines) + ' líneas más)';
