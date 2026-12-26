@@ -967,14 +967,345 @@
     render();
   }
 
+  /* ---------------------------------------------------------------
+   * VLOOKUP / List comparison engine (A vs B, 100% pure & DOM-free)
+   * --------------------------------------------------------------- */
+  function extractRowKey(line, colNum, sep, trimOn, ignoreCase, ops) {
+    var raw = String(line || '');
+    var key;
+    if (colNum > 0) {
+      var cols = ops && ops.splitTemplateRow
+        ? ops.splitTemplateRow(raw, sep || 'auto')
+        : raw.split(sep === 'tab' ? '\t' : (sep === 'auto' ? ';' : sep));
+      key = cols[colNum - 1] !== undefined ? String(cols[colNum - 1]) : '';
+    } else {
+      key = raw;
+    }
+    if (trimOn) key = key.trim();
+    if (ignoreCase) key = key.toLowerCase();
+    return key;
+  }
+
+  function compareLists(textA, textB, opts) {
+    var o = opts || {};
+    var ops = MMF.scratchpad && MMF.scratchpad.ops;
+    var mode = o.mode || 'only-a';
+    var colA = Math.max(0, parseInt(o.colA, 10) || 0);
+    var colB = Math.max(0, parseInt(o.colB, 10) || 0);
+    var sep = o.sep || 'auto';
+    var trimOn = o.trim !== false;
+    var ignoreCase = !!o.ignoreCase;
+    var notFoundLabel = o.notFound !== undefined ? String(o.notFound) : '#N/A';
+
+    var rawLinesA = String(textA || '').replace(/\r\n?/g, '\n').split('\n');
+    var rawLinesB = String(textB || '').replace(/\r\n?/g, '\n').split('\n');
+    var rowsA = [];
+    var rowsB = [];
+    var i;
+    for (i = 0; i < rawLinesA.length; i++) {
+      if (rawLinesA[i].trim() !== '') rowsA.push(rawLinesA[i]);
+    }
+    for (i = 0; i < rawLinesB.length; i++) {
+      if (rawLinesB[i].trim() !== '') rowsB.push(rawLinesB[i]);
+    }
+
+    var mapB = {};
+    for (i = 0; i < rowsB.length; i++) {
+      var kB = extractRowKey(rowsB[i], colB, sep, trimOn, ignoreCase, ops);
+      if (!Object.prototype.hasOwnProperty.call(mapB, kB)) {
+        mapB[kB] = rowsB[i];
+      }
+    }
+
+    var mapA = {};
+    for (i = 0; i < rowsA.length; i++) {
+      var kA = extractRowKey(rowsA[i], colA, sep, trimOn, ignoreCase, ops);
+      if (!Object.prototype.hasOwnProperty.call(mapA, kA)) {
+        mapA[kA] = rowsA[i];
+      }
+    }
+
+    var onlyACount = 0;
+    var commonCount = 0;
+    var onlyBCount = 0;
+    for (i = 0; i < rowsA.length; i++) {
+      var ka = extractRowKey(rowsA[i], colA, sep, trimOn, ignoreCase, ops);
+      if (Object.prototype.hasOwnProperty.call(mapB, ka)) commonCount += 1;
+      else onlyACount += 1;
+    }
+    for (i = 0; i < rowsB.length; i++) {
+      var kb = extractRowKey(rowsB[i], colB, sep, trimOn, ignoreCase, ops);
+      if (!Object.prototype.hasOwnProperty.call(mapA, kb)) onlyBCount += 1;
+    }
+
+    var out = [];
+    var seen = {};
+    var joinSep = sep === 'tab' ? '\t' : (sep === 'space' ? ' ' : (sep === 'auto' ? ';' : sep));
+
+    if (mode === 'only-a') {
+      for (i = 0; i < rowsA.length; i++) {
+        var k1 = extractRowKey(rowsA[i], colA, sep, trimOn, ignoreCase, ops);
+        if (!Object.prototype.hasOwnProperty.call(mapB, k1)) {
+          out.push(trimOn && colA === 0 ? rowsA[i].trim() : rowsA[i]);
+        }
+      }
+    } else if (mode === 'only-b') {
+      for (i = 0; i < rowsB.length; i++) {
+        var k2 = extractRowKey(rowsB[i], colB, sep, trimOn, ignoreCase, ops);
+        if (!Object.prototype.hasOwnProperty.call(mapA, k2)) {
+          out.push(trimOn && colB === 0 ? rowsB[i].trim() : rowsB[i]);
+        }
+      }
+    } else if (mode === 'common') {
+      for (i = 0; i < rowsA.length; i++) {
+        var k3 = extractRowKey(rowsA[i], colA, sep, trimOn, ignoreCase, ops);
+        if (Object.prototype.hasOwnProperty.call(mapB, k3) && !seen[k3]) {
+          seen[k3] = true;
+          out.push(trimOn && colA === 0 ? rowsA[i].trim() : rowsA[i]);
+        }
+      }
+    } else if (mode === 'union') {
+      for (i = 0; i < rowsA.length; i++) {
+        var k4 = extractRowKey(rowsA[i], colA, sep, trimOn, ignoreCase, ops);
+        if (!seen[k4]) {
+          seen[k4] = true;
+          out.push(trimOn && colA === 0 ? rowsA[i].trim() : rowsA[i]);
+        }
+      }
+      for (i = 0; i < rowsB.length; i++) {
+        var k5 = extractRowKey(rowsB[i], colB, sep, trimOn, ignoreCase, ops);
+        if (!seen[k5]) {
+          seen[k5] = true;
+          out.push(trimOn && colB === 0 ? rowsB[i].trim() : rowsB[i]);
+        }
+      }
+    } else if (mode === 'lookup') {
+      for (i = 0; i < rowsA.length; i++) {
+        var rowA = trimOn ? rowsA[i].trim() : rowsA[i];
+        var kL = extractRowKey(rowsA[i], colA, sep, trimOn, ignoreCase, ops);
+        if (Object.prototype.hasOwnProperty.call(mapB, kL)) {
+          var matchedB = mapB[kL];
+          var extra = '';
+          if (colB > 0) {
+            var bCols = ops && ops.splitTemplateRow
+              ? ops.splitTemplateRow(matchedB, sep)
+              : matchedB.split(joinSep);
+            var restCols = [];
+            for (var c = 0; c < bCols.length; c++) {
+              if (c !== colB - 1) restCols.push(String(bCols[c]).trim());
+            }
+            extra = restCols.length > 0 ? restCols.join(joinSep) : 'OK';
+          } else {
+            extra = 'OK';
+          }
+          out.push(rowA + joinSep + extra);
+        } else {
+          out.push(rowA + joinSep + notFoundLabel);
+        }
+      }
+    }
+
+    return {
+      text: out.join('\n'),
+      countA: rowsA.length,
+      countB: rowsB.length,
+      onlyACount: onlyACount,
+      onlyBCount: onlyBCount,
+      commonCount: commonCount,
+      outCount: out.length
+    };
+  }
+
+  var _cmpState = {
+    noteBId: '',
+    mode: 'only-a',
+    colA: 0,
+    colB: 0,
+    sep: 'auto',
+    ignoreCase: false,
+    trim: true
+  };
+
+  function openListComparePanel(ctx) {
+    var paramBar = ctx.paramBar;
+    var paramBody = ctx.paramBody;
+    if (!paramBar || !paramBody) return;
+
+    paramBar.classList.add('is-stacked', 'is-recipe-panel');
+    paramBar.hidden = false;
+
+    function getOtherNotes() {
+      var all = ctx.getNotes ? ctx.getNotes() : [];
+      var actId = ctx.getActiveNoteId ? ctx.getActiveNoteId() : '';
+      return all.filter(function (n) { return n && n.id !== actId; });
+    }
+
+    function getSelectedNoteB(others) {
+      for (var i = 0; i < others.length; i++) {
+        if (others[i].id === _cmpState.noteBId) return others[i];
+      }
+      if (others.length > 0) {
+        _cmpState.noteBId = others[0].id;
+        return others[0];
+      }
+      _cmpState.noteBId = '';
+      return null;
+    }
+
+    function updatePreview() {
+      var target = ctx.getTargetSlice();
+      var others = getOtherNotes();
+      var noteB = getSelectedNoteB(others);
+      var res = compareLists(target.text, noteB ? noteB.content : '', _cmpState);
+
+      var statsEl = paramBody.querySelector('.sp-cmp-stats');
+      if (statsEl) {
+        statsEl.textContent =
+          'A: ' + res.countA + ' · B: ' + res.countB +
+          ' · Solo A: ' + res.onlyACount +
+          ' · Comunes: ' + res.commonCount +
+          ' · Solo B: ' + res.onlyBCount;
+      }
+      var metaEl = paramBody.querySelector('.sp-rcp-preview-meta');
+      if (metaEl) {
+        metaEl.textContent = res.outCount + (res.outCount === 1 ? ' línea' : ' líneas');
+      }
+      var codeEl = paramBody.querySelector('.sp-rcp-preview-code');
+      if (codeEl) {
+        var lines = res.text ? res.text.split('\n') : [];
+        var head = lines.slice(0, 12).join('\n');
+        if (lines.length > 12) head += '\n… (+' + (lines.length - 12) + ' líneas más)';
+        codeEl.textContent = head || (noteB ? '(sin resultados)' : '(crea una segunda nota en el Editor con la lista B)');
+      }
+      return res;
+    }
+
+    function render() {
+      var esc = MMF.escapeHtml;
+      var others = getOtherNotes();
+      var noteB = getSelectedNoteB(others);
+      var noteOpts = others.length === 0
+        ? '<option value="">(Sin otra nota — pulsa + arriba)</option>'
+        : others.map(function (n) {
+            return '<option value="' + esc(n.id) + '"' + (noteB && n.id === noteB.id ? ' selected' : '') + '>' + esc(n.title) + '</option>';
+          }).join('');
+
+      var m = _cmpState.mode;
+      var sep = _cmpState.sep;
+      paramBody.innerHTML =
+        '<div class="sp-param-row sp-rcp-head">' +
+          '<span class="sp-param-title">Comparar listas (BUSCARV)</span>' +
+          '<span class="sp-rcp-sep">vs Nota B:</span>' +
+          '<select class="select select-sm sp-rcp-rec-sel" data-cmp-field="noteBId">' + noteOpts + '</select>' +
+          '<div class="sp-param-actions">' +
+            '<button type="button" class="btn btn-xs js-cmp-copy">Copiar</button>' +
+            (ctx.openInNewNote ? '<button type="button" class="btn btn-xs js-cmp-new-note" title="Abrir resultado en una nota nueva sin modificar esta">En nota nueva</button>' : '') +
+            '<button type="button" class="btn btn-xs btn-primary js-cmp-apply">Aplicar</button>' +
+            '<button type="button" class="btn btn-xs js-cmp-close">Cerrar</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="sp-rcp-workspace">' +
+          '<div class="sp-rcp-left">' +
+            '<div class="sp-rcp-step">' +
+              '<span class="sp-rcp-badge">Operación</span>' +
+              '<div class="sp-rcp-fields">' +
+                '<select class="select select-sm sp-rcp-sel" data-cmp-field="mode">' +
+                  '<option value="only-a"' + (m === 'only-a' ? ' selected' : '') + '>Solo en A (faltan en B · A − B)</option>' +
+                  '<option value="only-b"' + (m === 'only-b' ? ' selected' : '') + '>Solo en B (faltan en A · B − A)</option>' +
+                  '<option value="common"' + (m === 'common' ? ' selected' : '') + '>Comunes en ambas (A ∩ B)</option>' +
+                  '<option value="union"' + (m === 'union' ? ' selected' : '') + '>Unión sin duplicados (A ∪ B)</option>' +
+                  '<option value="lookup"' + (m === 'lookup' ? ' selected' : '') + '>Cruzar A + B (BUSCARV · añade datos o #N/A)</option>' +
+                '</select>' +
+              '</div>' +
+            '</div>' +
+            '<div class="sp-rcp-step">' +
+              '<span class="sp-rcp-badge">Clave</span>' +
+              '<div class="sp-rcp-fields">' +
+                '<span class="sp-rcp-sep">Col A (0=lín.)</span>' +
+                '<input type="number" min="0" max="99" class="input input-sm sp-rcp-inp is-xs" data-cmp-field="colA" value="' + esc(String(_cmpState.colA)) + '">' +
+                '<span class="sp-rcp-sep">Col B</span>' +
+                '<input type="number" min="0" max="99" class="input input-sm sp-rcp-inp is-xs" data-cmp-field="colB" value="' + esc(String(_cmpState.colB)) + '">' +
+                '<span class="sp-rcp-sep">Sep.</span>' +
+                '<select class="select select-sm sp-rcp-sel" data-cmp-field="sep">' +
+                  '<option value="auto"' + (sep === 'auto' ? ' selected' : '') + '>Auto</option>' +
+                  '<option value=";"' + (sep === ';' ? ' selected' : '') + '>;</option>' +
+                  '<option value=","' + (sep === ',' ? ' selected' : '') + '>,</option>' +
+                  '<option value="|"' + (sep === '|' ? ' selected' : '') + '>|</option>' +
+                  '<option value="tab"' + (sep === 'tab' ? ' selected' : '') + '>Tab</option>' +
+                  '<option value="space"' + (sep === 'space' ? ' selected' : '') + '>Espacios</option>' +
+                '</select>' +
+                '<label class="sp-rcp-chk"><input type="checkbox" data-cmp-field="trim"' + (_cmpState.trim ? ' checked' : '') + '>Trim</label>' +
+                '<label class="sp-rcp-chk"><input type="checkbox" data-cmp-field="ignoreCase"' + (_cmpState.ignoreCase ? ' checked' : '') + '>Ignorar Aa</label>' +
+              '</div>' +
+            '</div>' +
+            '<div class="sp-cmp-stats"></div>' +
+          '</div>' +
+          '<div class="sp-rcp-preview">' +
+            '<div class="sp-rcp-preview-bar"><span class="sp-rcp-preview-title">Resultado</span><span class="sp-rcp-preview-meta"></span></div>' +
+            '<pre class="sp-rcp-preview-code"></pre>' +
+          '</div>' +
+        '</div>';
+
+      updatePreview();
+    }
+
+    paramBody.oninput = function (ev) {
+      var f = ev.target && ev.target.getAttribute('data-cmp-field');
+      if (!f || ev.target.type === 'checkbox') return;
+      _cmpState[f] = ev.target.type === 'number' ? Math.max(0, parseInt(ev.target.value, 10) || 0) : ev.target.value;
+      updatePreview();
+    };
+
+    paramBody.onchange = function (ev) {
+      var f = ev.target && ev.target.getAttribute('data-cmp-field');
+      if (!f) return;
+      if (ev.target.type === 'checkbox') {
+        _cmpState[f] = !!ev.target.checked;
+      } else {
+        _cmpState[f] = ev.target.type === 'number' ? Math.max(0, parseInt(ev.target.value, 10) || 0) : ev.target.value;
+      }
+      updatePreview();
+    };
+
+    paramBody.onclick = function (ev) {
+      if (ev.target.closest('.js-cmp-copy')) {
+        var rc = updatePreview();
+        ctx.copyText(rc.text, 'Resultado copiado (' + rc.outCount + ' lín.)');
+        return;
+      }
+      if (ev.target.closest('.js-cmp-new-note')) {
+        var rn = updatePreview();
+        if (!rn.text) { ctx.toast('No hay resultados para abrir en nota nueva'); return; }
+        var labels = { 'only-a': 'Solo A', 'only-b': 'Solo B', common: 'Comunes', union: 'Unión', lookup: 'BUSCARV' };
+        ctx.openInNewNote(labels[_cmpState.mode] || 'Comparación', rn.text);
+        ctx.close();
+        return;
+      }
+      if (ev.target.closest('.js-cmp-apply')) {
+        var target = ctx.getTargetSlice();
+        var ra = updatePreview();
+        ctx.applyResult(ra.text, 'Comparación aplicada (' + ra.outCount + ' lín.)', target.isSelection);
+        ctx.close();
+        return;
+      }
+      if (ev.target.closest('.js-cmp-close')) {
+        ctx.close();
+      }
+    };
+
+    render();
+  }
+
   MMF.scratchpadRecipes = {
     STORAGE_KEY: STORAGE_KEY,
     BUILTIN_RECIPES: BUILTIN_RECIPES,
     createDefaultStep: createDefaultStep,
     runPipeline: runPipeline,
+    compareLists: compareLists,
     sanitizeRecipesList: sanitizeRecipesList,
     loadSavedRecipes: loadSavedRecipes,
     saveUserRecipes: saveUserRecipes,
-    openPanel: openPanel
+    openPanel: openPanel,
+    openListComparePanel: openListComparePanel
   };
 })(window);

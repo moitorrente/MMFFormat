@@ -2128,8 +2128,10 @@
     function closeParamBar() {
       if (paramBar) {
         paramBar.hidden = true;
-        paramBar.classList.remove('is-stacked', 'is-recipe-panel');
+        paramBar.classList.remove('is-stacked', 'is-recipe-panel', 'is-recipe-mode', 'is-compare-mode');
       }
+      var rcpBtn = document.getElementById('btn-sp-recipes');
+      if (rcpBtn) rcpBtn.classList.remove('is-active');
       if (paramBody) {
         paramBody.oninput = null;
         paramBody.onchange = null;
@@ -2698,13 +2700,59 @@
       else if (op === 'number') applyTextUpdate(numberLines(t.text), 'Líneas numeradas', t.isSelection);
       else if (op === 'sql-in') applyTextUpdate(joinLines(t.text, ', ', 'sql-in'), 'Convertido a lista SQL IN', t.isSelection);
       else if (op === 'recipe' && MMF.scratchpadRecipes && MMF.scratchpadRecipes.openPanel) {
+        if (paramBar && !paramBar.hidden && paramBar.classList.contains('is-recipe-mode')) {
+          closeParamBar();
+          return;
+        }
         closeSpDropdowns();
         closeCtxMenu();
         closeParamBar();
+        if (paramBar) paramBar.classList.add('is-recipe-mode');
+        var rcpToggleBtn = document.getElementById('btn-sp-recipes');
+        if (rcpToggleBtn) rcpToggleBtn.classList.add('is-active');
         MMF.scratchpadRecipes.openPanel({
           paramBar: paramBar,
           paramBody: paramBody,
           getTargetSlice: function () { return getTargetSlice(true); },
+          applyResult: applyTextUpdate,
+          copyText: function (txt, msg) {
+            if (!txt) { toast('No hay salida para copiar'); return; }
+            MMF.copyToClipboard(txt).then(function () { toast(msg || 'Copiado'); });
+          },
+          toast: toast,
+          close: closeParamBar
+        });
+      }
+      else if (op === 'compare-lists' && MMF.scratchpadRecipes && MMF.scratchpadRecipes.openListComparePanel) {
+        if (paramBar && !paramBar.hidden && paramBar.classList.contains('is-compare-mode')) {
+          closeParamBar();
+          return;
+        }
+        closeSpDropdowns();
+        closeCtxMenu();
+        closeParamBar();
+        if (paramBar) paramBar.classList.add('is-compare-mode');
+        MMF.scratchpadRecipes.openListComparePanel({
+          paramBar: paramBar,
+          paramBody: paramBody,
+          getTargetSlice: function () { return getTargetSlice(true); },
+          getNotes: function () { return _state.notes; },
+          getActiveNoteId: function () { return _state.activeId; },
+          openInNewNote: function (title, content) {
+            if (_state.notes.length >= MAX_NOTES) {
+              toast('Límite de ' + MAX_NOTES + ' notas alcanzado; usa Aplicar o Copiar.');
+              return;
+            }
+            var newId = 'sp_' + (_noteSeq++);
+            var cleanTitle = String(title || 'Resultado').slice(0, 32);
+            var newLang = (getSpPrefs().scratchpadDefaultLang) || 'auto';
+            _state.notes.push({ id: newId, title: cleanTitle, content: String(content || ''), lang: newLang });
+            _state.activeId = newId;
+            renderTabs();
+            syncEditorFromActiveNote();
+            saveState(_state);
+            toast('Resultado abierto en «' + cleanTitle + '»');
+          },
           applyResult: applyTextUpdate,
           copyText: function (txt, msg) {
             if (!txt) { toast('No hay salida para copiar'); return; }
@@ -3885,6 +3933,7 @@
       { op: 'sql-in', title: 'Convertir a lista SQL IN', kw: 'sql in comillas lista' },
       { op: 'template', title: 'Generar desde plantilla ({{1}}, {{2}}…)', kw: 'plantilla template csv sql update insert jcl json columnas' },
       { op: 'recipe', title: 'Receta por pasos (filtrar, extraer, ordenar…)', kw: 'receta pipeline pasos script dsl filtrar extraer reemplazar ordenar plantilla unir' },
+      { op: 'compare-lists', title: 'Comparar listas entre notas (BUSCARV: faltantes, comunes, cruce)', kw: 'buscarv vlookup comparar listas notas faltantes comunes diferencia interseccion union cruzar' },
       { op: 'split', title: 'Dividir en líneas por separador…', kw: 'dividir split' },
       { op: 'upper', title: 'Convertir a MAYÚSCULAS', kw: 'mayusculas upper case' },
       { op: 'lower', title: 'Convertir a minúsculas', kw: 'minusculas lower case' },

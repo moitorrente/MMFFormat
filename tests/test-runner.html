@@ -2534,6 +2534,26 @@
         }
       });
 
+      test('Scratchpad Comparar listas (BUSCARV): solo A, solo B, comunes, union y cruce por columna', function () {
+        var listA = '101;Ana\n102;Luis\n103;Marta';
+        var listB = '101;ACTIVO\n103;BAJA\n104;NUEVO';
+
+        var onlyA = MMF.scratchpadRecipes.compareLists(listA, listB, { mode: 'only-a', colA: 1, colB: 1, sep: ';' });
+        assertEq(onlyA.text, '102;Luis');
+        assertEq(onlyA.onlyACount, 1);
+        assertEq(onlyA.commonCount, 2);
+        assertEq(onlyA.onlyBCount, 1);
+
+        var onlyB = MMF.scratchpadRecipes.compareLists(listA, listB, { mode: 'only-b', colA: 1, colB: 1, sep: ';' });
+        assertEq(onlyB.text, '104;NUEVO');
+
+        var common = MMF.scratchpadRecipes.compareLists(listA, listB, { mode: 'common', colA: 1, colB: 1, sep: ';' });
+        assertEq(common.text, '101;Ana\n103;Marta');
+
+        var lookup = MMF.scratchpadRecipes.compareLists(listA, listB, { mode: 'lookup', colA: 1, colB: 1, sep: ';' });
+        assertEq(lookup.text, '101;Ana;ACTIVO\n102;Luis;#N/A\n103;Marta;BAJA');
+      });
+
       test('Scratchpad Recetas: extraccion entre delimitadores, paso desactivado y regex invalida', function () {
         var sample = 'user=ana, role=admin\nuser=luis, role=ops\nsin_usuario';
         var res = MMF.scratchpadRecipes.runPipeline(sample, [
