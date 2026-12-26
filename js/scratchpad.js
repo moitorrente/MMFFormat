@@ -1494,7 +1494,8 @@
       modal.classList.toggle('is-fullscreen-host', isFullscreen);
       if (fsBtn && MMF.icons) {
         fsBtn.innerHTML = isFullscreen ? MMF.icons.minimize : MMF.icons.maximize;
-        fsBtn.title = isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa';
+        fsBtn.classList.toggle('is-active', isFullscreen);
+        fsBtn.title = isFullscreen ? 'Salir de pantalla completa (Alt+Enter)' : 'Pantalla completa (Alt+Enter)';
       }
       setTimeout(syncHighlightBox, 30);
     }
@@ -2127,7 +2128,7 @@
     function closeParamBar() {
       if (paramBar) {
         paramBar.hidden = true;
-        paramBar.classList.remove('is-stacked');
+        paramBar.classList.remove('is-stacked', 'is-recipe-panel');
       }
       if (paramBody) {
         paramBody.oninput = null;
@@ -3625,6 +3626,12 @@
 
     /* Modal-level Editor shortcuts */
     modal.addEventListener('keydown', function (e) {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === 'Enter') {
+        e.preventDefault();
+        userToggledFullscreen = true;
+        applyWideMode(!isFullscreen);
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'S')) {
         e.preventDefault();
         downloadActiveNote();

@@ -560,7 +560,7 @@
     if (!paramBar || !paramBody) return;
 
     _saveInlineOpen = false;
-    paramBar.classList.add('is-stacked');
+    paramBar.classList.add('is-stacked', 'is-recipe-panel');
     paramBar.hidden = false;
 
     function allRecipes() {
