@@ -2353,8 +2353,8 @@ mark.mmf-mark.is-mark-active,
 }
 
 .diff-input-card textarea {
-  height: 110px;
-  padding: 8px 10px;
+  height: 86px;
+  padding: 7px 10px;
   border: none;
   outline: none;
   background: transparent;
@@ -2432,8 +2432,8 @@ mark.mmf-mark.is-mark-active,
 }
 
 .diff-minimap {
-  width: 12px;
-  flex: 0 0 12px;
+  width: 16px;
+  flex: 0 0 16px;
   position: relative;
   background: var(--bg-header);
   border: 1px solid var(--border);
@@ -2446,9 +2446,9 @@ mark.mmf-mark.is-mark-active,
   position: absolute;
   left: 1px;
   right: 1px;
-  min-height: 3px;
+  min-height: 4px;
   border-radius: 2px;
-  opacity: 0.9;
+  opacity: 0.95;
 }
 
 .diff-minimap-tick:hover {
@@ -2466,37 +2466,47 @@ mark.mmf-mark.is-mark-active,
   border-collapse: collapse;
   table-layout: fixed;
   font-family: var(--font-mono);
-  font-size: 11.5px;
-  line-height: 1.5;
+  font-size: 12.5px;
+  line-height: 1.55;
 }
 
 .diff-table thead th {
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 5px 8px;
+  padding: 6px 8px;
   background: var(--bg-header);
   border-bottom: 1px solid var(--border);
   border-right: 1px solid var(--border);
   text-align: left;
   font-family: var(--font-ui);
-  font-size: 11px;
+  font-size: 11.5px;
+  font-weight: 600;
   color: var(--text-muted);
 }
 
+.diff-table thead th.diff-th-a {
+  box-shadow: inset 0 -2px 0 rgba(239, 68, 68, 0.55);
+}
+
+.diff-table thead th.diff-th-b {
+  box-shadow: inset 0 -2px 0 rgba(34, 197, 94, 0.55);
+}
+
 .diff-ln {
-  width: 38px;
-  padding: 2px 6px;
+  width: 40px;
+  padding: 3px 6px;
   text-align: right;
   color: var(--text-dim);
   background: var(--gutter-bg);
   border-right: 1px solid var(--border);
   user-select: none;
+  font-size: 11px;
 }
 
 .diff-sym {
-  width: 22px;
-  padding: 2px 4px;
+  width: 24px;
+  padding: 3px 4px;
   text-align: center;
   font-weight: 700;
   user-select: none;
@@ -2504,7 +2514,7 @@ mark.mmf-mark.is-mark-active,
 }
 
 .diff-code {
-  padding: 2px 8px;
+  padding: 3px 9px;
   white-space: pre-wrap;
   word-break: break-word;
   border-right: 1px solid var(--border);
@@ -2524,38 +2534,138 @@ mark.mmf-mark.is-mark-active,
   border-right: none;
 }
 
+/* De-emphasize unchanged lines so changes pop immediately */
+.diff-equal .diff-code,
+.diff-equal .diff-field-key-cell {
+  opacity: 0.72;
+}
+
+.diff-equal:hover .diff-code,
+.diff-equal:hover .diff-field-key-cell {
+  opacity: 1;
+}
+
+/* Unified view highlights */
 .diff-unified-mod-rem .diff-code {
-  background: rgba(239, 68, 68, 0.10);
+  background: rgba(239, 68, 68, 0.17);
+  border-left: 3px solid var(--err);
+  color: var(--text-main);
+}
+
+.diff-unified-mod-rem .diff-ln {
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--err);
 }
 
 .diff-unified-mod-add .diff-code {
-  background: rgba(34, 197, 94, 0.10);
+  background: rgba(34, 197, 94, 0.17);
+  border-left: 3px solid var(--ok);
+  color: var(--text-main);
 }
 
-.diff-added .diff-right,
-.diff-added .diff-sym { background: rgba(34, 197, 94, 0.12); color: var(--ok); }
-.diff-added .diff-right { color: var(--text-main); }
-.diff-removed .diff-left,
-.diff-removed .diff-sym { background: rgba(239, 68, 68, 0.12); color: var(--err); }
-.diff-removed .diff-left { color: var(--text-main); }
+.diff-unified-mod-add .diff-ln {
+  background: rgba(34, 197, 94, 0.14);
+  color: var(--ok);
+}
+
+/* Side-by-side & Field view highlights */
+.diff-added .diff-right {
+  background: rgba(34, 197, 94, 0.18);
+  border-left: 3px solid var(--ok);
+  color: var(--text-main);
+}
+.diff-added .diff-sym {
+  background: rgba(34, 197, 94, 0.24);
+  color: var(--ok);
+}
+.diff-added .diff-ln:nth-of-type(4) {
+  background: rgba(34, 197, 94, 0.14);
+  color: var(--ok);
+}
+
+.diff-removed .diff-left {
+  background: rgba(239, 68, 68, 0.18);
+  border-left: 3px solid var(--err);
+  color: var(--text-main);
+}
+.diff-removed .diff-sym {
+  background: rgba(239, 68, 68, 0.24);
+  color: var(--err);
+}
+.diff-removed .diff-ln:first-of-type {
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--err);
+}
+
 .diff-added .diff-left,
 .diff-removed .diff-right {
   background: repeating-linear-gradient(
     -45deg,
     transparent,
     transparent 5px,
-    rgba(148, 163, 184, 0.06) 5px,
-    rgba(148, 163, 184, 0.06) 10px
+    rgba(148, 163, 184, 0.08) 5px,
+    rgba(148, 163, 184, 0.08) 10px
   );
 }
-.diff-modified .diff-left,
-.diff-modified .diff-right { background: rgba(245, 158, 11, 0.085); }
-.diff-modified .diff-sym { background: rgba(245, 158, 11, 0.14); color: var(--warn); }
-.diff-tok-rem { background: rgba(239, 68, 68, 0.34); border-radius: 2px; }
-.diff-tok-add { background: rgba(34, 197, 94, 0.34); border-radius: 2px; }
 
+/* Modified rows: red-tinted old (left) vs green-tinted new (right) for instant scanning */
+.diff-modified .diff-left {
+  background: rgba(239, 68, 68, 0.14);
+  border-left: 3px solid rgba(239, 68, 68, 0.85);
+}
+.diff-modified .diff-right {
+  background: rgba(34, 197, 94, 0.14);
+  border-left: 3px solid rgba(34, 197, 94, 0.85);
+}
+.diff-modified .diff-sym {
+  background: rgba(245, 158, 11, 0.24);
+  color: var(--warn);
+}
+.diff-modified .diff-ln:first-of-type {
+  background: rgba(239, 68, 68, 0.10);
+  color: var(--err);
+}
+.diff-modified .diff-ln:nth-of-type(4) {
+  background: rgba(34, 197, 94, 0.10);
+  color: var(--ok);
+}
+
+/* High-contrast inline changed tokens */
+.diff-tok-rem {
+  background: rgba(239, 68, 68, 0.42);
+  box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.65);
+  border-radius: 3px;
+  padding: 0 2px;
+  font-weight: 600;
+  color: #fff;
+}
+.diff-tok-add {
+  background: rgba(34, 197, 94, 0.38);
+  box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.65);
+  border-radius: 3px;
+  padding: 0 2px;
+  font-weight: 600;
+  color: #fff;
+}
+
+[data-theme="light"] .diff-tok-rem {
+  background: rgba(239, 68, 68, 0.28);
+  box-shadow: 0 0 0 1px rgba(220, 38, 38, 0.55);
+  color: #7f1d1d;
+}
+[data-theme="light"] .diff-tok-add {
+  background: rgba(34, 197, 94, 0.28);
+  box-shadow: 0 0 0 1px rgba(22, 163, 74, 0.55);
+  color: #14532d;
+}
+
+/* Active navigated change (F7 / arrows) */
 .diff-row.is-diff-focused td {
-  box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent);
+  box-shadow: inset 0 2px 0 var(--accent-bright), inset 0 -2px 0 var(--accent-bright);
+}
+.diff-row.is-diff-focused .diff-sym {
+  background: var(--accent);
+  color: #fff;
 }
 
 .diff-skip-row {

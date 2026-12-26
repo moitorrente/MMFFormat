@@ -668,7 +668,7 @@
           renderTruncBanner(res.truncated) +
           ignoredBarHtml +
           '<table class="diff-table">' +
-          '<thead><tr><th style="width:38px;">A</th><th style="width:calc(50% - 49px);">Traza A · ' + MMF.escapeHtml(_labelA) + '</th><th style="width:22px;"></th><th style="width:38px;">B</th><th style="width:calc(50% - 49px);">Traza B · ' + MMF.escapeHtml(_labelB) + '</th></tr></thead>' +
+          '<thead><tr><th class="diff-th-a" style="width:40px;">A</th><th class="diff-th-a" style="width:calc(50% - 52px);">Traza A · ' + MMF.escapeHtml(_labelA) + '</th><th style="width:24px;"></th><th class="diff-th-b" style="width:40px;">B</th><th class="diff-th-b" style="width:calc(50% - 52px);">Traza B · ' + MMF.escapeHtml(_labelB) + '</th></tr></thead>' +
           '<tbody>' + bodyHtml + '</tbody>' +
           '</table>';
 
@@ -872,7 +872,7 @@
           ignoredBarHtml +
           originBarHtml +
           '<table class="diff-table diff-field-table">' +
-          '<thead><tr><th style="width:26px;"></th><th style="width:28%;">Campo / Ruta</th><th style="width:calc(36% - 13px);">Valor A · ' + MMF.escapeHtml(_labelA) + '</th><th style="width:calc(36% - 13px);">Valor B · ' + MMF.escapeHtml(_labelB) + '</th></tr></thead>' +
+          '<thead><tr><th style="width:28px;"></th><th style="width:28%;">Campo / Ruta</th><th class="diff-th-a" style="width:calc(36% - 14px);">Valor A · ' + MMF.escapeHtml(_labelA) + '</th><th class="diff-th-b" style="width:calc(36% - 14px);">Valor B · ' + MMF.escapeHtml(_labelB) + '</th></tr></thead>' +
           '<tbody>' + bodyHtml + '</tbody>' +
           '</table>';
 
@@ -1072,12 +1072,21 @@
       }
 
       if (fullscreenBtn && modalCard) {
-        fullscreenBtn.addEventListener('click', function () {
+        var toggleDiffFullscreen = function () {
           _isFullscreen = !_isFullscreen;
           modalCard.classList.toggle('is-fullscreen', _isFullscreen);
           modal.classList.toggle('is-fullscreen-host', _isFullscreen);
           fullscreenBtn.innerHTML = _isFullscreen ? MMF.icons.minimize : MMF.icons.maximize;
-          fullscreenBtn.title = _isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa';
+          fullscreenBtn.classList.toggle('is-active', _isFullscreen);
+          fullscreenBtn.title = _isFullscreen ? 'Salir de pantalla completa (Alt+Enter)' : 'Pantalla completa (Alt+Enter)';
+        };
+        fullscreenBtn.title = 'Pantalla completa (Alt+Enter)';
+        fullscreenBtn.addEventListener('click', toggleDiffFullscreen);
+        modal.addEventListener('keydown', function (e) {
+          if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === 'Enter') {
+            e.preventDefault();
+            toggleDiffFullscreen();
+          }
         });
       }
 
