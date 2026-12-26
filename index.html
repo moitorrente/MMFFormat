@@ -389,21 +389,23 @@
             <div class="dropdown-wrap" id="diff-options-dropdown">
               <button type="button" id="btn-diff-options" class="btn btn-sm" aria-haspopup="true" aria-expanded="false" title="Reglas de preparación e ignorado">Reglas <span id="diff-options-badge" class="tab-badge"></span> <span class="dropdown-caret">▾</span></button>
               <div id="diff-options-menu" class="dropdown-menu dropdown-menu-right diff-options-popover diff-options-2col" role="menu">
+                <div class="diff-presets-block">
+                  <div class="dropdown-group-title">Presets rápidos</div>
+                  <div class="diff-presets-row">
+                    <button type="button" class="btn btn-xs js-diff-preset" data-preset="log-noise" title="Ignora fechas, UUIDs, espacios extra y campos de traza">Ruido de log</button>
+                    <button type="button" class="btn btn-xs js-diff-preset" data-preset="json-eq" title="Formatea, ordena claves A-Z y empareja listas por ID">JSON equivalente</button>
+                    <button type="button" class="btn btn-xs js-diff-preset" data-preset="xml-values" title="Formatea e ignora atributos (@) y namespaces (ns:)">Solo valores XML</button>
+                    <button type="button" class="btn btn-xs js-diff-preset" data-preset="text-flex" title="Ignora espacios extra y mayúsculas/minúsculas">Texto flexible</button>
+                    <button type="button" class="btn btn-xs js-diff-preset" data-preset="exact" title="Desactiva todas las reglas de ignorado">Exacto</button>
+                  </div>
+                </div>
+                <div class="dropdown-sep"></div>
                 <div class="diff-options-grid">
                   <div class="diff-options-col">
                     <div class="dropdown-group-title">Preparación</div>
                     <label class="chk-pill"><input type="checkbox" id="diff-opt-format" checked> Formatear antes</label>
                     <label class="chk-pill"><input type="checkbox" id="diff-opt-sort-keys"> Ordenar claves A-Z</label>
-                    <label class="chk-pill" title="En la vista Por campos, empareja elementos de arrays/listas por su id/código aunque cambien de orden"><input type="checkbox" id="diff-opt-smart-match" checked> Emparejar elementos por ID (Por campos)</label>
-                    <div class="dropdown-sep"></div>
-                    <div class="dropdown-group-title">Presets rápidos</div>
-                    <div class="diff-presets-row">
-                      <button type="button" class="btn btn-xs js-diff-preset" data-preset="log-noise" title="Ignora fechas, UUIDs, espacios extra y campos de traza">Ruido de log</button>
-                      <button type="button" class="btn btn-xs js-diff-preset" data-preset="json-eq" title="Formatea, ordena claves A-Z y empareja listas por ID">JSON equivalente</button>
-                      <button type="button" class="btn btn-xs js-diff-preset" data-preset="xml-values" title="Formatea e ignora atributos (@) y namespaces (ns:)">Solo valores XML</button>
-                      <button type="button" class="btn btn-xs js-diff-preset" data-preset="text-flex" title="Ignora espacios extra y mayúsculas/minúsculas">Texto flexible</button>
-                      <button type="button" class="btn btn-xs js-diff-preset" data-preset="exact" title="Desactiva todas las reglas de ignorado">Exacto</button>
-                    </div>
+                    <label class="chk-pill" title="En la vista Por campos, empareja elementos de arrays/listas por su id/código aunque cambien de orden"><input type="checkbox" id="diff-opt-smart-match" checked> Emparejar por ID (Campos)</label>
                   </div>
                   <div class="diff-options-col">
                     <div class="dropdown-group-title">Ignorar ruido</div>
