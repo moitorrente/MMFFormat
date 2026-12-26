@@ -2463,6 +2463,23 @@
         assert(elapsed < 1000, 'no debe tardar mas de 1s (tardo ' + elapsed + 'ms)');
       });
 
+      test('Parser XML inline largo (>4 KB): detecta <msg>...</msg> con 6000 chars', function () {
+        var payload = new Array(6001).join('x');
+        var line = 'INFO resp: <msg>' + payload + '</msg>';
+        var ast = MMF.parseTrace(line);
+        var xmlSegs = ast.segments.filter(function (s) { return s.type === 'xml-block'; });
+        assertEq(xmlSegs.length, 1, 'debe detectar el bloque XML inline de >4 KB');
+        assertEq(xmlSegs[0].rootNodes[0].tag, 'msg');
+        assertEq(xmlSegs[0].rootNodes[0].children[0].text.length, 6000);
+
+        // Y etiquetas repetidas con ">" y texto pero sin cierre siguen siendo O(n)
+        var unclosed = 'INFO ' + new Array(4001).join('<a> text ');
+        var t0 = Date.now();
+        var ast2 = MMF.parseTrace(unclosed);
+        assert(Date.now() - t0 < 1000, 'etiquetas <a> sin cierre no deben bloquear');
+        assertEq(ast2.segments.filter(function (s) { return s.type === 'xml-block'; }).length, 0);
+      });
+
       test('Storage historial: no colisiona dos trazas >120 KB con el mismo prefijo', function () {
         var backup = MMF.storage.getHistory();
         try {

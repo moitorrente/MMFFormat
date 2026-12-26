@@ -619,7 +619,7 @@
       }
 
       // 2. Check XML block start
-      if (firstCh === '<' && looksLikeXmlBlockStart(text.slice(pos, Math.min(len, pos + 4096)))) {
+      if (firstCh === '<' && looksLikeXmlBlockStart(text.slice(pos, Math.min(len, pos + 4096)), text, pos, null)) {
         var xmlEnd = findXmlBlockEnd(text, pos);
         var xmlSlice = text.slice(pos, xmlEnd);
         var parsedXml = MMF.parseXml(xmlSlice, pos, text);
@@ -1137,7 +1137,7 @@
     };
   }
 
-  function looksLikeXmlBlockStart(rest) {
+  function looksLikeXmlBlockStart(rest, fullText, startPos, missingCloseCache) {
     if (/^<\?xml\b/i.test(rest)) return true;
     if (/^<!--[\s\S]*?-->/.test(rest)) return true;
     var m = /^<([A-Za-z_:][A-Za-z0-9_.:-]*)([\s>\/])/.exec(rest);
@@ -1151,6 +1151,15 @@
     if (gt !== -1) {
       var afterGt = rest.slice(gt + 1).trim();
       if (afterGt.charAt(0) === '<') return true;
+      // Handle long plain-text XML elements whose closing tag lies past the 4 KB preview window
+      if (fullText && typeof startPos === 'number' && fullText.length > startPos + rest.length) {
+        if (!missingCloseCache || !missingCloseCache[tag]) {
+          if (fullText.indexOf('</' + tag, startPos + gt + 1) !== -1) {
+            return true;
+          }
+          if (missingCloseCache) missingCloseCache[tag] = true;
+        }
+      }
     }
     return false;
   }
@@ -1242,6 +1251,7 @@
   function findInlineStructuredPayloadStart(lineText) {
     // Look for '={' or ':{' or ' {' mid-line, or inline XML '<tag...' outside quoted KV values like p="<e j=\"...\">"
     var inKvQuote = '';
+    var missingXmlCloseTags = {};
     for (var i = 1; i < lineText.length; i++) {
       var ch = lineText.charAt(i);
       var prev = lineText.charAt(i - 1);
@@ -1270,7 +1280,7 @@
           return i;
         }
       }
-      if (ch === '<' && prev !== '"' && prev !== "'" && looksLikeXmlBlockStart(lineText.slice(i, Math.min(lineText.length, i + 4096)))) {
+      if (ch === '<' && prev !== '"' && prev !== "'" && looksLikeXmlBlockStart(lineText.slice(i, Math.min(lineText.length, i + 4096)), lineText, i, missingXmlCloseTags)) {
         return i;
       }
     }

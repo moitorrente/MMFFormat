@@ -760,7 +760,9 @@
 
       // Flush any pending debounced tab save before leaving/reloading the page
       var flushBeforeLeave = function () {
-        syncActiveTabContent(false);
+        if (_tabsDirty) {
+          syncActiveTabContent(false);
+        }
       };
       window.addEventListener('pagehide', flushBeforeLeave);
       window.addEventListener('beforeunload', flushBeforeLeave);
@@ -1481,7 +1483,7 @@
       var gutter = document.getElementById('input-gutter');
       if (!gutter) return;
       var inputEl = document.getElementById('trace-input');
-      if (_prefs && _prefs.inputWrap && inputEl && MMF.renderWrappedGutter) {
+      if (_prefs && _prefs.inputWrap && inputEl && inputEl.getAttribute('wrap') !== 'off' && MMF.renderWrappedGutter) {
         if (_inputWrapGutterRaf) return;
         var raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16); };
         _inputWrapGutterRaf = raf(function () {
@@ -1501,7 +1503,7 @@
     }
 
     function renderPlainInputGutter(gutter, inputEl, lineCount) {
-      var total = Math.max(1, Math.min(4000, lineCount || 1));
+      var total = Math.max(1, Math.min(20000, lineCount || 1));
       if (total !== _lastInputGutterLines) {
         _lastInputGutterLines = total;
         var nums = new Array(total);
@@ -1599,10 +1601,15 @@
       var el = document.getElementById('input-meta');
       if (!inputEl || !el) return;
       var text = inputEl.value;
-      // Avoid Chromium O(n^2) textarea soft-wrap freeze on huge inputs (>400 KB)
-      if (text.length > 400000 && inputEl.getAttribute('wrap') !== 'off') {
-        inputEl.setAttribute('wrap', 'off');
-        inputEl.classList.remove('is-wrapped');
+      // Avoid Chromium O(n^2) textarea soft-wrap freeze on huge inputs (>400 KB),
+      // and restore the user's wrap preference once the input drops back below the limit.
+      var effectiveWrap = !!(_prefs && _prefs.inputWrap) && text.length <= 400000;
+      var wantWrapAttr = effectiveWrap ? 'soft' : 'off';
+      if (inputEl.getAttribute('wrap') !== wantWrapAttr) {
+        inputEl.setAttribute('wrap', wantWrapAttr);
+        var editorWrapEl = document.getElementById('input-editor-wrap');
+        if (editorWrapEl) editorWrapEl.classList.toggle('is-wrap', effectiveWrap);
+        _lastInputGutterLines = -1;
       }
       var lines = MMF.countLines(text);
       var byteLen = MMF.utf8ByteLength ? MMF.utf8ByteLength(text) : text.length;
@@ -2829,8 +2836,10 @@
 
     var _tabSaveWarned = {};
     var _tabsQuotaWarned = false;
+    var _tabsDirty = false;
 
     function persistTabsNow() {
+      _tabsDirty = false;
       if (MMF.storage.saveTabs) {
         var res = MMF.storage.saveTabs({ tabs: _tabs, activeId: _activeTabId });
         if (res && res.quotaExceeded && !_tabsQuotaWarned) {
@@ -2861,8 +2870,12 @@
       }
       tab.content = nextVal;
       tab.viewFilter = _viewFilter || 'all';
-      if (debounced) persistTabsDebounced();
-      else persistTabsNow();
+      if (debounced) {
+        _tabsDirty = true;
+        persistTabsDebounced();
+      } else {
+        persistTabsNow();
+      }
     }
 
     function renderTabsBar() {
