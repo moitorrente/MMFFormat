@@ -988,15 +988,35 @@
     return ';';
   }
 
-  function extractRowKey(line, colNum, sep, trimOn, ignoreCase, ops) {
-    var raw = String(line || '');
-    var key;
-    if (colNum > 0) {
-      var cols = splitRowCols(raw, sep, ops);
-      key = cols[colNum - 1] !== undefined ? String(cols[colNum - 1]) : '';
-    } else {
-      key = raw;
+  function normalizeKeyCols(colsArr, singleCol) {
+    if (Array.isArray(colsArr) && colsArr.length > 0) {
+      var out = [];
+      for (var i = 0; i < colsArr.length; i++) {
+        var n = Math.max(0, parseInt(colsArr[i], 10) || 0);
+        if (n > 0) out.push(n);
+      }
+      if (out.length > 0) return out;
     }
+    var s = Math.max(0, parseInt(singleCol, 10) || 0);
+    return s > 0 ? [s] : [];
+  }
+
+  function extractRowKey(line, colList, sep, trimOn, ignoreCase, ops) {
+    var raw = String(line || '');
+    var parts;
+    if (colList && colList.length > 0) {
+      var cols = splitRowCols(raw, sep, ops);
+      parts = [];
+      for (var i = 0; i < colList.length; i++) {
+        var idx = colList[i] - 1;
+        var v = cols[idx] !== undefined ? String(cols[idx]) : '';
+        if (trimOn) v = v.trim();
+        if (ignoreCase) v = v.toLowerCase();
+        parts.push(v);
+      }
+      return parts.join('\u0001');
+    }
+    var key = raw;
     if (trimOn) key = key.trim();
     if (ignoreCase) key = key.toLowerCase();
     return key;
@@ -1006,8 +1026,10 @@
     var o = opts || {};
     var ops = MMF.scratchpad && MMF.scratchpad.ops;
     var mode = o.mode || 'only-a';
-    var colA = Math.max(0, parseInt(o.colA, 10) || 0);
-    var colB = Math.max(0, parseInt(o.colB, 10) || 0);
+    var colsA = normalizeKeyCols(o.colsA, o.colA);
+    var colsB = normalizeKeyCols(o.colsB, o.colB);
+    var colA = colsA.length > 0 ? colsA[0] : 0;
+    var colB = colsB.length > 0 ? colsB[0] : 0;
     var returnColB = o.returnColB !== undefined ? String(o.returnColB) : 'rest';
     var sep = o.sep || 'auto';
     var trimOn = o.trim !== false;
@@ -1035,7 +1057,7 @@
 
     var mapB = {};
     for (i = 0; i < rowsB.length; i++) {
-      var kB = extractRowKey(rowsB[i], colB, sep, trimOn, ignoreCase, ops);
+      var kB = extractRowKey(rowsB[i], colsB, sep, trimOn, ignoreCase, ops);
       if (!Object.prototype.hasOwnProperty.call(mapB, kB)) {
         mapB[kB] = rowsB[i];
       }
@@ -1043,7 +1065,7 @@
 
     var mapA = {};
     for (i = 0; i < rowsA.length; i++) {
-      var kA = extractRowKey(rowsA[i], colA, sep, trimOn, ignoreCase, ops);
+      var kA = extractRowKey(rowsA[i], colsA, sep, trimOn, ignoreCase, ops);
       if (!Object.prototype.hasOwnProperty.call(mapA, kA)) {
         mapA[kA] = rowsA[i];
       }
@@ -1055,13 +1077,13 @@
     var unionSeen = {};
     var unionCount = 0;
     for (i = 0; i < rowsA.length; i++) {
-      var ka = extractRowKey(rowsA[i], colA, sep, trimOn, ignoreCase, ops);
+      var ka = extractRowKey(rowsA[i], colsA, sep, trimOn, ignoreCase, ops);
       if (Object.prototype.hasOwnProperty.call(mapB, ka)) commonCount += 1;
       else onlyACount += 1;
       if (!unionSeen[ka]) { unionSeen[ka] = true; unionCount += 1; }
     }
     for (i = 0; i < rowsB.length; i++) {
-      var kb = extractRowKey(rowsB[i], colB, sep, trimOn, ignoreCase, ops);
+      var kb = extractRowKey(rowsB[i], colsB, sep, trimOn, ignoreCase, ops);
       if (!Object.prototype.hasOwnProperty.call(mapA, kb)) onlyBCount += 1;
       if (!unionSeen[kb]) { unionSeen[kb] = true; unionCount += 1; }
     }
@@ -1077,10 +1099,10 @@
       if (!isNaN(numCol) && numCol > 0) {
         return bCols[numCol - 1] !== undefined ? String(bCols[numCol - 1]).trim() : '';
       }
-      if (colB > 0) {
+      if (colsB.length > 0) {
         var restCols = [];
         for (var c = 0; c < bCols.length; c++) {
-          if (c !== colB - 1) restCols.push(String(bCols[c]).trim());
+          if (colsB.indexOf(c + 1) === -1) restCols.push(String(bCols[c]).trim());
         }
         return restCols.length > 0 ? restCols.join(joinSep) : 'OK';
       }
@@ -1090,7 +1112,7 @@
     if (mode === 'only-a') {
       if (headerA) out.push(headerA);
       for (i = 0; i < rowsA.length; i++) {
-        var k1 = extractRowKey(rowsA[i], colA, sep, trimOn, ignoreCase, ops);
+        var k1 = extractRowKey(rowsA[i], colsA, sep, trimOn, ignoreCase, ops);
         if (!Object.prototype.hasOwnProperty.call(mapB, k1)) {
           if (dedupeOut && seen[k1]) continue;
           seen[k1] = true;
@@ -1100,7 +1122,7 @@
     } else if (mode === 'only-b') {
       if (headerB) out.push(headerB);
       for (i = 0; i < rowsB.length; i++) {
-        var k2 = extractRowKey(rowsB[i], colB, sep, trimOn, ignoreCase, ops);
+        var k2 = extractRowKey(rowsB[i], colsB, sep, trimOn, ignoreCase, ops);
         if (!Object.prototype.hasOwnProperty.call(mapA, k2)) {
           if (dedupeOut && seen[k2]) continue;
           seen[k2] = true;
@@ -1110,7 +1132,7 @@
     } else if (mode === 'common') {
       if (headerA) out.push(headerA);
       for (i = 0; i < rowsA.length; i++) {
-        var k3 = extractRowKey(rowsA[i], colA, sep, trimOn, ignoreCase, ops);
+        var k3 = extractRowKey(rowsA[i], colsA, sep, trimOn, ignoreCase, ops);
         if (Object.prototype.hasOwnProperty.call(mapB, k3)) {
           if (dedupeOut && seen[k3]) continue;
           seen[k3] = true;
@@ -1120,14 +1142,14 @@
     } else if (mode === 'union') {
       if (headerA) out.push(headerA);
       for (i = 0; i < rowsA.length; i++) {
-        var k4 = extractRowKey(rowsA[i], colA, sep, trimOn, ignoreCase, ops);
+        var k4 = extractRowKey(rowsA[i], colsA, sep, trimOn, ignoreCase, ops);
         if (!seen[k4]) {
           seen[k4] = true;
           out.push(trimOn && colA === 0 ? rowsA[i].trim() : rowsA[i]);
         }
       }
       for (i = 0; i < rowsB.length; i++) {
-        var k5 = extractRowKey(rowsB[i], colB, sep, trimOn, ignoreCase, ops);
+        var k5 = extractRowKey(rowsB[i], colsB, sep, trimOn, ignoreCase, ops);
         if (!seen[k5]) {
           seen[k5] = true;
           out.push(trimOn && colB === 0 ? rowsB[i].trim() : rowsB[i]);
@@ -1142,7 +1164,7 @@
       }
       for (i = 0; i < rowsA.length; i++) {
         var rowA = trimOn ? rowsA[i].trim() : rowsA[i];
-        var kL = extractRowKey(rowsA[i], colA, sep, trimOn, ignoreCase, ops);
+        var kL = extractRowKey(rowsA[i], colsA, sep, trimOn, ignoreCase, ops);
         if (dedupeOut && seen[kL]) continue;
         seen[kL] = true;
         if (Object.prototype.hasOwnProperty.call(mapB, kL)) {
@@ -1170,8 +1192,7 @@
     manualB: '',
     swapped: false,
     mode: 'only-a',
-    colA: 0,
-    colB: 0,
+    keyPairs: [{ a: 0, b: 0 }],
     returnColB: 'rest',
     sep: 'auto',
     ignoreCase: false,
@@ -1180,6 +1201,28 @@
     dedupe: false,
     notFound: '#N/A'
   };
+
+  function getCmpOpts() {
+    var colsA = [];
+    var colsB = [];
+    for (var i = 0; i < _cmpState.keyPairs.length; i++) {
+      var kp = _cmpState.keyPairs[i];
+      if (kp.a > 0) colsA.push(kp.a);
+      if (kp.b > 0) colsB.push(kp.b);
+    }
+    return {
+      mode: _cmpState.mode,
+      colsA: colsA,
+      colsB: colsB,
+      returnColB: _cmpState.returnColB,
+      sep: _cmpState.sep,
+      ignoreCase: _cmpState.ignoreCase,
+      trim: _cmpState.trim,
+      hasHeader: _cmpState.hasHeader,
+      dedupe: _cmpState.dedupe,
+      notFound: _cmpState.notFound
+    };
+  }
 
   function getSampleCols(text, sep) {
     var ops = MMF.scratchpad && MMF.scratchpad.ops;
@@ -1262,7 +1305,7 @@
 
     function updatePreview() {
       var inp = getInputs();
-      var res = compareLists(inp.textA, inp.textB, _cmpState);
+      var res = compareLists(inp.textA, inp.textB, getCmpOpts());
 
       var tabCounts = {
         'only-a': res.onlyACount,
@@ -1311,11 +1354,41 @@
 
       var colsA = getSampleCols(inp.textA, _cmpState.sep);
       var colsB = getSampleCols(inp.textB, _cmpState.sep);
-      if (_cmpState.colA > colsA.length) _cmpState.colA = 0;
-      if (_cmpState.colB > colsB.length) _cmpState.colB = 0;
+      for (var ki = 0; ki < _cmpState.keyPairs.length; ki++) {
+        if (_cmpState.keyPairs[ki].a > colsA.length) _cmpState.keyPairs[ki].a = 0;
+        if (_cmpState.keyPairs[ki].b > colsB.length) _cmpState.keyPairs[ki].b = 0;
+      }
 
       var sep = _cmpState.sep;
       var isLookup = _cmpState.mode === 'lookup';
+
+      var keyRowsHtml = '';
+      for (var k = 0; k < _cmpState.keyPairs.length; k++) {
+        var kp = _cmpState.keyPairs[k];
+        var isFirst = k === 0;
+        keyRowsHtml +=
+          '<div class="sp-rcp-step" data-key-idx="' + k + '">' +
+            '<span class="sp-rcp-badge">' + (isFirst ? 'Clave' : ('+ Clave ' + (k + 1))) + '</span>' +
+            '<div class="sp-rcp-fields">' +
+              '<span class="sp-rcp-sep">A:</span>' +
+              '<select class="select select-sm sp-rcp-sel" data-cmp-key-side="a">' + buildColOptionsHtml(colsA, kp.a, isFirst ? 'Línea completa' : '— Ninguna —') + '</select>' +
+              '<span class="sp-rcp-sep">B:</span>' +
+              '<select class="select select-sm sp-rcp-sel" data-cmp-key-side="b">' + buildColOptionsHtml(colsB, kp.b, isFirst ? 'Línea completa' : '— Ninguna —') + '</select>' +
+              (isFirst
+                ? '<span class="sp-rcp-sep">Sep.</span>' +
+                  '<select class="select select-sm sp-rcp-sel" data-cmp-field="sep">' +
+                    '<option value="auto"' + (sep === 'auto' ? ' selected' : '') + '>Auto</option>' +
+                    '<option value=";"' + (sep === ';' ? ' selected' : '') + '>;</option>' +
+                    '<option value=","' + (sep === ',' ? ' selected' : '') + '>,</option>' +
+                    '<option value="|"' + (sep === '|' ? ' selected' : '') + '>|</option>' +
+                    '<option value="tab"' + (sep === 'tab' ? ' selected' : '') + '>Tab</option>' +
+                    '<option value="space"' + (sep === 'space' ? ' selected' : '') + '>Espacios</option>' +
+                  '</select>' +
+                  (_cmpState.keyPairs.length < 3 ? '<button type="button" class="btn btn-xs js-cmp-add-key" title="Añadir otra columna para clave compuesta">+ Clave</button>' : '')
+                : '<button type="button" class="btn btn-xs js-cmp-rm-key" title="Quitar esta columna clave">×</button>') +
+            '</div>' +
+          '</div>';
+      }
 
       paramBody.innerHTML =
         '<div class="sp-param-row sp-rcp-head">' +
@@ -1344,24 +1417,7 @@
               '<button type="button" class="sp-cmp-tab js-cmp-mode-tab" data-cmp-mode="lookup">Cruzar A+B <span class="sp-cmp-tab-cnt">0</span></button>' +
               '<button type="button" class="sp-cmp-tab js-cmp-mode-tab" data-cmp-mode="union">Unión <span class="sp-cmp-tab-cnt">0</span></button>' +
             '</div>' +
-            '<div class="sp-rcp-step">' +
-              '<span class="sp-rcp-badge">Clave</span>' +
-              '<div class="sp-rcp-fields">' +
-                '<span class="sp-rcp-sep">A:</span>' +
-                '<select class="select select-sm sp-rcp-sel" data-cmp-field="colA">' + buildColOptionsHtml(colsA, _cmpState.colA, 'Línea completa') + '</select>' +
-                '<span class="sp-rcp-sep">B:</span>' +
-                '<select class="select select-sm sp-rcp-sel" data-cmp-field="colB">' + buildColOptionsHtml(colsB, _cmpState.colB, 'Línea completa') + '</select>' +
-                '<span class="sp-rcp-sep">Sep.</span>' +
-                '<select class="select select-sm sp-rcp-sel" data-cmp-field="sep">' +
-                  '<option value="auto"' + (sep === 'auto' ? ' selected' : '') + '>Auto</option>' +
-                  '<option value=";"' + (sep === ';' ? ' selected' : '') + '>;</option>' +
-                  '<option value=","' + (sep === ',' ? ' selected' : '') + '>,</option>' +
-                  '<option value="|"' + (sep === '|' ? ' selected' : '') + '>|</option>' +
-                  '<option value="tab"' + (sep === 'tab' ? ' selected' : '') + '>Tab</option>' +
-                  '<option value="space"' + (sep === 'space' ? ' selected' : '') + '>Espacios</option>' +
-                '</select>' +
-              '</div>' +
-            '</div>' +
+            keyRowsHtml +
             (isLookup
               ? '<div class="sp-rcp-step">' +
                   '<span class="sp-rcp-badge">Traer de B</span>' +
@@ -1395,8 +1451,11 @@
       _cmpState[f] = ev.target.value;
       if (f === 'manualB') {
         var colsB = getSampleCols(_cmpState.manualB, _cmpState.sep);
-        var selB = paramBody.querySelector('[data-cmp-field="colB"]');
-        if (selB) selB.innerHTML = buildColOptionsHtml(colsB, _cmpState.colB, 'Línea completa');
+        var selBs = paramBody.querySelectorAll('[data-cmp-key-side="b"]');
+        for (var sb = 0; sb < selBs.length; sb++) {
+          var kpVal = _cmpState.keyPairs[sb] ? _cmpState.keyPairs[sb].b : 0;
+          selBs[sb].innerHTML = buildColOptionsHtml(colsB, kpVal, sb === 0 ? 'Línea completa' : '— Ninguna —');
+        }
         var selRet = paramBody.querySelector('[data-cmp-field="returnColB"]');
         if (selRet) selRet.innerHTML = buildReturnColBOptionsHtml(colsB, _cmpState.returnColB);
       }
@@ -1404,23 +1463,46 @@
     };
 
     paramBody.onchange = function (ev) {
+      var keySide = ev.target && ev.target.getAttribute('data-cmp-key-side');
+      if (keySide) {
+        var rowEl = ev.target.closest('[data-key-idx]');
+        var kIdx = rowEl ? parseInt(rowEl.getAttribute('data-key-idx'), 10) : -1;
+        if (!isNaN(kIdx) && _cmpState.keyPairs[kIdx]) {
+          _cmpState.keyPairs[kIdx][keySide] = Math.max(0, parseInt(ev.target.value, 10) || 0);
+          updatePreview();
+        }
+        return;
+      }
       var f = ev.target && ev.target.getAttribute('data-cmp-field');
       if (!f) return;
       if (ev.target.type === 'checkbox') {
         _cmpState[f] = !!ev.target.checked;
         updatePreview();
       } else {
-        if (f === 'colA' || f === 'colB') {
-          _cmpState[f] = Math.max(0, parseInt(ev.target.value, 10) || 0);
-        } else {
-          _cmpState[f] = ev.target.value;
-        }
+        _cmpState[f] = ev.target.value;
         if (f === 'noteBId' || f === 'sep') render();
         else updatePreview();
       }
     };
 
     paramBody.onclick = function (ev) {
+      if (ev.target.closest('.js-cmp-add-key')) {
+        if (_cmpState.keyPairs.length < 3) {
+          var nextIdx = _cmpState.keyPairs.length + 1;
+          _cmpState.keyPairs.push({ a: nextIdx, b: nextIdx });
+          render();
+        }
+        return;
+      }
+      if (ev.target.closest('.js-cmp-rm-key')) {
+        var rmRow = ev.target.closest('[data-key-idx]');
+        var rmIdx = rmRow ? parseInt(rmRow.getAttribute('data-key-idx'), 10) : -1;
+        if (rmIdx > 0 && rmIdx < _cmpState.keyPairs.length) {
+          _cmpState.keyPairs.splice(rmIdx, 1);
+          render();
+        }
+        return;
+      }
       var tabBtn = ev.target.closest('.js-cmp-mode-tab');
       if (tabBtn) {
         var nextMode = tabBtn.getAttribute('data-cmp-mode');

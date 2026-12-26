@@ -2559,6 +2559,14 @@
           { mode: 'lookup', colA: 1, colB: 1, returnColB: '3', sep: ';', hasHeader: true, notFound: 'SIN_ZONA' }
         );
         assertEq(withHdr.text, 'id;nombre;zona\n101;Ana;NORTE\n102;Luis;SIN_ZONA');
+
+        // Clave compuesta por 2 columnas (empresa + id)
+        var multiA = 'ES;101;Ana\nFR;101;Jean\nES;102;Luis';
+        var multiB = 'ES;101;OK\nES;102;KO';
+        var multiOnlyA = MMF.scratchpadRecipes.compareLists(multiA, multiB, { mode: 'only-a', colsA: [1, 2], colsB: [1, 2], sep: ';' });
+        assertEq(multiOnlyA.text, 'FR;101;Jean');
+        var multiLookup = MMF.scratchpadRecipes.compareLists(multiA, multiB, { mode: 'lookup', colsA: [1, 2], colsB: [1, 2], sep: ';' });
+        assertEq(multiLookup.text, 'ES;101;Ana;OK\nFR;101;Jean;#N/A\nES;102;Luis;KO');
       });
 
       test('Scratchpad Recetas: extraccion entre delimitadores, paso desactivado y regex invalida', function () {
