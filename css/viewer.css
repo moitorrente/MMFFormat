@@ -2129,10 +2129,11 @@ mark.mmf-mark.is-mark-active,
 
 .diff-options-popover {
   min-width: 280px;
-  max-height: calc(70vh / var(--ui-scale, 1));
+  max-height: calc(74vh / var(--ui-scale, 1));
   overflow-y: auto;
-  padding: 8px;
-  gap: 5px;
+  overflow-x: hidden;
+  padding: 10px 12px;
+  gap: 8px;
 }
 
 .diff-regex-err {
@@ -2212,6 +2213,14 @@ mark.mmf-mark.is-mark-active,
 .diff-options-popover .chk-pill {
   width: 100%;
   justify-content: flex-start;
+  padding: 5px 8px;
+  gap: 8px;
+  font-size: 11.5px;
+  box-sizing: border-box;
+}
+
+.diff-options-popover .chk-pill input[type="checkbox"] {
+  flex-shrink: 0;
 }
 
 .diff-opt-foot {
@@ -3800,8 +3809,8 @@ mark.mmf-mark.is-mark-active,
   margin-top: auto;
   padding: 8px 10px;
   border-radius: var(--radius-sm);
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
+  border: 1px solid rgba(34, 197, 94, 0.25);
+  background: rgba(34, 197, 94, 0.08);
   font-size: 11px;
   line-height: 1.35;
 }
@@ -3849,6 +3858,7 @@ mark.mmf-mark.is-mark-active,
   display: none;
   flex-direction: column;
   gap: 12px;
+  flex-shrink: 0;
 }
 
 .settings-section.is-active {
@@ -3875,6 +3885,7 @@ mark.mmf-mark.is-mark-active,
 .settings-group {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-header);
@@ -4069,6 +4080,7 @@ mark.mmf-mark.is-mark-active,
 
 /* Live Appearance Preview */
 .settings-preview-card {
+  flex-shrink: 0;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   background: var(--bg-input);
@@ -5420,44 +5432,55 @@ mark.mmf-mark.is-mark-active,
 }
 
 .diff-options-popover.diff-options-2col {
-  width: min(460px, 94vw);
-  min-width: 0;
-  padding: 10px 12px;
+  width: min(520px, 94vw);
+  min-width: min(490px, 94vw);
+  max-width: min(560px, 94vw);
+  padding: 12px 14px;
+  gap: 10px;
 }
 
 .diff-presets-block {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 .diff-options-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
 }
 
 .diff-options-popover.diff-options-2col .chk-pill {
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .diff-options-col {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
+  min-width: 0;
 }
 
 .diff-presets-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 2px;
+  gap: 5px;
+  margin-top: 0;
+}
+
+.diff-presets-row .js-diff-preset {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 11.5px;
 }
 
 .diff-options-inputs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
 }
 
 .diff-opt-field {
