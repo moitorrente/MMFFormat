@@ -519,7 +519,11 @@ mark.mmf-mark.is-mark-active,
 }
 
 .is-flash {
-  animation: mmfFlash 0.9s ease-out;
+  animation: mmfFlash 0.65s ease-out;
+}
+
+.mmf-line.is-selected.is-flash {
+  animation: mmfFlashSelected 0.65s ease-out;
 }
 
 @keyframes mmfFlash {
@@ -530,6 +534,17 @@ mark.mmf-mark.is-mark-active,
   100% {
     background: transparent;
     box-shadow: none;
+  }
+}
+
+@keyframes mmfFlashSelected {
+  0% {
+    background: color-mix(in srgb, var(--accent) 28%, transparent);
+    box-shadow: inset 3px 0 0 var(--accent-bright);
+  }
+  100% {
+    background: var(--bg-selected);
+    box-shadow: inset 3px 0 0 var(--accent);
   }
 }
 
