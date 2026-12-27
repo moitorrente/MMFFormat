@@ -120,6 +120,28 @@
     return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
   };
 
+  MMF.positionContextMenu = function (menu, clientX, clientY) {
+    if (!menu) return;
+    var scale = MMF.getUiScale ? MMF.getUiScale() : 1;
+    var vw = (global.innerWidth || 1024) / scale;
+    var vh = (global.innerHeight || 768) / scale;
+    var rawX = clientX / scale;
+    var rawY = clientY / scale;
+
+    menu.style.visibility = 'hidden';
+    menu.classList.add('is-open');
+    var mw = menu.offsetWidth || 210;
+    var mh = menu.offsetHeight || 200;
+
+    var x = rawX + mw + 8 > vw ? Math.max(6, vw - mw - 8) : Math.max(6, rawX);
+    var y = rawY + mh + 8 > vh ? Math.max(6, rawY - mh) : Math.max(6, rawY);
+    if (y + mh + 8 > vh) y = Math.max(6, vh - mh - 8);
+
+    menu.style.left = Math.round(x) + 'px';
+    menu.style.top = Math.round(y) + 'px';
+    menu.style.visibility = '';
+  };
+
   MMF.isOpeningQuote = function (str, idx) {
     if (!str || idx < 0 || idx >= str.length) return false;
     var ch = str.charAt(idx);

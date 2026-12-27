@@ -3208,6 +3208,26 @@
         stepHistory(true);
       } else if (act === 'copy') {
         doCopy();
+      } else if (act === 'paste') {
+        if (navigator.clipboard && navigator.clipboard.readText) {
+          navigator.clipboard.readText().then(function (clip) {
+            if (clip === undefined || clip === null) return;
+            var s = editor.selectionStart || 0;
+            var e = editor.selectionEnd || 0;
+            var cur = editor.value;
+            var next = cur.slice(0, s) + clip + cur.slice(e);
+            var n = getActiveNote();
+            if (n) pushUndo(n.id, cur);
+            editor.value = next;
+            if (n) _lastStackVal[n.id] = next;
+            editor.setSelectionRange(s + clip.length, s + clip.length);
+            commitContentChange({ resetGutter: true, immediate: true, tabs: true });
+          }).catch(function () {
+            toast('Usa Ctrl+V para pegar desde el portapapeles');
+          });
+        } else {
+          toast('Usa Ctrl+V para pegar desde el portapapeles');
+        }
       }
     }
 
@@ -3235,6 +3255,18 @@
       runOp: runOp,
       runAction: runAction,
       closeParamBar: closeParamBar,
+      openWithText: function (text, title) {
+        var active = getActiveNote();
+        if (active && (!active.content || !active.content.trim())) {
+          active.content = String(text || '');
+          if (title) active.title = String(title).slice(0, 32);
+          renderTabs();
+          syncEditorFromActiveNote();
+          saveState(_state);
+        } else {
+          createNoteWithContent(title || 'Bloque', text || '');
+        }
+      },
       applyDefaultPrefs: function () {
         var p = getSpPrefs();
         _state.wrap = !!p.scratchpadDefaultWrap;
@@ -3440,10 +3472,14 @@
           }
         }
       };
-      var scale = MMF.getUiScale ? MMF.getUiScale() : 1;
-      ctxMenu.style.left = Math.round(ev.clientX / scale) + 'px';
-      ctxMenu.style.top = Math.round(ev.clientY / scale) + 'px';
-      ctxMenu.classList.add('is-open');
+      if (MMF.positionContextMenu) {
+        MMF.positionContextMenu(ctxMenu, ev.clientX, ev.clientY);
+      } else {
+        var scale = MMF.getUiScale ? MMF.getUiScale() : 1;
+        ctxMenu.style.left = Math.round(ev.clientX / scale) + 'px';
+        ctxMenu.style.top = Math.round(ev.clientY / scale) + 'px';
+        ctxMenu.classList.add('is-open');
+      }
     }
 
     /* Smart right-click context menu */
@@ -3479,28 +3515,41 @@
         }
         if (hints.multiLine) {
           html +=
-            '<div class="sp-ctx-title">Líneas</div>' +
-            '<button type="button" class="ctx-menu-item" data-sp-op="dedupe">Eliminar duplicados</button>' +
-            '<button type="button" class="ctx-menu-item" data-sp-op="sort-asc">Ordenar A → Z</button>' +
-            '<button type="button" class="ctx-menu-item" data-sp-op="sql-in">Convertir a SQL IN</button>' +
-            '<button type="button" class="ctx-menu-item" data-sp-op="template">Generar desde plantilla…</button>' +
-            '<button type="button" class="ctx-menu-item" data-sp-op="trim">Trim (inicio/fin)</button>' +
+            '<div class="sp-ctx-title">Líneas y herramientas</div>' +
+            '<button type="button" class="ctx-menu-item" data-sp-op="recipe"><span>Recetas por pasos…</span></button>' +
+            '<button type="button" class="ctx-menu-item" data-sp-op="compare-lists"><span>Comparar listas…</span></button>' +
+            '<button type="button" class="ctx-menu-item" data-sp-op="template"><span>Plantilla por columnas…</span></button>' +
+            '<div class="ctx-menu-sep"></div>' +
+            '<button type="button" class="ctx-menu-item" data-sp-op="dedupe"><span>Eliminar duplicados</span></button>' +
+            '<button type="button" class="ctx-menu-item" data-sp-op="sort-asc"><span>Ordenar A → Z</span></button>' +
+            '<button type="button" class="ctx-menu-item" data-sp-op="sql-in"><span>Convertir a SQL IN</span></button>' +
+            '<button type="button" class="ctx-menu-item" data-sp-op="trim"><span>Trim (inicio/fin)</span></button>' +
             '<div class="ctx-menu-sep"></div>';
         }
         if (t.isSelection) {
-          html += '<button type="button" class="ctx-menu-item" data-sp-action="find">Buscar selección</button>';
+          html += '<button type="button" class="ctx-menu-item" data-sp-action="find"><span>Buscar selección</span><span class="ctx-menu-kbd">Ctrl+F</span></button>';
         }
-        html += '<button type="button" class="ctx-menu-item" data-sp-action="copy">' + (t.isSelection ? 'Copiar selección' : 'Copiar todo') + '</button>';
+        html += '<button type="button" class="ctx-menu-item" data-sp-action="copy"><span>' + (t.isSelection ? 'Copiar selección' : 'Copiar todo') + '</span><span class="ctx-menu-kbd">Ctrl+C</span></button>';
+        html += '<button type="button" class="ctx-menu-item" data-sp-action="paste"><span>Pegar</span><span class="ctx-menu-kbd">Ctrl+V</span></button>';
+        html += '<button type="button" class="ctx-menu-item" data-sp-action="toggle-comment"><span>Comentar / descomentar</span><span class="ctx-menu-kbd">Ctrl+/</span></button>';
         if (note && getUndoStack(note.id).length > 0) {
-          html += '<button type="button" class="ctx-menu-item" data-sp-action="undo">Deshacer</button>';
+          html += '<button type="button" class="ctx-menu-item" data-sp-action="undo"><span>Deshacer</span><span class="ctx-menu-kbd">Ctrl+Z</span></button>';
+        }
+        if (editor.value && editor.value.trim()) {
+          html += '<div class="ctx-menu-sep"></div>';
+          html += '<button type="button" class="ctx-menu-item" data-sp-action="to-viewer"><span>Abrir en pestaña del Visor</span></button>';
         }
         ctxMenu.innerHTML = html;
-        var uiScaleCtx = MMF.getUiScale ? MMF.getUiScale() : 1;
-        var x = Math.min(e.clientX / uiScaleCtx, (global.innerWidth / uiScaleCtx) - 220);
-        var y = Math.min(e.clientY / uiScaleCtx, (global.innerHeight / uiScaleCtx) - 260);
-        ctxMenu.style.left = Math.max(6, x) + 'px';
-        ctxMenu.style.top = Math.max(6, y) + 'px';
-        ctxMenu.classList.add('is-open');
+        if (MMF.positionContextMenu) {
+          MMF.positionContextMenu(ctxMenu, e.clientX, e.clientY);
+        } else {
+          var uiScaleCtx = MMF.getUiScale ? MMF.getUiScale() : 1;
+          var x = Math.min(e.clientX / uiScaleCtx, (global.innerWidth / uiScaleCtx) - 220);
+          var y = Math.min(e.clientY / uiScaleCtx, (global.innerHeight / uiScaleCtx) - 260);
+          ctxMenu.style.left = Math.max(6, x) + 'px';
+          ctxMenu.style.top = Math.max(6, y) + 'px';
+          ctxMenu.classList.add('is-open');
+        }
       });
 
       ctxMenu.addEventListener('click', function (e) {
@@ -4030,6 +4079,10 @@
   MMF.scratchpad = {
     init: init,
     open: open,
+    openWithText: function (text, title) {
+      open();
+      if (_runtime && _runtime.openWithText) _runtime.openWithText(text, title);
+    },
     isOpen: isOpen,
     handleEscape: handleEscape,
     focusFind: focusFind,

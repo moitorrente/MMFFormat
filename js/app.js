@@ -1404,39 +1404,84 @@
       var blockNode = MMF.renderer.getActiveBlockNode(node.id);
       var val = MMF.panels.extractNodeInspectValue ? MMF.panels.extractNodeInspectValue(node) : null;
       var pathStr = node.hybridPath || node.xpath || node.jsonPath || '/';
+      var nodeKey = node.key || node.tag || node.name || '';
+      var watchedList = MMF.storage && MMF.storage.getWatchedFields ? MMF.storage.getWatchedFields() : [];
+      var isWatched = !!(nodeKey && watchedList.some(function (k) { return String(k).toLowerCase() === String(nodeKey).toLowerCase(); }));
 
-      menu.innerHTML =
-        (blockNode
-          ? '<button type="button" class="ctx-menu-item js-ctx-copy-blk">Copiar bloque formateado</button>' +
-            '<button type="button" class="ctx-menu-item js-ctx-min-blk">Copiar bloque minificado</button>'
-          : '') +
-        (val !== null ? '<button type="button" class="ctx-menu-item js-ctx-copy-val">Copiar valor</button>' : '') +
-        '<button type="button" class="ctx-menu-item js-ctx-copy-path">Copiar ruta</button>' +
-        (blockEl
-          ? '<div class="ctx-menu-sep"></div>' +
-            '<button type="button" class="ctx-menu-item js-ctx-toggle-blk">' +
-            (blockEl.classList.contains('is-collapsed') ? 'Expandir bloque' : 'Colapsar bloque') +
-            '</button>'
-          : '');
+      var selText = '';
+      try {
+        var winSel = window.getSelection ? window.getSelection() : null;
+        var viewerEl = document.getElementById('viewer-content');
+        if (winSel && !winSel.isCollapsed && viewerEl && winSel.anchorNode && viewerEl.contains(winSel.anchorNode)) {
+          selText = String(winSel.toString() || '').trim();
+        }
+      } catch (e) { /* ignore */ }
 
-      var uiScaleCtx = MMF.getUiScale ? MMF.getUiScale() : 1;
-      var x = Math.min(event.clientX / uiScaleCtx, (window.innerWidth / uiScaleCtx) - 210);
-      var y = Math.min(event.clientY / uiScaleCtx, (window.innerHeight / uiScaleCtx) - 180);
-      menu.style.left = Math.max(6, x) + 'px';
-      menu.style.top = Math.max(6, y) + 'px';
-      menu.classList.add('is-open');
+      var parts = [];
+      if (selText) {
+        parts.push('<div class="ctx-menu-label">Selección</div>');
+        parts.push('<button type="button" class="ctx-menu-item js-ctx-copy-sel"><span>Copiar selección</span><span class="ctx-menu-kbd">Ctrl+C</span></button>');
+        parts.push('<button type="button" class="ctx-menu-item js-ctx-find-sel"><span>Buscar selección</span><span class="ctx-menu-kbd">Ctrl+F</span></button>');
+        parts.push('<div class="ctx-menu-sep"></div>');
+      }
+
+      parts.push('<div class="ctx-menu-label">Nodo</div>');
+      if (val !== null) {
+        parts.push('<button type="button" class="ctx-menu-item js-ctx-copy-val"><span>Copiar valor</span><span class="ctx-menu-kbd">Alt+Clic</span></button>');
+        if (nodeKey) {
+          parts.push('<button type="button" class="ctx-menu-item js-ctx-copy-kv"><span>Copiar clave=valor</span></button>');
+        }
+      }
+      parts.push('<button type="button" class="ctx-menu-item js-ctx-copy-path"><span>Copiar ruta</span></button>');
+      if (nodeKey && MMF.storage && MMF.storage.toggleWatchedField) {
+        parts.push('<button type="button" class="ctx-menu-item js-ctx-watch"><span>' + (isWatched ? 'Quitar de fijados (Watch)' : 'Fijar campo (Watch)') + '</span></button>');
+      }
+      parts.push('<button type="button" class="ctx-menu-item js-ctx-bookmark"><span>Marcar / desmarcar línea</span><span class="ctx-menu-kbd">Ctrl+F2</span></button>');
+
+      if (blockNode) {
+        parts.push('<div class="ctx-menu-sep"></div>');
+        parts.push('<div class="ctx-menu-label">Bloque</div>');
+        parts.push('<button type="button" class="ctx-menu-item js-ctx-copy-blk"><span>Copiar bloque formateado</span></button>');
+        parts.push('<button type="button" class="ctx-menu-item js-ctx-min-blk"><span>Copiar bloque minificado</span></button>');
+        parts.push('<button type="button" class="ctx-menu-item js-ctx-blk-tab"><span>Abrir bloque en pestaña nueva</span></button>');
+        parts.push('<button type="button" class="ctx-menu-item js-ctx-blk-editor"><span>Enviar bloque al Editor</span></button>');
+        parts.push('<button type="button" class="ctx-menu-item js-ctx-blk-diff-a"><span>Enviar a Comparador (Traza A)</span></button>');
+        parts.push('<button type="button" class="ctx-menu-item js-ctx-blk-diff-b"><span>Enviar a Comparador (Traza B)</span></button>');
+      }
+      if (blockEl) {
+        parts.push('<div class="ctx-menu-sep"></div>');
+        parts.push(
+          '<button type="button" class="ctx-menu-item js-ctx-toggle-blk"><span>' +
+          (blockEl.classList.contains('is-collapsed') ? 'Expandir bloque' : 'Colapsar bloque') +
+          '</span></button>'
+        );
+      }
+
+      menu.innerHTML = parts.join('');
+      MMF.positionContextMenu(menu, event.clientX, event.clientY);
+
+      function formatActiveBlock() {
+        return MMF.formatter.formatNode(blockNode, {
+          indent: _prefs.indent,
+          expandEmbedded: true,
+          expandBase64: false
+        });
+      }
 
       menu.onclick = function (ev) {
         var item = ev.target.closest('.ctx-menu-item');
         if (!item) return;
         menu.classList.remove('is-open');
-        if (item.classList.contains('js-ctx-copy-blk') && blockNode) {
-          var bOut = MMF.formatter.formatNode(blockNode, {
-            indent: _prefs.indent,
-            expandEmbedded: true,
-            expandBase64: false
-          });
-          MMF.copyToClipboard(bOut).then(function () {
+        if (item.classList.contains('js-ctx-copy-sel') && selText) {
+          MMF.copyToClipboard(selText).then(function () { showToast('Selección copiada'); });
+        } else if (item.classList.contains('js-ctx-find-sel') && selText) {
+          if (MMF.panels && MMF.panels.isCamposVisible && MMF.panels.isCamposVisible() && !_prefs.rightCollapsed) {
+            MMF.panels.focusSearch(selText);
+          } else {
+            openViewerFind(selText);
+          }
+        } else if (item.classList.contains('js-ctx-copy-blk') && blockNode) {
+          MMF.copyToClipboard(formatActiveBlock()).then(function () {
             showToast('Bloque copiado formateado');
           });
         } else if (item.classList.contains('js-ctx-min-blk') && blockNode) {
@@ -1444,14 +1489,35 @@
           MMF.copyToClipboard(mOut).then(function () {
             showToast('Bloque minificado copiado');
           });
+        } else if (item.classList.contains('js-ctx-blk-tab') && blockNode) {
+          var tabTitle = nodeKey ? String(nodeKey).slice(0, 28) : 'Bloque';
+          createTabWithContent(formatActiveBlock(), tabTitle, true);
+        } else if (item.classList.contains('js-ctx-blk-editor') && blockNode) {
+          if (MMF.scratchpad && MMF.scratchpad.openWithText) {
+            MMF.scratchpad.openWithText(formatActiveBlock(), nodeKey || 'Bloque');
+          }
+        } else if ((item.classList.contains('js-ctx-blk-diff-a') || item.classList.contains('js-ctx-blk-diff-b')) && blockNode && _diffCtrl) {
+          var side = item.classList.contains('js-ctx-blk-diff-b') ? 'b' : 'a';
+          _diffCtrl.loadSide(side, formatActiveBlock(), nodeKey || 'Bloque');
         } else if (item.classList.contains('js-ctx-copy-val') && val !== null) {
           MMF.copyToClipboard(String(val)).then(function () {
             showToast('Valor copiado');
+          });
+        } else if (item.classList.contains('js-ctx-copy-kv') && val !== null && nodeKey) {
+          MMF.copyToClipboard(nodeKey + '=' + String(val)).then(function () {
+            showToast('Clave=valor copiado');
           });
         } else if (item.classList.contains('js-ctx-copy-path')) {
           MMF.copyToClipboard(pathStr).then(function () {
             showToast('Ruta copiada');
           });
+        } else if (item.classList.contains('js-ctx-watch') && nodeKey && MMF.storage && MMF.storage.toggleWatchedField) {
+          var nowWatched = MMF.storage.toggleWatchedField(nodeKey);
+          _prefs.watchedFields = MMF.storage.getWatchedFields();
+          if (MMF.panels && MMF.panels.refreshFields) MMF.panels.refreshFields();
+          showToast(nowWatched ? ('Campo fijado: ' + nodeKey) : ('Campo quitado de fijados: ' + nodeKey));
+        } else if (item.classList.contains('js-ctx-bookmark')) {
+          MMF.renderer.toggleBookmarkAtCurrent();
         } else if (item.classList.contains('js-ctx-toggle-blk') && blockEl) {
           blockEl.classList.toggle('is-collapsed');
         }
@@ -3150,12 +3216,7 @@
             (canCloseOthers ? '<button type="button" class="ctx-menu-item is-danger js-tab-ctx-close-others">Cerrar otras</button>' : '')
           : '');
 
-      var uiScaleTab = MMF.getUiScale ? MMF.getUiScale() : 1;
-      var x = Math.min(event.clientX / uiScaleTab, (window.innerWidth / uiScaleTab) - 220);
-      var y = Math.min(event.clientY / uiScaleTab, (window.innerHeight / uiScaleTab) - 300);
-      menu.style.left = Math.max(6, x) + 'px';
-      menu.style.top = Math.max(6, y) + 'px';
-      menu.classList.add('is-open');
+      MMF.positionContextMenu(menu, event.clientX, event.clientY);
 
       menu.onclick = function (ev) {
         var item = ev.target.closest('.ctx-menu-item');

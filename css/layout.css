@@ -1321,6 +1321,14 @@ body.is-resizing .pane-right {
 
 .ctx-menu-item {
   justify-content: space-between;
+  gap: 14px;
+}
+
+.ctx-menu-kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-dim);
+  flex-shrink: 0;
 }
 
 .ctx-menu-sep {

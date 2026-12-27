@@ -2368,6 +2368,7 @@
           return;
         }
 
+        if (e.shiftKey) return;
         if (!_options.onContextMenu) return;
         var selEl = e.target.closest('.mmf-selectable') || e.target.closest('[data-node-id]');
         if (!selEl) return;
