@@ -658,6 +658,9 @@
           '</span>'
         : '<button type="button" class="btn btn-xs js-rcp-save" title="Guardar o actualizar esta receta">Guardar</button>';
 
+      var ICON_EYE = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8s2.4-4 6.5-4 6.5 4 6.5 4-2.4 4-6.5 4-6.5-4-6.5-4z"/><circle cx="8" cy="8" r="1.9"/></svg>';
+      var ICON_DUP = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.8A1.3 1.3 0 0 0 9.2 2.5H3.8A1.3 1.3 0 0 0 2.5 3.8v5.4a1.3 1.3 0 0 0 1.3 1.3h1.7"/></svg>';
+
       var stepsHtml = '';
       if (_activeSteps.length === 0) {
         stepsHtml = '<div class="sp-rcp-empty">Añade uno o varios pasos abajo para transformar el texto.</div>';
@@ -669,11 +672,12 @@
             '<div class="sp-rcp-step' + (st.enabled === false ? ' is-disabled' : '') + (isInsp ? ' is-inspected' : '') + '" data-step-idx="' + i + '" draggable="true">' +
               '<span class="sp-rcp-drag" title="Arrastrar para reordenar" aria-hidden="true">⋮⋮</span>' +
               '<input type="checkbox" class="sp-rcp-en" data-rcp-field="enabled"' + (st.enabled !== false ? ' checked' : '') + ' title="Activar o desactivar este paso">' +
-              '<button type="button" class="sp-rcp-badge js-rcp-inspect" title="Clic para previsualizar salida hasta este paso">' + (i + 1) + '. ' + esc(stepTypeLabel(st.type)) + '</button>' +
+              '<button type="button" class="sp-rcp-badge js-rcp-inspect" title="Ver vista previa hasta este paso">' + (i + 1) + '. ' + esc(stepTypeLabel(st.type)) + '</button>' +
               '<div class="sp-rcp-fields">' + renderStepFieldsHtml(st) + '</div>' +
-              '<button type="button" class="sp-rcp-stat js-rcp-inspect" title="Clic para previsualizar salida hasta este paso"></button>' +
+              '<button type="button" class="sp-rcp-stat js-rcp-inspect" title="Ver vista previa hasta este paso"></button>' +
               '<div class="sp-rcp-move">' +
-                '<button type="button" class="btn btn-xs js-rcp-dup" title="Duplicar paso">⧉</button>' +
+                '<button type="button" class="btn btn-xs btn-icon js-rcp-inspect' + (isInsp ? ' is-active' : '') + '" title="' + (isInsp ? 'Volver a la vista previa final' : 'Ver vista previa hasta este paso') + '" aria-label="Previsualizar hasta este paso">' + ICON_EYE + '</button>' +
+                '<button type="button" class="btn btn-xs btn-icon js-rcp-dup" title="Duplicar paso" aria-label="Duplicar paso">' + ICON_DUP + '</button>' +
                 '<button type="button" class="btn btn-xs js-rcp-up" title="Subir paso"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
                 '<button type="button" class="btn btn-xs js-rcp-dn" title="Bajar paso"' + (i === _activeSteps.length - 1 ? ' disabled' : '') + '>↓</button>' +
                 '<button type="button" class="btn btn-xs js-rcp-rm" title="Quitar paso">×</button>' +
