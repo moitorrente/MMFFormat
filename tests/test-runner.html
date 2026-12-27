@@ -2656,6 +2656,50 @@
         assertEq(res.stats.modified, 100, 'las 100 filas deben emparejarse 1 a 1');
       });
 
+      test('Diff alineado insercion grande: 500 modificadas + 100 nuevas al inicio sin desalinear ni lentitud', function () {
+        var linesA = [];
+        var linesB = [];
+        for (var h = 1; h <= 100; h++) linesB.push('EXTRA_BLOQUE_NUEVO_' + h);
+        for (var i = 1; i <= 500; i++) {
+          linesA.push('registro_' + i + ' estado=PENDIENTE importe=' + (i * 10));
+          linesB.push('registro_' + i + ' estado=CONFIRMADO importe=' + (i * 10));
+        }
+        var t0 = Date.now();
+        var res = MMF.diff.computeDiff(linesA.join('\n'), linesB.join('\n'), { formatBeforeDiff: false });
+        var ms = Date.now() - t0;
+        assertEq(res.stats.added, 100, 'debe detectar exactamente 100 añadidas');
+        assertEq(res.stats.removed, 0, 'no debe haber eliminadas');
+        assertEq(res.stats.modified, 500, 'las 500 filas deben alinearse exactamente');
+        assert(ms < 1000, 'debe ejecutarse rapido (tardo ' + ms + 'ms)');
+      });
+
+      test('Diff Myers grande (5000 lineas, 10% modificadas): backtrack exacto y rapido', function () {
+        var linesA = [];
+        var linesB = [];
+        for (var i = 0; i < 5000; i++) {
+          var base = '2026-12-27 10:00:00 INFO worker=' + (i % 8) + ' req=' + i + ' ok=true';
+          linesA.push(base);
+          linesB.push(i % 10 === 0 ? base.replace('ok=true', 'ok=false') : base);
+        }
+        var t0 = Date.now();
+        var res = MMF.diff.computeDiff(linesA.join('\n'), linesB.join('\n'), { formatBeforeDiff: false });
+        var ms = Date.now() - t0;
+        assertEq(res.stats.equal, 4500, '4500 lineas iguales');
+        assertEq(res.stats.modified, 500, '500 lineas modificadas');
+        assertEq(res.stats.added, 0, '0 añadidas');
+        assertEq(res.stats.removed, 0, '0 eliminadas');
+        assert(ms < 1000, 'Myers 5000 lineas debe ser rapido (tardo ' + ms + 'ms)');
+      });
+
+      test('Recetas slice tail: respeta salto de linea final en a\\nb\\nc\\n', function () {
+        var r1 = MMF.scratchpadRecipes.runPipeline('a\nb\nc\n', [{ type: 'slice', enabled: true, mode: 'tail', count: 1 }]);
+        assertEq(r1.text, 'c\n');
+        var r2 = MMF.scratchpadRecipes.runPipeline('a\nb\nc\n', [{ type: 'slice', enabled: true, mode: 'tail', count: 2 }]);
+        assertEq(r2.text, 'b\nc\n');
+        var r3 = MMF.scratchpadRecipes.runPipeline('a\nb\nc\n', [{ type: 'slice', enabled: true, mode: 'head', count: 1 }]);
+        assertEq(r3.text, 'a\n');
+      });
+
       test('Scratchpad Recetas: extraccion entre delimitadores, paso desactivado y regex invalida', function () {
         var sample = 'user=ana, role=admin\nuser=luis, role=ops\nsin_usuario';
         var res = MMF.scratchpadRecipes.runPipeline(sample, [

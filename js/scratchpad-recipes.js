@@ -212,12 +212,17 @@
   function runSliceStep(text, step) {
     if (!text) return { text: '', error: null };
     var lines = String(text).replace(/\r\n?/g, '\n').split('\n');
+    var hasTrailingNl = lines.length > 1 && lines[lines.length - 1] === '';
+    if (hasTrailingNl) lines.pop();
     var n = Math.max(0, parseInt(step.count, 10) || 0);
     var mode = step.mode || 'skip';
-    if (mode === 'skip') return { text: lines.slice(n).join('\n'), error: null };
-    if (mode === 'head') return { text: lines.slice(0, n).join('\n'), error: null };
-    if (mode === 'tail') return { text: (n === 0 ? [] : lines.slice(-n)).join('\n'), error: null };
-    return { text: text, error: null };
+    var sliced;
+    if (mode === 'skip') sliced = lines.slice(n);
+    else if (mode === 'head') sliced = lines.slice(0, n);
+    else if (mode === 'tail') sliced = n === 0 ? [] : lines.slice(-n);
+    else return { text: text, error: null };
+    if (sliced.length === 0) return { text: '', error: null };
+    return { text: sliced.join('\n') + (hasTrailingNl ? '\n' : ''), error: null };
   }
 
   function runSingleStep(text, step) {

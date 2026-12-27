@@ -292,37 +292,11 @@
         var remMatched = [];
         var addMatched = [];
         if (pairCount > 0) {
-          // Match removed/added lines only when they are genuinely similar (>= 0.35),
-          // avoiding bogus 'modified' pairs between unrelated lines (e.g. CSV header vs data row).
-          // Full cross-check up to 25,000 pairs (~158x158); banded diagonal window (±24) for larger runs.
-          var cands = [];
-          var useFullCross = removedRun.length * addedRun.length <= 25000;
-          var band = 24;
-          for (var ri = 0; ri < removedRun.length; ri++) {
-            var aiStart = 0;
-            var aiEnd = addedRun.length;
-            if (!useFullCross) {
-              var center = Math.round((ri * addedRun.length) / removedRun.length);
-              aiStart = Math.max(0, center - band);
-              aiEnd = Math.min(addedRun.length, center + band + 1);
-            }
-            for (var ai = aiStart; ai < aiEnd; ai++) {
-              var sim = computeLineSimilarity(removedRun[ri].text, addedRun[ai].text);
-              if (sim >= 0.35) {
-                cands.push({ ri: ri, ai: ai, sim: sim });
-              }
-            }
+          var pairs = alignRemovedAddedRuns(removedRun, addedRun);
+          for (var pi = 0; pi < pairs.length; pi++) {
+            remMatched[pairs[pi].ri] = true;
+            addMatched[pairs[pi].ai] = true;
           }
-          cands.sort(function (x, y) { return y.sim - x.sim || (x.ri - y.ri) || (x.ai - y.ai); });
-          var pairs = [];
-          for (var ci = 0; ci < cands.length; ci++) {
-            var c = cands[ci];
-            if (remMatched[c.ri] || addMatched[c.ai]) continue;
-            remMatched[c.ri] = true;
-            addMatched[c.ai] = true;
-            pairs.push(c);
-          }
-          pairs.sort(function (x, y) { return x.ri - y.ri; });
 
           var pIdx = 0;
           var rPtr = 0;
@@ -1381,7 +1355,7 @@
 
     for (var d = 0; d <= max; d++) {
       var snap = new Int32Array(2 * d + 3);
-      for (var sk = -d; sk <= d; sk += 2) {
+      for (var sk = -d; sk <= d; sk += 1) {
         snap[sk + d + 1] = v[vOffset + sk];
       }
       trace.push(snap);
@@ -1462,42 +1436,198 @@
     }
   }
 
-  function computeLineSimilarity(a, b) {
-    var sA = String(a || '').trim();
-    var sB = String(b || '').trim();
-    if (!sA && !sB) return 1;
-    if (!sA || !sB) return 0;
-    if (sA === sB) return 1;
-    var maxLen = Math.max(sA.length, sB.length);
-    var minLen = Math.min(sA.length, sB.length);
+  function tokenizeLineForSim(str) {
+    var s = String(str || '').trim();
+    if (!s) return { s: '', len: 0, words: [], counts: null, totalChars: 0 };
+    var words = s.toLowerCase().match(/[a-z0-9_\u00C0-\u024F]+/g) || [];
+    var counts = Object.create(null);
+    var totalChars = 0;
+    for (var i = 0; i < words.length; i++) {
+      var w = words[i];
+      counts[w] = (counts[w] || 0) + 1;
+      totalChars += w.length;
+    }
+    return { s: s, len: s.length, words: words, counts: counts, totalChars: totalChars };
+  }
+
+  function simPreTokenized(tA, tB) {
+    if (!tA.len && !tB.len) return 1;
+    if (!tA.len || !tB.len) return 0;
+    if (tA.s === tB.s) return 1;
+    var maxLen = Math.max(tA.len, tB.len);
+    var minLen = Math.min(tA.len, tB.len);
     if (minLen / maxLen < 0.15) return 0;
-    // Compare alphanumeric word tokens (ignoring pure punctuation/delimiter coincidence like ';')
-    var wA = sA.toLowerCase().match(/[a-z0-9_\u00C0-\u024F]+/g) || [];
-    var wB = sB.toLowerCase().match(/[a-z0-9_\u00C0-\u024F]+/g) || [];
-    if (wA.length === 0 || wB.length === 0) {
-      // Fallback: prefix/suffix ratio for symbol-only lines
+    if (tA.words.length === 0 || tB.words.length === 0) {
       var p = 0;
-      while (p < minLen && sA.charAt(p) === sB.charAt(p)) p += 1;
+      while (p < minLen && tA.s.charAt(p) === tB.s.charAt(p)) p += 1;
       return p / maxLen;
     }
-    var counts = {};
-    for (var i = 0; i < wA.length; i++) {
-      counts[wA[i]] = (counts[wA[i]] || 0) + 1;
-    }
     var sharedChars = 0;
-    var totalChars = 0;
-    for (var j = 0; j < wA.length; j++) totalChars += wA[j].length;
-    for (var k = 0; k < wB.length; k++) {
-      totalChars += wB[k].length;
-      if (counts[wB[k]] > 0) {
-        counts[wB[k]] -= 1;
-        sharedChars += wB[k].length * 2;
+    var denom = tA.totalChars + tB.totalChars;
+    if (denom <= 0) return 0;
+    var small = tA.words.length <= tB.words.length ? tA : tB;
+    var big = small === tA ? tB : tA;
+    var bigCounts = big.counts;
+    var used = Object.create(null);
+    for (var i = 0; i < small.words.length; i++) {
+      var w = small.words[i];
+      var avail = bigCounts[w];
+      if (!avail) continue;
+      var u = used[w] || 0;
+      if (u < avail) {
+        used[w] = u + 1;
+        sharedChars += w.length * 2;
       }
     }
-    return totalChars > 0 ? sharedChars / totalChars : 0;
+    return sharedChars / denom;
+  }
+
+  function alignRemovedAddedRuns(removedRun, addedRun) {
+    var rLen = removedRun.length;
+    var aLen = addedRun.length;
+    if (rLen === 0 || aLen === 0) return [];
+
+    // Pre-tokenize each line ONCE: O(R + A) instead of O(R * A) regexes
+    var tokR = new Array(rLen);
+    var tokA = new Array(aLen);
+    var ri, ai;
+    for (ri = 0; ri < rLen; ri++) tokR[ri] = tokenizeLineForSim(removedRun[ri].text);
+    for (ai = 0; ai < aLen; ai++) tokA[ai] = tokenizeLineForSim(addedRun[ai].text);
+
+    // Small blocks: exact pre-tokenized cross check (fast: <= 2,500 pairs < 1 ms)
+    if (rLen * aLen <= 2500) {
+      var smallCands = [];
+      for (ri = 0; ri < rLen; ri++) {
+        for (ai = 0; ai < aLen; ai++) {
+          var s0 = simPreTokenized(tokR[ri], tokA[ai]);
+          if (s0 >= 0.35) smallCands.push({ ri: ri, ai: ai, sim: s0 });
+        }
+      }
+      smallCands.sort(function (x, y) { return y.sim - x.sim || (x.ri - y.ri) || (x.ai - y.ai); });
+      var usedR = [];
+      var usedA = [];
+      var picked = [];
+      for (var ci = 0; ci < smallCands.length; ci++) {
+        var c = smallCands[ci];
+        if (usedR[c.ri] || usedA[c.ai]) continue;
+        // Enforce strict monotonicity (no crossing pairs)
+        var crosses = false;
+        for (var pi = 0; pi < picked.length; pi++) {
+          if ((c.ri < picked[pi].ri && c.ai > picked[pi].ai) || (c.ri > picked[pi].ri && c.ai < picked[pi].ai)) {
+            crosses = true;
+            break;
+          }
+        }
+        if (crosses) continue;
+        usedR[c.ri] = true;
+        usedA[c.ai] = true;
+        picked.push(c);
+      }
+      picked.sort(function (x, y) { return x.ri - y.ri; });
+      return picked;
+    }
+
+    // Large blocks: inverted token index over addedRun + O(N log N) monotonic LIS.
+    // Handles arbitrary offset shifts (e.g. +100 or +1000 inserted header lines) in linear time.
+    var inv = Object.create(null);
+    var maxPosting = Math.max(12, Math.min(40, Math.floor(aLen * 0.12)));
+    for (ai = 0; ai < aLen; ai++) {
+      var wordsA = tokA[ai].words;
+      var seenW = Object.create(null);
+      for (var wi = 0; wi < wordsA.length; wi++) {
+        var w = wordsA[wi];
+        if (seenW[w]) continue;
+        seenW[w] = true;
+        var list = inv[w];
+        if (list === null) continue; // too frequent, already excluded
+        if (!list) {
+          inv[w] = [ai];
+        } else if (list.length >= maxPosting) {
+          inv[w] = null;
+        } else {
+          list.push(ai);
+        }
+      }
+    }
+
+    var delta = aLen - rLen;
+    var bestMatch = [];
+    for (ri = 0; ri < rLen; ri++) {
+      var tr = tokR[ri];
+      var candSet = Object.create(null);
+      var candList = [];
+      for (var wj = 0; wj < tr.words.length; wj++) {
+        var post = inv[tr.words[wj]];
+        if (!post) continue;
+        for (var pk = 0; pk < post.length; pk++) {
+          var candAi = post[pk];
+          if (!candSet[candAi]) {
+            candSet[candAi] = true;
+            candList.push(candAi);
+          }
+        }
+      }
+      // Also probe local positions (same index and shifted by delta) as fallback
+      var probes = [ri, ri + delta, ri - 1, ri + 1, ri + delta - 1, ri + delta + 1];
+      for (var pr = 0; pr < probes.length; pr++) {
+        var pa = probes[pr];
+        if (pa >= 0 && pa < aLen && !candSet[pa]) {
+          candSet[pa] = true;
+          candList.push(pa);
+        }
+      }
+
+      var bestAi = -1;
+      var bestSim = 0.3499;
+      var bestDist = 1e9;
+      for (var cl = 0; cl < candList.length; cl++) {
+        var aIdx = candList[cl];
+        var sim = simPreTokenized(tr, tokA[aIdx]);
+        var dist = Math.abs((aIdx - ri) - delta);
+        if (sim > bestSim + 1e-6 || (Math.abs(sim - bestSim) <= 1e-6 && sim >= 0.35 && dist < bestDist)) {
+          bestSim = sim;
+          bestAi = aIdx;
+          bestDist = dist;
+        }
+      }
+      if (bestAi !== -1) {
+        bestMatch.push({ ri: ri, ai: bestAi, sim: bestSim });
+      }
+    }
+
+    if (bestMatch.length === 0) return [];
+
+    // Patience LIS on bestMatch[].ai so returned pairs are strictly increasing in both ri and ai
+    var tails = [];
+    var tailIdx = [];
+    var prevLink = new Array(bestMatch.length);
+    for (var m = 0; m < bestMatch.length; m++) {
+      var val = bestMatch[m].ai;
+      var lo = 0;
+      var hi = tails.length;
+      while (lo < hi) {
+        var mid = (lo + hi) >> 1;
+        if (tails[mid] < val) lo = mid + 1;
+        else hi = mid;
+      }
+      tails[lo] = val;
+      tailIdx[lo] = m;
+      prevLink[m] = lo > 0 ? tailIdx[lo - 1] : -1;
+    }
+
+    var lis = [];
+    var cur = tailIdx[tails.length - 1];
+    while (cur !== -1) {
+      lis.push(bestMatch[cur]);
+      cur = prevLink[cur];
+    }
+    lis.reverse();
+    return lis;
   }
 
   function computeWordDiff(strA, strB) {
+    strA = strA == null ? '' : String(strA);
+    strB = strB == null ? '' : String(strB);
     var tokA = strA.match(/\w+|\s+|[^\w\s]+/g) || [strA];
     var tokB = strB.match(/\w+|\s+|[^\w\s]+/g) || [strB];
     if (tokA.length > 120 || tokB.length > 120) {
