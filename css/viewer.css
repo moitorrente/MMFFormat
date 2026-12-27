@@ -1360,12 +1360,41 @@ mark.mmf-mark.is-mark-active,
   font-weight: 700;
 }
 
+.search-scope-select {
+  height: 22px;
+  padding: 0 2px 0 4px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  cursor: pointer;
+  outline: none;
+  flex: 0 0 auto;
+}
+
+.search-scope-select:hover,
+.search-scope-select:focus {
+  color: var(--text-main);
+  background: var(--bg-hover);
+}
+
+.search-scope-select option {
+  background: var(--bg-panel);
+  color: var(--text-main);
+}
+
 .search-bar-sub {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 6px;
   flex-wrap: wrap;
+}
+
+.search-bar-sub[hidden] {
+  display: none;
 }
 
 .only-matches-btn,
@@ -1503,9 +1532,12 @@ mark.mmf-mark.is-mark-active,
 .fields-table th:first-child { width: 34%; }
 .fields-table th:last-child { width: 66%; }
 
+.field-col-key { width: 38%; }
+.field-col-val { width: 62%; }
+
 .field-row {
   cursor: pointer;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 48%, transparent);
   transition: background 0.1s;
 }
 
@@ -1526,7 +1558,7 @@ mark.mmf-mark.is-mark-active,
 .field-key-cell,
 .field-val-cell {
   position: relative;
-  padding: 3px 6px;
+  padding: 4px 8px;
   vertical-align: middle;
 }
 
@@ -1597,6 +1629,20 @@ mark.mmf-mark.is-mark-active,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.field-src-dot {
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor !important;
+  opacity: 0.78;
+}
+
+.field-parent-inline {
+  font-weight: 400;
+  color: var(--text-dim);
 }
 
 .field-src-tag {

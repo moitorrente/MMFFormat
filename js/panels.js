@@ -221,9 +221,9 @@
     }
 
     function renderSearchControlsHtml() {
-      function scopeBtn(mode, label) {
-        var act = _searchState.mode === mode ? ' is-active' : '';
-        return '<button type="button" class="scope-pill' + act + '" data-scope="' + mode + '">' + label + '</button>';
+      function scopeOpt(mode, label) {
+        var sel = _searchState.mode === mode ? ' selected' : '';
+        return '<option value="' + mode + '"' + sel + '>' + label + '</option>';
       }
       return (
         '<div class="fields-search-sticky">' +
@@ -231,23 +231,23 @@
         '<span class="search-box-icon" aria-hidden="true">' + MMF.icons.search + '</span>' +
         '<input type="text" id="mmf-search-input" class="search-box-input" placeholder="Buscar..." value="' + MMF.escapeHtml(_searchState.query) + '">' +
         '<span id="mmf-search-count" class="search-inline-count"></span>' +
+        '<select id="mmf-search-scope" class="search-scope-select" aria-label="Ámbito de búsqueda" title="Ámbito de búsqueda">' +
+        scopeOpt('text', 'Todo') +
+        scopeOpt('key', 'Claves') +
+        scopeOpt('value', 'Valores') +
+        scopeOpt('path', 'Ruta') +
+        '</select>' +
         '<button type="button" id="mmf-search-case" class="search-icon-btn' + (_searchState.caseSensitive ? ' is-active' : '') + '" title="Distinguir mayúsculas/minúsculas">Aa</button>' +
         '<button type="button" id="mmf-search-regex" class="search-icon-btn' + (_searchState.useRegex ? ' is-active' : '') + '" title="Buscar con expresión regular (Regex)">.*</button>' +
-        '<button type="button" id="mmf-search-clear" class="search-icon-btn" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">' + MMF.icons.close + '</button>' +
-        '<button type="button" id="mmf-search-prev" class="search-icon-btn" title="Coincidencia anterior" aria-label="Coincidencia anterior">' + MMF.icons.arrowUp + '</button>' +
-        '<button type="button" id="mmf-search-next" class="search-icon-btn" title="Siguiente coincidencia" aria-label="Siguiente coincidencia">' + MMF.icons.arrowDown + '</button>' +
+        '<button type="button" id="mmf-search-clear" class="search-icon-btn" title="Limpiar búsqueda" aria-label="Limpiar búsqueda" hidden>' + MMF.icons.close + '</button>' +
+        '<button type="button" id="mmf-search-prev" class="search-icon-btn" title="Coincidencia anterior" aria-label="Coincidencia anterior" hidden>' + MMF.icons.arrowUp + '</button>' +
+        '<button type="button" id="mmf-search-next" class="search-icon-btn" title="Siguiente coincidencia" aria-label="Siguiente coincidencia" hidden>' + MMF.icons.arrowDown + '</button>' +
         '</div>' +
-        '<div class="search-bar-sub">' +
-        '<div class="search-scope-pills" role="group" aria-label="Ámbito de búsqueda">' +
-        scopeBtn('text', 'Todo') +
-        scopeBtn('key', 'Claves') +
-        scopeBtn('value', 'Valores') +
-        scopeBtn('path', 'Ruta') +
-        '</div>' +
+        '<div class="search-bar-sub" hidden>' +
         '<div class="search-sub-actions">' +
-        '<button type="button" id="mmf-hide-attrs" class="only-matches-btn' + (_hideXmlAttrs ? ' is-active' : '') + '" title="Ocultar atributos XML (@attr)">Sin @</button>' +
-        '<button type="button" id="mmf-search-filter" class="only-matches-btn' + (_searchState.filterOnly ? ' is-active' : '') + '" title="Oculta en el visor las líneas que no coinciden con la búsqueda">Solo</button>' +
-        '<button type="button" id="mmf-watch-only" class="only-matches-btn watch-filter-btn' + (_watchOnly ? ' is-active' : '') + '" title="Mostrar solo campos fijados con chincheta">' + MMF.icons.pinFilled + ' <span>0</span></button>' +
+        '<button type="button" id="mmf-hide-attrs" class="only-matches-btn' + (_hideXmlAttrs ? ' is-active' : '') + '" title="Ocultar atributos XML (@attr)" hidden>Sin @</button>' +
+        '<button type="button" id="mmf-search-filter" class="only-matches-btn' + (_searchState.filterOnly ? ' is-active' : '') + '" title="Oculta en el visor las líneas que no coinciden con la búsqueda" hidden>Solo</button>' +
+        '<button type="button" id="mmf-watch-only" class="only-matches-btn watch-filter-btn' + (_watchOnly ? ' is-active' : '') + '" title="Mostrar solo campos fijados con chincheta" hidden>' + MMF.icons.pinFilled + ' <span>0</span></button>' +
         '<button type="button" id="mmf-copy-visible-fields" class="only-matches-btn" title="Copiar todos los campos visibles como CLAVE=VALOR" hidden>Copiar</button>' +
         '<button type="button" id="mmf-clear-all-filters" class="only-matches-btn" title="Limpiar todos los filtros activos" hidden>× Limpiar</button>' +
         '</div>' +
@@ -260,6 +260,7 @@
 
     function bindSearchEvents() {
       var inp = document.getElementById('mmf-search-input');
+      var scopeSelect = document.getElementById('mmf-search-scope');
       var caseBtn = document.getElementById('mmf-search-case');
       var regexBtn = document.getElementById('mmf-search-regex');
       var hideAttrsBtn = document.getElementById('mmf-hide-attrs');
@@ -270,7 +271,6 @@
       var clearBtn = document.getElementById('mmf-search-clear');
       var prevBtn = document.getElementById('mmf-search-prev');
       var nextBtn = document.getElementById('mmf-search-next');
-      var scopeBtns = document.querySelectorAll('.scope-pill');
       if (!inp) return;
 
       function setKbdFocusRow(nextIdx) {
@@ -357,12 +357,9 @@
         }
       });
 
-      for (var i = 0; i < scopeBtns.length; i++) {
-        scopeBtns[i].addEventListener('click', function () {
-          _searchState.mode = this.getAttribute('data-scope');
-          for (var j = 0; j < scopeBtns.length; j++) {
-            scopeBtns[j].classList.toggle('is-active', scopeBtns[j] === this);
-          }
+      if (scopeSelect) {
+        scopeSelect.addEventListener('change', function () {
+          _searchState.mode = scopeSelect.value || 'text';
           runSearch(false);
         });
       }
@@ -640,7 +637,7 @@
       var isBusinessErrorField = MMF.isBusinessErrorField;
 
       var baseFieldsBeforeSrc = (_hideXmlAttrs && hasXmlAttrFields) ? viewFields.filter(matchesFieldAttrFilter) : viewFields;
-      var srcCounts = {};
+      var srcCounts = Object.create(null);
       var srcOrder = [];
       var bizErrFields = [];
       for (var sf = 0; sf < baseFieldsBeforeSrc.length; sf++) {
@@ -742,6 +739,7 @@
       var clearSearchBtn = document.getElementById('mmf-search-clear');
       var prevSearchBtn = document.getElementById('mmf-search-prev');
       var nextSearchBtn = document.getElementById('mmf-search-next');
+      var subBarEl = wrap.parentElement ? wrap.parentElement.querySelector('.search-bar-sub') : null;
       var subActionsEl = wrap.parentElement ? wrap.parentElement.querySelector('.search-sub-actions') : null;
 
       if (clearSearchBtn) clearSearchBtn.hidden = !qTrim;
@@ -769,14 +767,15 @@
       if (clearAllFiltersBtn) {
         clearAllFiltersBtn.hidden = !(hasActiveFilter || _hideXmlAttrs || _searchState.filterOnly);
       }
-      if (subActionsEl) {
+      if (subActionsEl || subBarEl) {
         var showSubActions =
           (hideAttrsBtn && !hideAttrsBtn.hidden) ||
           (searchFilterBtn && !searchFilterBtn.hidden) ||
           (watchOnlyBtn && !watchOnlyBtn.hidden) ||
           (copyVisBtn && !copyVisBtn.hidden) ||
           (clearAllFiltersBtn && !clearAllFiltersBtn.hidden);
-        subActionsEl.hidden = !showSubActions;
+        if (subActionsEl) subActionsEl.hidden = !showSubActions;
+        if (subBarEl) subBarEl.hidden = !showSubActions;
       }
 
       var matches = (res && res.matchList) || [];
@@ -828,7 +827,7 @@
       }
       var showDividerAfterLastPinned = lastPinnedIdx >= 0 && lastPinnedIdx < visibleFields.length - 1;
 
-      var keyCounts = {};
+      var keyCounts = Object.create(null);
       for (var kc = 0; kc < visibleFields.length; kc++) {
         var normK = normWatchKey(visibleFields[kc].key);
         keyCounts[normK] = (keyCounts[normK] || 0) + 1;
@@ -856,21 +855,22 @@
         return parts[parts.length - 2];
       }
 
+      var showSrcDot = srcOrder.length > 1 && _sourceFilter === 'all';
       var rowsHtml = fieldsToRender
         .map(function (f, idx) {
           var srcCls = sourceBadgeClass(f.source);
           var shortSrc = shortSourceLabel(f.source);
           var valCls = valueTypeClass(f.valueType);
           var b64Badge = f.isBase64 ? ' <span class="mmf-inline-badge badge-fmt-base64">B64</span>' : '';
-          var titleCtx = (f.context ? f.context + ' · ' : '') + f.path;
+          var dupCnt = keyCounts[normWatchKey(f.key)] || 0;
+          var titleCtx = (f.context ? f.context + ' · ' : '') + f.path + (dupCnt > 1 ? ' (×' + dupCnt + ')' : '') + ' [' + shortSrc + ']';
           var keyHtml = keyQuery ? MMF.highlightTextHtml(f.key, keyQuery, hlOpts) : MMF.escapeHtml(f.key);
           var valHtml = valQuery ? MMF.highlightTextHtml(f.displayValue, valQuery, hlOpts) : MMF.escapeHtml(f.displayValue);
           var isWatched = !!watchedSet[normWatchKey(f.key)];
           var isBizErr = isBusinessErrorField(f);
-          var dupCnt = keyCounts[normWatchKey(f.key)] || 0;
-          var dupBadge = dupCnt > 1 ? '<span class="field-dup-badge" title="Clave repetida ' + dupCnt + ' veces">×' + dupCnt + '</span>' : '';
           var parentCtx = dupCnt > 1 ? extractImmediateParent(f.path) : '';
-          var parentHtml = parentCtx ? '<div class="field-parent-ctx mono">' + MMF.escapeHtml(parentCtx) + '</div>' : '';
+          var parentInline = parentCtx ? '<span class="field-parent-inline">' + MMF.escapeHtml(parentCtx) + ' › </span>' : '';
+          var srcDotHtml = showSrcDot ? '<span class="field-src-dot ' + srcCls + '" title="' + MMF.escapeHtml(shortSrc) + '"></span>' : '';
           var rowCls = 'field-row' + (isWatched ? ' is-watched' : '') + (isBizErr ? ' is-biz-err' : '') + (showDividerAfterLastPinned && idx === lastPinnedIdx ? ' is-last-watched' : '');
 
           return (
@@ -878,11 +878,9 @@
             '<td class="field-key-cell" title="' + MMF.escapeHtml(titleCtx) + '">' +
             '<div class="field-key-inline">' +
             '<button type="button" class="field-watch-btn js-watch-field" title="' + (isWatched ? 'Desfijar campo' : 'Fijar campo arriba en todas las trazas') + '" aria-label="Fijar campo">' + (isWatched ? MMF.icons.pinFilled : MMF.icons.pin) + '</button>' +
-            '<span class="field-src-tag ' + srcCls + '">' + MMF.escapeHtml(shortSrc) + '</span>' +
-            '<span class="field-key-name mono">' + keyHtml + '</span>' +
-            dupBadge +
+            srcDotHtml +
+            '<span class="field-key-name mono">' + parentInline + keyHtml + '</span>' +
             '</div>' +
-            parentHtml +
             '</td>' +
             '<td class="field-val-cell" title="Clic para copiar valor">' +
             '<div class="field-val-inner">' +
@@ -910,7 +908,7 @@
 
       wrap.innerHTML =
         '<table class="fields-table">' +
-        '<thead><tr><th>Campo</th><th>Valor</th></tr></thead>' +
+        '<colgroup><col class="field-col-key"><col class="field-col-val"></colgroup>' +
         '<tbody>' + rowsHtml + '</tbody>' +
         '</table>' +
         loadMoreFieldsHtml;
