@@ -2509,11 +2509,11 @@
       var br = document.getElementById('sp-find-regex');
       var be = document.getElementById('sp-find-ext');
       var bs = document.getElementById('sp-find-sel');
-      if (bc) bc.classList.toggle('is-active', _findOpts.caseSensitive);
-      if (bw) bw.classList.toggle('is-active', !!_findOpts.wholeWord);
-      if (br) br.classList.toggle('is-active', _findOpts.useRegex);
-      if (be) be.classList.toggle('is-active', _findOpts.extended);
-      if (bs) bs.classList.toggle('is-active', !!_findScope);
+      if (bc) { bc.classList.toggle('is-active', _findOpts.caseSensitive); bc.setAttribute('aria-pressed', String(!!_findOpts.caseSensitive)); }
+      if (bw) { bw.classList.toggle('is-active', !!_findOpts.wholeWord); bw.setAttribute('aria-pressed', String(!!_findOpts.wholeWord)); }
+      if (br) { br.classList.toggle('is-active', _findOpts.useRegex); br.setAttribute('aria-pressed', String(!!_findOpts.useRegex)); }
+      if (be) { be.classList.toggle('is-active', _findOpts.extended); be.setAttribute('aria-pressed', String(!!_findOpts.extended)); }
+      if (bs) { bs.classList.toggle('is-active', !!_findScope); bs.setAttribute('aria-pressed', String(!!_findScope)); }
     }
 
     function refreshFindMatches(jumpToFirst) {

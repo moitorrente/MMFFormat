@@ -32,15 +32,22 @@
 
       <div class="toolbar-group topbar-layout-group">
         <div class="topbar-panel-seg" role="group" aria-label="Paneles">
-          <button type="button" id="btn-toggle-left" class="btn btn-icon is-active" title="Mostrar/ocultar panel de entrada"></button>
-          <button type="button" id="btn-toggle-right" class="btn btn-icon is-active" title="Mostrar/ocultar panel de análisis"></button>
+          <button type="button" id="btn-toggle-left" class="btn btn-icon is-active" title="Mostrar/ocultar panel de entrada" aria-label="Mostrar u ocultar panel de entrada" aria-pressed="true"></button>
+          <button type="button" id="btn-toggle-right" class="btn btn-icon is-active" title="Mostrar/ocultar panel de análisis" aria-label="Mostrar u ocultar panel de análisis" aria-pressed="true"></button>
         </div>
         <button type="button" id="btn-settings" class="btn btn-icon topbar-settings-btn" title="Configuración (Ctrl+,)" aria-label="Configuración"></button>
       </div>
     </header>
 
+    <!-- Compact Pane Switcher (visible on narrow screens <= 720px) -->
+    <nav id="compact-pane-switcher" class="compact-pane-switcher" role="tablist" aria-label="Cambiar panel activo">
+      <button type="button" class="compact-pane-btn" data-compact-pane="left" role="tab" aria-selected="false">Entrada</button>
+      <button type="button" class="compact-pane-btn is-active" data-compact-pane="center" role="tab" aria-selected="true">Visor</button>
+      <button type="button" class="compact-pane-btn" data-compact-pane="right" role="tab" aria-selected="false">Análisis</button>
+    </nav>
+
     <!-- 3-Pane IDE Workspace -->
-    <main id="workspace" class="workspace">
+    <main id="workspace" class="workspace" data-compact-pane="center">
       <section id="pane-left" class="pane pane-left">
         <div class="pane-header">
           <span>Entrada</span>
@@ -94,6 +101,7 @@
             placeholder=""
           ></textarea>
           <div id="input-empty-state" class="input-empty-state">
+            <div class="input-empty-hint">Pega (<kbd>Ctrl+V</kbd>), escribe o arrastra un archivo</div>
             <div class="input-empty-actions">
               <button type="button" id="btn-empty-paste" class="btn btn-xs">Pegar</button>
               <button type="button" id="btn-empty-open" class="btn btn-xs">Abrir archivo</button>
@@ -124,9 +132,9 @@
           <span class="toolbar-spacer"></span>
           <div class="viewer-toolbar-actions">
             <div class="topbar-segmented" role="group" aria-label="Plegado del árbol">
-              <button type="button" id="btn-expand-all" class="btn btn-icon" title="Expandir todo"></button>
-              <button type="button" id="btn-collapse-all" class="btn btn-icon" title="Colapsar todo"></button>
-              <select id="collapse-level-select" class="select" title="Colapsar hasta nivel">
+              <button type="button" id="btn-expand-all" class="btn btn-icon" title="Expandir todo" aria-label="Expandir todo"></button>
+              <button type="button" id="btn-collapse-all" class="btn btn-icon" title="Colapsar todo" aria-label="Colapsar todo"></button>
+              <select id="collapse-level-select" class="select" title="Colapsar hasta nivel" aria-label="Colapsar hasta nivel">
                 <option value="">Nivel</option>
                 <option value="1">Niv. 1</option>
                 <option value="2">Niv. 2</option>
@@ -154,7 +162,7 @@
             <div class="viewer-display-tools" role="group" aria-label="Ajustes de lectura">
               <button type="button" id="btn-viewer-find" class="viewer-tool-btn" title="Buscar en el visor (Ctrl+F)" aria-label="Buscar en el visor"></button>
               <button type="button" id="btn-hide-xml-attrs" class="viewer-tool-btn" title="Ocultar o mostrar atributos XML en el visor">Sin @</button>
-              <button type="button" id="btn-focus-mode" class="viewer-tool-btn" title="Modo foco: expandir solo el visor" aria-label="Modo foco"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
+              <button type="button" id="btn-focus-mode" class="viewer-tool-btn" title="Modo foco: expandir solo el visor (Alt+Z)" aria-label="Modo foco" aria-pressed="false"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
               <div class="dropdown-wrap" id="viewer-view-dropdown">
                 <button type="button" id="btn-viewer-view" class="viewer-tool-btn" aria-haspopup="true" aria-expanded="false" title="Ajustes de lectura (Wrap, sangría, fuente, guías)">Vista <span class="dropdown-caret">▾</span></button>
                 <div id="viewer-view-menu" class="dropdown-menu dropdown-menu-right viewer-view-popover" role="menu">
@@ -207,12 +215,12 @@
               <span id="viewer-find-icon" class="search-box-icon" aria-hidden="true"></span>
               <input type="text" id="viewer-find-input" class="viewer-find-input" placeholder="Buscar en el visor..." autocomplete="off" spellcheck="false">
               <span id="viewer-find-count" class="search-inline-count"></span>
-              <button type="button" id="viewer-find-case" class="search-icon-btn" title="Distinguir mayúsculas/minúsculas">Aa</button>
-              <button type="button" id="viewer-find-regex" class="search-icon-btn" title="Expresión regular (Regex)">.*</button>
-              <button type="button" id="viewer-find-filter" class="search-icon-btn search-filter-btn" title="Ocultar líneas sin coincidencias">Solo</button>
-              <button type="button" id="viewer-find-prev" class="search-icon-btn" title="Coincidencia anterior (Shift+Enter)">↑</button>
-              <button type="button" id="viewer-find-next" class="search-icon-btn" title="Siguiente coincidencia (Enter)">↓</button>
-              <button type="button" id="viewer-find-close" class="search-icon-btn" title="Cerrar buscador (Esc)">✕</button>
+              <button type="button" id="viewer-find-case" class="search-icon-btn" title="Distinguir mayúsculas/minúsculas" aria-label="Distinguir mayúsculas y minúsculas" aria-pressed="false">Aa</button>
+              <button type="button" id="viewer-find-regex" class="search-icon-btn" title="Expresión regular (Regex)" aria-label="Usar expresión regular" aria-pressed="false">.*</button>
+              <button type="button" id="viewer-find-filter" class="search-icon-btn search-filter-btn" title="Ocultar líneas sin coincidencias" aria-label="Mostrar solo líneas con coincidencias" aria-pressed="false">Solo</button>
+              <button type="button" id="viewer-find-prev" class="search-icon-btn" title="Coincidencia anterior (Shift+Enter)" aria-label="Coincidencia anterior">↑</button>
+              <button type="button" id="viewer-find-next" class="search-icon-btn" title="Siguiente coincidencia (Enter)" aria-label="Siguiente coincidencia">↓</button>
+              <button type="button" id="viewer-find-close" class="search-icon-btn" title="Cerrar buscador (Esc)" aria-label="Cerrar buscador">✕</button>
             </div>
             <div id="viewer-find-error" class="viewer-find-error" hidden></div>
           </div>
@@ -262,6 +270,8 @@
         <option value="contraste">Alto contraste</option>
       </select>
       <div class="status-shortcuts">
+        <button type="button" id="btn-status-editor" class="status-link" title="Abrir Editor de texto técnico (Alt+N)">Editor</button>
+        <span aria-hidden="true">·</span>
         <button type="button" id="btn-open-guide" class="status-link" title="Todas las funcionalidades y cómo se usan">Guía</button>
         <span aria-hidden="true">·</span>
         <button type="button" id="btn-open-palette" class="status-link" title="Paleta de comandos (Ctrl+K)">Ctrl+K comandos</button>
@@ -326,7 +336,7 @@
           </div>
         </div>
         <div class="diff-header-meta">
-          <button type="button" id="btn-diff-fullscreen" class="btn btn-sm btn-icon" title="Pantalla completa (Alt+Enter)"></button>
+          <button type="button" id="btn-diff-fullscreen" class="btn btn-sm btn-icon" title="Pantalla completa (Alt+Enter)" aria-label="Pantalla completa del comparador"></button>
           <button type="button" class="btn btn-sm js-close-modal">Cerrar</button>
         </div>
       </div>
@@ -493,11 +503,15 @@
             <div class="shortcut-row"><span>Formatear y guardar en historial</span><kbd>Ctrl+Enter</kbd></div>
             <div class="shortcut-row"><span>Buscador rápido flotante (Visor o Diff)</span><kbd>Ctrl+F</kbd></div>
             <div class="shortcut-row"><span>Mostrar / ocultar panel de entrada</span><kbd>Ctrl+B</kbd></div>
+            <div class="shortcut-row"><span>Alternar Modo foco (solo visor)</span><kbd>Alt+Z</kbd></div>
             <div class="shortcut-row"><span>Cerrar modal o menú</span><kbd>Esc</kbd></div>
           </div>
           <div class="shortcut-group">
             <div class="shortcut-group-title">Pestañas y Comparador</div>
             <div class="shortcut-row"><span>Nueva pestaña de traza</span><kbd>Alt+T</kbd></div>
+            <div class="shortcut-row"><span>Reabrir última pestaña cerrada</span><kbd>Alt+Shift+T</kbd></div>
+            <div class="shortcut-row"><span>Cerrar pestaña actual</span><kbd>Alt+W</kbd></div>
+            <div class="shortcut-row"><span>Cambiar a pestaña 1–8</span><kbd>Alt+1…8</kbd></div>
             <div class="shortcut-row"><span>Abrir Comparador (Diff)</span><kbd>Alt+D</kbd></div>
             <div class="shortcut-row"><span>Abrir Editor de texto técnico</span><kbd>Alt+N</kbd></div>
             <div class="shortcut-row"><span>Renombrar pestaña</span><kbd>Doble clic</kbd></div>
@@ -1092,7 +1106,7 @@
           </div>
         </div>
         <div class="modal-header-actions">
-          <button type="button" id="btn-sp-fullscreen" class="btn btn-sm btn-icon" title="Pantalla completa"></button>
+          <button type="button" id="btn-sp-fullscreen" class="btn btn-sm btn-icon" title="Pantalla completa" aria-label="Pantalla completa del editor"></button>
           <button type="button" class="btn btn-sm js-close-modal">Cerrar</button>
         </div>
       </div>
@@ -1217,14 +1231,14 @@
               <span id="sp-find-icon" class="search-box-icon" aria-hidden="true"></span>
               <input type="text" id="sp-find-input" class="viewer-find-input" placeholder="Buscar…" autocomplete="off" spellcheck="false">
               <span id="sp-find-count" class="search-inline-count"></span>
-              <button type="button" id="sp-find-case" class="search-icon-btn" title="Distinguir mayúsculas/minúsculas">Aa</button>
-              <button type="button" id="sp-find-word" class="search-icon-btn" title="Palabra completa">ab</button>
-              <button type="button" id="sp-find-regex" class="search-icon-btn" title="Expresión regular (Regex)">.*</button>
-              <button type="button" id="sp-find-ext" class="search-icon-btn" title="Modo extendido (\n, \t, \r)">\n</button>
-              <button type="button" id="sp-find-sel" class="search-icon-btn" title="Buscar y reemplazar solo en la selección">Sel</button>
-              <button type="button" id="btn-sp-find-prev" class="search-icon-btn" title="Coincidencia anterior (Shift+Enter)">↑</button>
-              <button type="button" id="btn-sp-find-next" class="search-icon-btn" title="Siguiente coincidencia (Enter)">↓</button>
-              <button type="button" id="btn-sp-find-close" class="search-icon-btn" title="Cerrar buscador (Esc)">✕</button>
+              <button type="button" id="sp-find-case" class="search-icon-btn" title="Distinguir mayúsculas/minúsculas" aria-label="Distinguir mayúsculas y minúsculas" aria-pressed="false">Aa</button>
+              <button type="button" id="sp-find-word" class="search-icon-btn" title="Palabra completa" aria-label="Coincidir palabra completa" aria-pressed="false">ab</button>
+              <button type="button" id="sp-find-regex" class="search-icon-btn" title="Expresión regular (Regex)" aria-label="Usar expresión regular" aria-pressed="false">.*</button>
+              <button type="button" id="sp-find-ext" class="search-icon-btn" title="Modo extendido (\n, \t, \r)" aria-label="Modo extendido de saltos y tabuladores" aria-pressed="false">\n</button>
+              <button type="button" id="sp-find-sel" class="search-icon-btn" title="Buscar y reemplazar solo en la selección" aria-label="Buscar solo en la selección" aria-pressed="false">Sel</button>
+              <button type="button" id="btn-sp-find-prev" class="search-icon-btn" title="Coincidencia anterior (Shift+Enter)" aria-label="Coincidencia anterior">↑</button>
+              <button type="button" id="btn-sp-find-next" class="search-icon-btn" title="Siguiente coincidencia (Enter)" aria-label="Siguiente coincidencia">↓</button>
+              <button type="button" id="btn-sp-find-close" class="search-icon-btn" title="Cerrar buscador (Esc)" aria-label="Cerrar buscador">✕</button>
             </div>
             <div id="sp-replace-row" class="viewer-find-row sp-replace-row" hidden>
               <input type="text" id="sp-replace-input" class="viewer-find-input sp-replace-input" placeholder="Reemplazar con…" autocomplete="off" spellcheck="false">

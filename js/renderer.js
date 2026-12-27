@@ -28,6 +28,7 @@
       onContextMenu: null,
       onResetFilter: null,
       onBookmarksChange: null,
+      onLoadSample: null,
       onToast: null
     };
     var _rawEmbeddedIds = new Set();
@@ -84,6 +85,7 @@
         if (typeof options.onContextMenu === 'function') _options.onContextMenu = options.onContextMenu;
         if (typeof options.onResetFilter === 'function') _options.onResetFilter = options.onResetFilter;
         if (typeof options.onBookmarksChange === 'function') _options.onBookmarksChange = options.onBookmarksChange;
+        if (typeof options.onLoadSample === 'function') _options.onLoadSample = options.onLoadSample;
         if (typeof options.onToast === 'function') _options.onToast = options.onToast;
       }
 
@@ -104,14 +106,15 @@
           '<button type="button" class="btn btn-sm js-hero-open">Abrir archivo</button>' +
           '<button type="button" class="btn btn-sm js-hero-editor">Abrir Editor (Alt+N)</button>' +
           '</div>' +
+          '<div class="viewer-empty-hero-caption">O prueba un ejemplo interactivo:</div>' +
           '<div class="viewer-empty-hero-formats">' +
-          '<span class="hero-fmt-pill">XML</span>' +
-          '<span class="hero-fmt-pill">JSON</span>' +
-          '<span class="hero-fmt-pill">NDJSON</span>' +
-          '<span class="hero-fmt-pill">CSV/TSV</span>' +
-          '<span class="hero-fmt-pill">SQL</span>' +
-          '<span class="hero-fmt-pill">HTTP/Log</span>' +
-          '<span class="hero-fmt-pill">Base64</span>' +
+          '<button type="button" class="hero-fmt-pill js-hero-sample" data-sample="xml" title="Cargar ejemplo XML con JSON embebido">XML</button>' +
+          '<button type="button" class="hero-fmt-pill js-hero-sample" data-sample="json" title="Cargar ejemplo JSON">JSON</button>' +
+          '<button type="button" class="hero-fmt-pill js-hero-sample" data-sample="ndjson" title="Cargar ejemplo NDJSON / JSON Lines">NDJSON</button>' +
+          '<button type="button" class="hero-fmt-pill js-hero-sample" data-sample="csv" title="Cargar ejemplo CSV tabular">CSV/TSV</button>' +
+          '<button type="button" class="hero-fmt-pill js-hero-sample" data-sample="sql" title="Cargar ejemplo SQL con parámetros">SQL</button>' +
+          '<button type="button" class="hero-fmt-pill js-hero-sample" data-sample="http" title="Cargar ejemplo HTTP / Log">HTTP/Log</button>' +
+          '<button type="button" class="hero-fmt-pill js-hero-sample" data-sample="base64" title="Cargar ejemplo con payload Base64">Base64</button>' +
           '</div>' +
           '</div>';
         var hp = container.querySelector('.js-hero-paste');
@@ -120,6 +123,13 @@
         if (ho) ho.addEventListener('click', function () { var b = document.getElementById('btn-empty-open'); if (b) b.click(); });
         var he = container.querySelector('.js-hero-editor');
         if (he) he.addEventListener('click', function () { if (MMF.scratchpad && MMF.scratchpad.open) MMF.scratchpad.open(); });
+        var sampleBtns = container.querySelectorAll('.js-hero-sample');
+        for (var si = 0; si < sampleBtns.length; si++) {
+          sampleBtns[si].addEventListener('click', function () {
+            var kind = this.getAttribute('data-sample');
+            if (typeof _options.onLoadSample === 'function') _options.onLoadSample(kind);
+          });
+        }
         bindEvents();
         notifyBookmarksChange();
         return;
