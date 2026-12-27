@@ -244,16 +244,16 @@
         '<button type="button" id="mmf-search-next" class="search-icon-btn" title="Siguiente coincidencia" aria-label="Siguiente coincidencia" hidden>' + MMF.icons.arrowDown + '</button>' +
         '<button type="button" id="mmf-search-clear" class="search-icon-btn" title="Limpiar búsqueda" aria-label="Limpiar búsqueda" hidden>' + MMF.icons.close + '</button>' +
         '</div>' +
-        '<div class="search-bar-sub" hidden>' +
-        '<div class="search-sub-actions">' +
-        '<button type="button" id="mmf-hide-attrs" class="only-matches-btn' + (_hideXmlAttrs ? ' is-active' : '') + '" title="Ocultar atributos XML (@attr)" hidden>Sin @</button>' +
-        '<button type="button" id="mmf-watch-only" class="only-matches-btn watch-filter-btn' + (_watchOnly ? ' is-active' : '') + '" title="Mostrar solo campos fijados con chincheta" hidden>' + MMF.icons.pinFilled + ' <span>0</span></button>' +
+        '<div id="mmf-search-error" class="search-error"></div>' +
+        '<div id="mmf-fields-filter-row" class="fields-filter-row" hidden>' +
+        '<div id="mmf-fields-extra-bar" class="fields-extra-bar" hidden></div>' +
+        '<div class="search-sub-actions" hidden>' +
+        '<button type="button" id="mmf-hide-attrs" class="src-filter-pill' + (_hideXmlAttrs ? ' is-active' : '') + '" title="Ocultar atributos XML (@attr)" hidden>Sin @</button>' +
+        '<button type="button" id="mmf-watch-only" class="src-filter-pill watch-filter-btn' + (_watchOnly ? ' is-active' : '') + '" title="Mostrar solo campos fijados con chincheta" hidden>' + MMF.icons.pinFilled + ' <span>0</span></button>' +
         '<button type="button" id="mmf-copy-visible-fields" class="only-matches-btn" title="Copiar todos los campos visibles como CLAVE=VALOR" hidden>Copiar</button>' +
         '<button type="button" id="mmf-clear-all-filters" class="only-matches-btn" title="Limpiar todos los filtros activos" hidden>× Limpiar</button>' +
         '</div>' +
         '</div>' +
-        '<div id="mmf-search-error" class="search-error"></div>' +
-        '<div id="mmf-fields-extra-bar" class="fields-extra-bar" hidden></div>' +
         '</div>'
       );
     }
@@ -739,15 +739,16 @@
       var clearSearchBtn = document.getElementById('mmf-search-clear');
       var prevSearchBtn = document.getElementById('mmf-search-prev');
       var nextSearchBtn = document.getElementById('mmf-search-next');
-      var subBarEl = wrap.parentElement ? wrap.parentElement.querySelector('.search-bar-sub') : null;
-      var subActionsEl = wrap.parentElement ? wrap.parentElement.querySelector('.search-sub-actions') : null;
+      var filterRowEl = document.getElementById('mmf-fields-filter-row');
+      var subActionsEl = filterRowEl ? filterRowEl.querySelector('.search-sub-actions') : null;
 
       if (clearSearchBtn) clearSearchBtn.hidden = !qTrim;
       if (prevSearchBtn) prevSearchBtn.hidden = !qTrim;
       if (nextSearchBtn) nextSearchBtn.hidden = !qTrim;
 
       if (hideAttrsBtn) {
-        hideAttrsBtn.hidden = !hasXmlAttrFields;
+        var showHideAttrs = hasXmlAttrFields && (_sourceFilter === 'all' || _sourceFilter === 'XML');
+        hideAttrsBtn.hidden = !showHideAttrs;
         hideAttrsBtn.classList.toggle('is-active', _hideXmlAttrs);
       }
       if (searchFilterBtn) {
@@ -774,14 +775,15 @@
       if (clearAllFiltersBtn) {
         clearAllFiltersBtn.hidden = activeFilterCount < 2;
       }
-      if (subActionsEl || subBarEl) {
+      if (subActionsEl || filterRowEl) {
         var showSubActions =
           (hideAttrsBtn && !hideAttrsBtn.hidden) ||
           (watchOnlyBtn && !watchOnlyBtn.hidden) ||
           (copyVisBtn && !copyVisBtn.hidden) ||
           (clearAllFiltersBtn && !clearAllFiltersBtn.hidden);
         if (subActionsEl) subActionsEl.hidden = !showSubActions;
-        if (subBarEl) subBarEl.hidden = !showSubActions;
+        var hasExtraBar = !!(extraBarEl && !extraBarEl.hidden);
+        if (filterRowEl) filterRowEl.hidden = !(showSubActions || hasExtraBar);
       }
 
       var matches = (res && res.matchList) || [];

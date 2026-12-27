@@ -4690,13 +4690,39 @@ mark.mmf-mark.is-mark-active,
 }
 
 
-.fields-extra-bar {
+.fields-filter-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 5px;
-  margin-top: 4px;
+  margin-top: 2px;
+}
+
+.fields-filter-row[hidden] {
+  display: none;
+}
+
+.fields-filter-row .search-sub-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.fields-filter-row .search-sub-actions[hidden] {
+  display: none;
+}
+
+.fields-extra-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.fields-extra-bar[hidden] {
+  display: none;
 }
 
 .fields-src-filter-bar {
