@@ -239,14 +239,14 @@
         '</select>' +
         '<button type="button" id="mmf-search-case" class="search-icon-btn' + (_searchState.caseSensitive ? ' is-active' : '') + '" title="Distinguir mayúsculas/minúsculas">Aa</button>' +
         '<button type="button" id="mmf-search-regex" class="search-icon-btn' + (_searchState.useRegex ? ' is-active' : '') + '" title="Buscar con expresión regular (Regex)">.*</button>' +
-        '<button type="button" id="mmf-search-clear" class="search-icon-btn" title="Limpiar búsqueda" aria-label="Limpiar búsqueda" hidden>' + MMF.icons.close + '</button>' +
+        '<button type="button" id="mmf-search-filter" class="search-icon-btn search-filter-btn' + (_searchState.filterOnly ? ' is-active' : '') + '" title="Oculta en el visor las líneas que no coinciden con la búsqueda" hidden>Solo</button>' +
         '<button type="button" id="mmf-search-prev" class="search-icon-btn" title="Coincidencia anterior" aria-label="Coincidencia anterior" hidden>' + MMF.icons.arrowUp + '</button>' +
         '<button type="button" id="mmf-search-next" class="search-icon-btn" title="Siguiente coincidencia" aria-label="Siguiente coincidencia" hidden>' + MMF.icons.arrowDown + '</button>' +
+        '<button type="button" id="mmf-search-clear" class="search-icon-btn" title="Limpiar búsqueda" aria-label="Limpiar búsqueda" hidden>' + MMF.icons.close + '</button>' +
         '</div>' +
         '<div class="search-bar-sub" hidden>' +
         '<div class="search-sub-actions">' +
         '<button type="button" id="mmf-hide-attrs" class="only-matches-btn' + (_hideXmlAttrs ? ' is-active' : '') + '" title="Ocultar atributos XML (@attr)" hidden>Sin @</button>' +
-        '<button type="button" id="mmf-search-filter" class="only-matches-btn' + (_searchState.filterOnly ? ' is-active' : '') + '" title="Oculta en el visor las líneas que no coinciden con la búsqueda" hidden>Solo</button>' +
         '<button type="button" id="mmf-watch-only" class="only-matches-btn watch-filter-btn' + (_watchOnly ? ' is-active' : '') + '" title="Mostrar solo campos fijados con chincheta" hidden>' + MMF.icons.pinFilled + ' <span>0</span></button>' +
         '<button type="button" id="mmf-copy-visible-fields" class="only-matches-btn" title="Copiar todos los campos visibles como CLAVE=VALOR" hidden>Copiar</button>' +
         '<button type="button" id="mmf-clear-all-filters" class="only-matches-btn" title="Limpiar todos los filtros activos" hidden>× Limpiar</button>' +
@@ -760,17 +760,23 @@
         watchOnlyBtn.classList.toggle('is-active', _watchOnly);
       }
       var hasActiveFilter = !!(qTrim || _watchOnly || _onlyAlerts || _sourceFilter !== 'all');
+      var activeFilterCount =
+        (qTrim ? 1 : 0) +
+        (_watchOnly ? 1 : 0) +
+        (_onlyAlerts ? 1 : 0) +
+        (_sourceFilter !== 'all' ? 1 : 0) +
+        (_hideXmlAttrs ? 1 : 0) +
+        (_searchState.filterOnly ? 1 : 0);
       if (copyVisBtn) {
         copyVisBtn.hidden = !(hasActiveFilter && visibleFields.length > 0);
         copyVisBtn.textContent = 'Copiar (' + visibleFields.length + ')';
       }
       if (clearAllFiltersBtn) {
-        clearAllFiltersBtn.hidden = !(hasActiveFilter || _hideXmlAttrs || _searchState.filterOnly);
+        clearAllFiltersBtn.hidden = activeFilterCount < 2;
       }
       if (subActionsEl || subBarEl) {
         var showSubActions =
           (hideAttrsBtn && !hideAttrsBtn.hidden) ||
-          (searchFilterBtn && !searchFilterBtn.hidden) ||
           (watchOnlyBtn && !watchOnlyBtn.hidden) ||
           (copyVisBtn && !copyVisBtn.hidden) ||
           (clearAllFiltersBtn && !clearAllFiltersBtn.hidden);
