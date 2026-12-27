@@ -3384,6 +3384,17 @@ mark.mmf-mark.is-mark-active,
   min-height: 0;
 }
 
+.modal-table-body > .panel-section-table {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.modal-table-body .data-table-wrap {
+  flex: 1 1 0%;
+  min-height: 0;
+}
+
 /* Floating Quick Find Bar (Ctrl+F) */
 .viewer-find-bar {
   position: absolute;
