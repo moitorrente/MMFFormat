@@ -2708,6 +2708,20 @@
         assertEq(r3.text, 'a\n');
       });
 
+      test('SQL con prefijo de log y binding parameter: detecta sql-block y no rompe [1] como JSON', function () {
+        var raw = [
+          '2026-12-27 11:04:10.420 DEBUG [sync-repo] UPDATE lotes_sync SET estado = ? WHERE lote_id = ?;',
+          'binding parameter [1] as [VARCHAR] - [PROCESADO]',
+          'binding parameter [2] as [VARCHAR] - [L-904]'
+        ].join('\n');
+        var ast = MMF.parseTrace(raw);
+        var sqlSegs = ast.segments.filter(function (s) { return s.type === 'sql-block'; });
+        var jsonSegs = ast.segments.filter(function (s) { return s.type === 'json-block'; });
+        assertEq(sqlSegs.length, 1, 'debe detectar 1 bloque SQL');
+        assertEq(jsonSegs.length, 0, 'no debe parsear [1]/[2] como bloques JSON');
+        assertEq(sqlSegs[0].params.length, 2, 'debe asociar los 2 parametros binding');
+      });
+
       test('Scratchpad Recetas: extraccion entre delimitadores, paso desactivado y regex invalida', function () {
         var sample = 'user=ana, role=admin\nuser=luis, role=ops\nsin_usuario';
         var res = MMF.scratchpadRecipes.runPipeline(sample, [

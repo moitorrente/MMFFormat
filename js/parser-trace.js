@@ -1249,6 +1249,9 @@
   }
 
   function findInlineStructuredPayloadStart(lineText) {
+    // Never split Hibernate/MyBatis SQL parameter binding lines (e.g. "binding parameter [1] as [VARCHAR] - [VAL]")
+    if (isSqlParamLine(lineText)) return -1;
+
     // Look for '={' or ':{' or ' {' mid-line, or inline XML '<tag...' outside quoted KV values like p="<e j=\"...\">"
     var inKvQuote = '';
     var missingXmlCloseTags = {};
@@ -1282,6 +1285,15 @@
       }
       if (ch === '<' && prev !== '"' && prev !== "'" && looksLikeXmlBlockStart(lineText.slice(i, Math.min(lineText.length, i + 4096)), lineText, i, missingXmlCloseTags)) {
         return i;
+      }
+    }
+
+    // Inline SQL after a log prefix (e.g. "2026-12-27 11:04:10 DEBUG [repo] UPDATE tbl SET ...")
+    var sqlInlineMatch = /(?:[\]\-:\s])\b((?:SELECT|WITH|INSERT|UPDATE|DELETE|MERGE|CALL)\b[\s\S]+)$/i.exec(lineText);
+    if (sqlInlineMatch) {
+      var sqlOffset = lineText.length - sqlInlineMatch[1].length;
+      if (sqlOffset > 0 && MMF.decoders.tryParseSql(sqlInlineMatch[1])) {
+        return sqlOffset;
       }
     }
     return -1;
