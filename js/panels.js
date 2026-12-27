@@ -23,7 +23,6 @@
     var _lastBizErrCount = 0;
     var _fieldsRenderLimit = FIELDS_RENDER_STEP;
     var _lastFieldsKey = '';
-    var _lastVisibleFields = [];
     var _kbdFieldIdx = -1;
     var _warningsExpanded = false;
     var _previewedBinIds = {};
@@ -253,7 +252,6 @@
         '<div id="mmf-fields-extra-bar" class="fields-extra-bar" hidden></div>' +
         '<div class="search-sub-actions" hidden>' +
         '<button type="button" id="mmf-watch-only" class="src-filter-pill watch-filter-btn' + (_watchOnly ? ' is-active' : '') + '" title="Mostrar solo campos fijados con chincheta" hidden>' + MMF.icons.pinFilled + ' <span>0</span></button>' +
-        '<button type="button" id="mmf-copy-visible-fields" class="only-matches-btn" title="Copiar todos los campos visibles como CLAVE=VALOR" hidden>Copiar</button>' +
         '<button type="button" id="mmf-clear-all-filters" class="only-matches-btn" title="Limpiar todos los filtros activos" hidden>× Limpiar</button>' +
         '</div>' +
         '</div>' +
@@ -268,7 +266,6 @@
       var regexBtn = document.getElementById('mmf-search-regex');
       var filtBtn = document.getElementById('mmf-search-filter');
       var watchBtn = document.getElementById('mmf-watch-only');
-      var copyVisBtn = document.getElementById('mmf-copy-visible-fields');
       var clearAllFiltersBtn = document.getElementById('mmf-clear-all-filters');
       var clearBtn = document.getElementById('mmf-search-clear');
       var prevBtn = document.getElementById('mmf-search-prev');
@@ -390,20 +387,6 @@
           _watchOnly = !_watchOnly;
           watchBtn.classList.toggle('is-active', _watchOnly);
           renderFieldsList();
-        });
-      }
-
-      if (copyVisBtn) {
-        copyVisBtn.addEventListener('click', function () {
-          if (!_lastVisibleFields || _lastVisibleFields.length === 0) return;
-          var lines = _lastVisibleFields.map(function (f) {
-            return f.key + '=' + f.displayValue;
-          });
-          MMF.copyToClipboard(lines.join('\n')).then(function () {
-            if (_callbacks.onToast) {
-              _callbacks.onToast(_lastVisibleFields.length + (_lastVisibleFields.length === 1 ? ' campo copiado' : ' campos copiados'));
-            }
-          });
         });
       }
 
@@ -704,11 +687,9 @@
       }
 
       var qTrim = _searchState.query.trim();
-      _lastVisibleFields = visibleFields;
       _kbdFieldIdx = -1;
       var searchFilterBtn = document.getElementById('mmf-search-filter');
       var watchOnlyBtn = document.getElementById('mmf-watch-only');
-      var copyVisBtn = document.getElementById('mmf-copy-visible-fields');
       var clearAllFiltersBtn = document.getElementById('mmf-clear-all-filters');
       var clearSearchBtn = document.getElementById('mmf-search-clear');
       var prevSearchBtn = document.getElementById('mmf-search-prev');
@@ -729,23 +710,17 @@
         watchOnlyBtn.hidden = watchedInBase === 0 && !_watchOnly;
         watchOnlyBtn.classList.toggle('is-active', _watchOnly);
       }
-      var hasActiveFilter = !!(qTrim || _watchOnly || _onlyAlerts || _viewFilter !== 'all');
       var activeFilterCount =
         (qTrim ? 1 : 0) +
         (_watchOnly ? 1 : 0) +
         (_onlyAlerts ? 1 : 0) +
         (_searchState.filterOnly ? 1 : 0);
-      if (copyVisBtn) {
-        copyVisBtn.hidden = !(hasActiveFilter && visibleFields.length > 0);
-        copyVisBtn.textContent = 'Copiar (' + visibleFields.length + ')';
-      }
       if (clearAllFiltersBtn) {
         clearAllFiltersBtn.hidden = activeFilterCount < 2;
       }
       if (subActionsEl || filterRowEl) {
         var showSubActions =
           (watchOnlyBtn && !watchOnlyBtn.hidden) ||
-          (copyVisBtn && !copyVisBtn.hidden) ||
           (clearAllFiltersBtn && !clearAllFiltersBtn.hidden);
         if (subActionsEl) subActionsEl.hidden = !showSubActions;
         var hasExtraBar = !!(extraBarEl && !extraBarEl.hidden);
