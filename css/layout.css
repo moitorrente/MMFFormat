@@ -1739,7 +1739,6 @@ button.status-pill.status-warn:hover {
   border-radius: var(--radius-lg);
   box-shadow: var(--surface-highlight), var(--shadow-modal);
   overflow: hidden;
-  box-shadow: var(--shadow-modal);
 }
 
 .mmf-modal-card.mmf-modal-wide {

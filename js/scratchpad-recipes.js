@@ -704,6 +704,7 @@
           (_activeSteps.length > 0 ? '<button type="button" class="btn btn-xs js-rcp-clear" title="Quitar todos los pasos">Vaciar</button>' : '') +
           '<div class="sp-param-actions">' +
             '<button type="button" class="btn btn-xs js-rcp-copy">Copiar</button>' +
+            (ctx.openInNewNote ? '<button type="button" class="btn btn-xs js-rcp-new-note" title="Abrir resultado en una nota nueva sin modificar esta">En nota nueva</button>' : '') +
             '<button type="button" class="btn btn-xs btn-primary js-rcp-apply">Aplicar</button>' +
             '<button type="button" class="btn btn-xs js-rcp-close">Cerrar</button>' +
           '</div>' +
@@ -735,8 +736,8 @@
 
     paramBody.onkeydown = function (ev) {
       if (ev.target && ev.target.classList && ev.target.classList.contains('sp-rcp-save-inp')) {
-        if (ev.key === 'Enter') { ev.preventDefault(); commitInlineSave(); }
-        else if (ev.key === 'Escape') { ev.preventDefault(); _saveInlineOpen = false; render(); }
+        if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); commitInlineSave(); }
+        else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); _saveInlineOpen = false; render(); }
       }
     };
 
@@ -948,6 +949,25 @@
         ctx.copyText(resC.fullText, 'Resultado de la receta copiado (' + countTextLines(resC.fullText) + ' lín.)');
         return;
       }
+      if (ev.target.closest('.js-rcp-new-note')) {
+        var resN = runPipeline(ctx.getTargetSlice().text, _activeSteps);
+        if (resN.error) {
+          ctx.toast(resN.error);
+          return;
+        }
+        if (!resN.fullText) {
+          ctx.toast('No hay salida para abrir en nota nueva');
+          return;
+        }
+        var curTitle = 'Receta';
+        var allR = allRecipes();
+        for (var rr = 0; rr < allR.length; rr++) {
+          if (allR[rr].id === _selectedRecipeId) { curTitle = allR[rr].name; break; }
+        }
+        ctx.openInNewNote(curTitle, resN.fullText);
+        ctx.close();
+        return;
+      }
       if (ev.target.closest('.js-rcp-apply')) {
         var target = ctx.getTargetSlice();
         var resA = runPipeline(target.text, _activeSteps);
@@ -965,6 +985,11 @@
     };
 
     render();
+    return {
+      refresh: function () {
+        if (!paramBar.hidden) updatePreviewOnly();
+      }
+    };
   }
 
   /* ---------------------------------------------------------------
@@ -1545,6 +1570,27 @@
     };
 
     render();
+    return {
+      refresh: function (notesChanged) {
+        if (paramBar.hidden) return;
+        if (notesChanged) {
+          var others = getOtherNotes();
+          var selEl = paramBody.querySelector('[data-cmp-field="noteBId"]');
+          if (selEl) {
+            var esc = MMF.escapeHtml;
+            var srcB = resolveSourceB(others);
+            var optsHtml = '';
+            for (var ni = 0; ni < others.length; ni++) {
+              var n = others[ni];
+              optsHtml += '<option value="' + esc(n.id) + '"' + (!srcB.isManual && srcB.note && n.id === srcB.note.id ? ' selected' : '') + '>' + esc(n.title) + '</option>';
+            }
+            optsHtml += '<option value="__manual__"' + (srcB.isManual ? ' selected' : '') + '>Pegar Lista B aquí…</option>';
+            selEl.innerHTML = optsHtml;
+          }
+        }
+        updatePreview();
+      }
+    };
   }
 
   MMF.scratchpadRecipes = {

@@ -7,6 +7,7 @@
   var HISTORY_KEY = 'mmfformat_history_v1';
   var TABS_KEY = 'mmfformat_tabs_v1';
   var SCRATCHPAD_KEY = 'mmfformat_scratchpad_v1';
+  var RECIPES_KEY = 'mmfformat_sp_recipes_v1';
   var MAX_HISTORY_ITEMS = 40;
   var MAX_ENTRY_CHARS = 120000;
   var MAX_TABS = 8;
@@ -169,7 +170,8 @@
       prefs: PREFS_KEY,
       history: HISTORY_KEY,
       tabs: TABS_KEY,
-      scratchpad: SCRATCHPAD_KEY
+      scratchpad: SCRATCHPAD_KEY,
+      recipes: RECIPES_KEY
     },
 
     getUsageBreakdown: function () {
@@ -177,9 +179,10 @@
         prefs: PREFS_KEY,
         history: HISTORY_KEY,
         tabs: TABS_KEY,
-        scratchpad: SCRATCHPAD_KEY
+        scratchpad: SCRATCHPAD_KEY,
+        recipes: RECIPES_KEY
       };
-      var out = { prefs: 0, history: 0, tabs: 0, scratchpad: 0, total: 0 };
+      var out = { prefs: 0, history: 0, tabs: 0, scratchpad: 0, recipes: 0, total: 0 };
       try {
         if (!global.localStorage) return out;
         for (var prop in keys) {
@@ -203,7 +206,7 @@
         if (!global.localStorage) return 0;
         for (var i = 0; i < global.localStorage.length; i++) {
           var k = global.localStorage.key(i);
-          if (!k) continue;
+          if (!k || k.indexOf('mmfformat_') !== 0) continue;
           var v = global.localStorage.getItem(k) || '';
           total += (k.length + v.length) * 2;
         }

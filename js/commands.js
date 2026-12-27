@@ -126,13 +126,13 @@
     {
       category: 'visor',
       title: 'Trazas enormes (Modo ligero automático)',
-      desc: 'Protege la fluidez del navegador al pegar archivos de más de 1 MB o más de 15.000 líneas.',
+      desc: 'Protege la fluidez del navegador al pegar archivos de más de 1 MB o más de 6.000 líneas (configurable: 4.000 / 6.000 / 12.000).',
       steps: [
         'Al superar el umbral, el visor muestra los primeros bloques al instante con paginación (<strong>Cargar +300</strong> / <strong>+1500</strong>) e <strong>Ir a línea</strong>.',
         'El buscador flotante <kbd>Ctrl+F</kbd> busca en <strong>toda</strong> la traza completa y salta automáticamente a la línea coincidente.',
-        'Si necesitas nodos colapsables y extracción de campos, pulsa <strong>Analizar completo</strong>.'
+        'Para trazas densas (&gt;8.000 nodos) por debajo del umbral, se auto-pliega al nivel 2 para mantener fluidez. Si necesitas nodos completos, pulsa <strong>Expandir todo</strong> o <strong>Analizar completo</strong>.'
       ],
-      keywords: 'grande mb lineas rendimiento modo ligero paginacion'
+      keywords: 'grande mb lineas rendimiento modo ligero paginacion nodos'
     },
     {
       category: 'visor',
@@ -140,7 +140,7 @@
       desc: 'Trabaja con hasta 8 trazas simultáneas, navega por niveles y marca líneas clave.',
       steps: [
         'Crea pestañas con <strong>+</strong> o <kbd>Alt+T</kbd>; <strong>arrástralas</strong> para reordenarlas, haz <strong>doble clic</strong> para renombrar, <strong>clic central</strong> para cerrar y <strong>clic derecho</strong> para abrir su menú (Proteger pestaña, Renombrar, Duplicar, Comparar con…, Cerrar otras).',
-        'Usa los botones de plegado, selector de <strong>Nivel</strong>, sangría (<code>2/3/4 sp</code>, <code>Tab</code>, <code>0 sp</code>) y <strong>Wrap</strong> / <strong>A-</strong> <strong>A+</strong>.',
+        'Usa los botones de plegado, <strong>Modo foco</strong> (solo visor), selector de <strong>Nivel</strong>, sangría (<code>2/3/4 sp</code>, <code>Tab</code>, <code>0 sp</code>) y <strong>Wrap</strong> / <strong>A-</strong> <strong>A+</strong>.',
         'Marca una línea con <kbd>Ctrl+F2</kbd> (o clic en el número de línea) y salta entre marcadores con <kbd>F2</kbd> / <kbd>Shift+F2</kbd>.'
       ],
       keywords: 'tabs pestanas marcadores bookmark f2 plegado sangria wrap'
@@ -184,12 +184,12 @@
       title: 'Comparador (Diff) e Historial',
       desc: 'Compara dos trazas o bloques de la misma traza con vistas lado a lado, unificada o por campos y guarda trazas localmente.',
       steps: [
-        'En <strong>Comparar</strong>, alterna entre <strong>Lado a lado</strong>, <strong>Unificado</strong> y <strong>Por campos</strong> (con emparejado inteligente por clave y delta numérico), activa <strong>Wrap</strong> o haz clic en las píldoras de estadísticas (<code>=</code>, <code>~</code>, <code>+</code>, <code>-</code>) para filtrar.',
-        'Usa <strong>Auto-dividir</strong>, <strong>Bloques ▾</strong> (en trazas mixtas) o clic derecho en una pestaña → <strong>Comparar con…</strong>. En <strong>Reglas ▾</strong> ignora fechas, UUIDs, atributos/namespaces XML, campos (en ambos modos) o una expresión <strong>Regex</strong>.',
-        'Exporta el resultado con <strong>Exportar ▾</strong> (texto, tabla <strong>Markdown</strong>, <strong>CSV</strong> o informe <strong>HTML</strong> autocontenido) y navega los cambios con <kbd>F7</kbd> / <kbd>Shift+F7</kbd> o el minimapa lateral.',
-        'En <strong>Historial</strong>, busca, filtra por formato/fijadas, renombra entradas y ábrelas con doble clic en una pestaña.'
+        'En <strong>Comparar</strong> (<kbd>Alt+D</kbd>), alterna entre <strong>Lado a lado</strong>, <strong>Unificado</strong> y <strong>Por campos</strong> (con emparejado inteligente por ID y delta numérico), activa <strong>Wrap</strong> o pulsa las píldoras (<code>=</code>, <code>~</code>, <code>+</code>, <code>-</code>) para filtrar.',
+        'Usa <strong>Auto-dividir</strong>, <strong>Bloques ▾</strong>, <strong>Entradas</strong> (acordeón desplegable) o clic derecho en una pestaña → <strong>Comparar con…</strong>. En <strong>Reglas ▾</strong> tienes <strong>5 presets rápidos</strong> (<em>Ruido de log</em>, <em>JSON equivalente</em>, <em>Solo valores XML</em>, <em>Texto flexible</em>, <em>Exacto</em>) además de reglas manuales y Regex.',
+        'Exporta con <strong>Exportar ▾</strong> (texto, <strong>Markdown</strong>, <strong>CSV</strong> o informe <strong>HTML</strong>), navega cambios con <kbd>F7</kbd> / <kbd>Shift+F7</kbd> o el minimapa, y alterna pantalla completa con <kbd>Alt+Enter</kbd>.',
+        'En <strong>Historial</strong>, busca, filtra por formato/fijadas/error, etiqueta entornos (<code>PRO/PRE/DEV</code>), renombra entradas y ábrelas con doble clic en una pestaña.'
       ],
-      keywords: 'comparador diff unificado markdown html csv regex bloques historial f7 autodividir normalizar delta'
+      keywords: 'comparador diff unificado markdown html csv regex bloques historial f7 autodividir normalizar delta presets alt+enter alt+d'
     },
     {
       category: 'herramientas',
@@ -199,9 +199,10 @@
         'Ábrelo siempre con <kbd>Alt+N</kbd> o <kbd>Ctrl+K</kbd>. El botón de la barra superior está oculto por defecto y se activa en <strong>Configuración → Apariencia</strong>.',
         'Cápsulas y barra compacta: elige tipo (<code>Auto</code>, <code>JSON</code>, <code>XML</code>, <code>SQL</code>, <code>CSV</code>, <code>HTTP/Log</code>, <code>KV</code>), pulsa <strong>Formatear</strong> (<kbd>Alt+Shift+F</kbd>) o <strong>Minificar</strong>, y usa menús con pistas visuales (<strong>Sin dup.</strong>, <strong>Ordenar</strong>, <strong>Limpiar</strong>, <strong>Lista</strong>, <strong>Aa</strong>, <strong>Códecs</strong>).',
         'Si seleccionas texto, aparece la insignia <code>Sel.</code> y todas las acciones actúan solo sobre la selección. En <em>Prefijo/Sufijo</em>, <em>Unir</em>, <em>Dividir</em> y <em>Plantilla por columnas</em> (<code>{{1}}</code>, <code>{{2}}</code>, presets SQL/JSON) hay presets y <strong>vista previa en vivo</strong>.',
-        'Usa <strong>clic derecho contextual</strong>, la pastilla de sugerencia inferior (Base64/URL/XML/escapado), <kbd>Ctrl+K</kbd> para filtrar las acciones del Editor, <kbd>Ctrl+F</kbd>/<kbd>Ctrl+H</kbd>/<kbd>F3</kbd> para buscar/reemplazar, <kbd>Ctrl+S</kbd> para descargar con extensión automática y <strong>Enviar ▾</strong> para mandarlo al Visor o Comparador.'
+        '<strong>Recetas por pasos</strong> (botón <strong>Recetas</strong>) encadena filtros, extracciones, columnas CSV, divisiones, recortes, prefijos/sufijos, limpieza, ordenación, frecuencias, plantillas y uniones con inspección intermedia, guardado en backup y <strong>En nota nueva</strong>. <strong>Comparar listas</strong> cruza dos notas (o texto pegado) con <strong>claves compuestas</strong> de hasta 3 columnas.',
+        'En pantalla completa (<kbd>Alt+Enter</kbd>), las acciones apiladas (Recetas, Comparar listas, Plantilla, etc.) se acoplan como panel lateral derecho. Usa <kbd>Ctrl+K</kbd>, <kbd>Ctrl+F</kbd>/<kbd>Ctrl+H</kbd>/<kbd>F3</kbd>, <kbd>Ctrl+S</kbd> y <strong>Enviar ▾</strong>.'
       ],
-      keywords: 'editor bloc notas scratchpad notepad formatear resaltar buscar reemplazar base64 url xml sql in duplicados ordenar presets plantilla template jcl alt+n ctrl+h ctrl+s alt+shift+f f3'
+      keywords: 'editor bloc notas scratchpad notepad formatear resaltar buscar reemplazar base64 url xml sql in duplicados ordenar presets plantilla template jcl recetas pipeline comparar listas clave compuesta alt+n alt+enter ctrl+h ctrl+s alt+shift+f f3'
     },
     {
       category: 'herramientas',
@@ -221,8 +222,8 @@
       steps: [
         '<kbd>Ctrl+K</kbd>: Paleta de comandos (con 36 acciones del Editor si está abierto) · <kbd>Ctrl+,</kbd>: Configuración (⚙) · <kbd>Alt+N</kbd>: Editor técnico · <kbd>Ctrl+F</kbd>: Buscador rápido · <kbd>Ctrl+B</kbd>: Entrada · <kbd>?</kbd>: Atajos.',
         '<kbd>Ctrl+Enter</kbd>: Formatear y guardar en historial · <kbd>Alt+T</kbd>: Nueva pestaña · <kbd>F3</kbd> / <kbd>Shift+F3</kbd>: Siguiente / anterior coincidencia en el visor · <kbd>Esc</kbd>: Cerrar paleta, menú, buscador o modal.',
-        '<kbd>Ctrl+F2</kbd> / <kbd>F2</kbd> / <kbd>Shift+F2</kbd>: Marcadores · <kbd>F7</kbd> / <kbd>Shift+F7</kbd>: Cambios en el Comparador.',
-        'Dentro del Editor: <kbd>Ctrl+H</kbd> reemplazar · <kbd>F3</kbd>/<kbd>Shift+F3</kbd> coincidencia · <kbd>Alt+Shift+F</kbd> formatear · <kbd>Ctrl+S</kbd> descargar · <kbd>Ctrl+D</kbd> duplicar · <kbd>Alt+↑↓</kbd> mover líneas.'
+        '<kbd>Ctrl+F2</kbd> / <kbd>F2</kbd> / <kbd>Shift+F2</kbd>: Marcadores · <kbd>Alt+D</kbd>: Comparador · <kbd>F7</kbd> / <kbd>Shift+F7</kbd>: Cambios en el Comparador.',
+        'En Editor y Comparador: <kbd>Alt+Enter</kbd> pantalla completa. Dentro del Editor: <kbd>Ctrl+H</kbd> reemplazar · <kbd>F3</kbd>/<kbd>Shift+F3</kbd> coincidencia · <kbd>Alt+Shift+F</kbd> formatear · <kbd>Ctrl+S</kbd> descargar · <kbd>Ctrl+D</kbd> duplicar · <kbd>Alt+↑↓</kbd> mover líneas.'
       ],
       keywords: 'atajos teclado shortcuts paleta configuracion ajustes editor bloc notas scratchpad ctrl+k ctrl+, alt+n ctrl+f ctrl+h f2 f3 f7 alt+t ctrl+s alt+shift+f csv visor coincidencias'
     }

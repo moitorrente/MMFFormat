@@ -2043,6 +2043,39 @@
       applyWrap();
       if (findBar && !findBar.hidden) refreshFindMatches(false);
       else renderHighlight();
+      if (_sidePanelCtrl && _sidePanelCtrl.refresh) _sidePanelCtrl.refresh(true);
+    }
+
+    var _sidePanelCtrl = null;
+    var _sidePanelRefreshTimer = null;
+    function scheduleSidePanelRefresh(notesChanged) {
+      if (!_sidePanelCtrl || !_sidePanelCtrl.refresh) return;
+      if (notesChanged) {
+        if (_sidePanelRefreshTimer) { clearTimeout(_sidePanelRefreshTimer); _sidePanelRefreshTimer = null; }
+        _sidePanelCtrl.refresh(true);
+        return;
+      }
+      if (_sidePanelRefreshTimer) clearTimeout(_sidePanelRefreshTimer);
+      _sidePanelRefreshTimer = setTimeout(function () {
+        _sidePanelRefreshTimer = null;
+        if (_sidePanelCtrl && _sidePanelCtrl.refresh) _sidePanelCtrl.refresh(false);
+      }, 140);
+    }
+
+    function createNoteWithContent(title, content) {
+      if (_state.notes.length >= MAX_NOTES) {
+        toast('Límite de ' + MAX_NOTES + ' notas alcanzado; usa Aplicar o Copiar.');
+        return;
+      }
+      var newId = 'sp_' + (_noteSeq++);
+      var cleanTitle = String(title || 'Resultado').slice(0, 32);
+      var newLang = (getSpPrefs().scratchpadDefaultLang) || 'auto';
+      _state.notes.push({ id: newId, title: cleanTitle, content: String(content || ''), lang: newLang });
+      _state.activeId = newId;
+      renderTabs();
+      syncEditorFromActiveNote();
+      saveState(_state);
+      toast('Resultado abierto en «' + cleanTitle + '»');
     }
 
     function commitContentChange(opts) {
@@ -2057,6 +2090,7 @@
       if (o.tabs) renderTabs();
       if (findBar && !findBar.hidden) refreshFindMatches(false);
       else scheduleHighlightRender(!!o.immediate);
+      scheduleSidePanelRefresh(!!o.tabs);
     }
 
     function applyTextUpdate(nextText, label, useSelection) {
@@ -2130,6 +2164,11 @@
         paramBar.hidden = true;
         paramBar.classList.remove('is-stacked', 'is-recipe-panel', 'is-recipe-mode', 'is-compare-mode');
       }
+      if (_sidePanelRefreshTimer) {
+        clearTimeout(_sidePanelRefreshTimer);
+        _sidePanelRefreshTimer = null;
+      }
+      _sidePanelCtrl = null;
       var rcpBtn = document.getElementById('btn-sp-recipes');
       if (rcpBtn) rcpBtn.classList.remove('is-active');
       if (paramBody) {
@@ -2402,6 +2441,15 @@
         if (e.target.classList && e.target.classList.contains('sp-param-inp')) updateParamPreview();
       });
       paramBody.addEventListener('keydown', function (e) {
+        if (paramBar && paramBar.classList.contains('is-recipe-panel')) {
+          if (e.key === 'Escape' && (!e.target || !e.target.classList || !e.target.classList.contains('sp-rcp-save-inp'))) {
+            e.preventDefault();
+            e.stopPropagation();
+            closeParamBar();
+            editor.focus();
+          }
+          return;
+        }
         if (e.key === 'Enter') { e.preventDefault(); submitParamBar(); }
         else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeParamBar(); editor.focus(); }
       });
@@ -2710,10 +2758,11 @@
         if (paramBar) paramBar.classList.add('is-recipe-mode');
         var rcpToggleBtn = document.getElementById('btn-sp-recipes');
         if (rcpToggleBtn) rcpToggleBtn.classList.add('is-active');
-        MMF.scratchpadRecipes.openPanel({
+        _sidePanelCtrl = MMF.scratchpadRecipes.openPanel({
           paramBar: paramBar,
           paramBody: paramBody,
           getTargetSlice: function () { return getTargetSlice(true); },
+          openInNewNote: createNoteWithContent,
           applyResult: applyTextUpdate,
           copyText: function (txt, msg) {
             if (!txt) { toast('No hay salida para copiar'); return; }
@@ -2732,27 +2781,13 @@
         closeCtxMenu();
         closeParamBar();
         if (paramBar) paramBar.classList.add('is-compare-mode');
-        MMF.scratchpadRecipes.openListComparePanel({
+        _sidePanelCtrl = MMF.scratchpadRecipes.openListComparePanel({
           paramBar: paramBar,
           paramBody: paramBody,
           getTargetSlice: function () { return getTargetSlice(true); },
           getNotes: function () { return _state.notes; },
           getActiveNoteId: function () { return _state.activeId; },
-          openInNewNote: function (title, content) {
-            if (_state.notes.length >= MAX_NOTES) {
-              toast('Límite de ' + MAX_NOTES + ' notas alcanzado; usa Aplicar o Copiar.');
-              return;
-            }
-            var newId = 'sp_' + (_noteSeq++);
-            var cleanTitle = String(title || 'Resultado').slice(0, 32);
-            var newLang = (getSpPrefs().scratchpadDefaultLang) || 'auto';
-            _state.notes.push({ id: newId, title: cleanTitle, content: String(content || ''), lang: newLang });
-            _state.activeId = newId;
-            renderTabs();
-            syncEditorFromActiveNote();
-            saveState(_state);
-            toast('Resultado abierto en «' + cleanTitle + '»');
-          },
+          openInNewNote: createNoteWithContent,
           applyResult: applyTextUpdate,
           copyText: function (txt, msg) {
             if (!txt) { toast('No hay salida para copiar'); return; }
@@ -3199,6 +3234,7 @@
     _runtime = {
       runOp: runOp,
       runAction: runAction,
+      closeParamBar: closeParamBar,
       applyDefaultPrefs: function () {
         var p = getSpPrefs();
         _state.wrap = !!p.scratchpadDefaultWrap;
@@ -3883,7 +3919,8 @@
     }
     var paramBar = document.getElementById('sp-param-bar');
     if (paramBar && !paramBar.hidden) {
-      paramBar.hidden = true;
+      if (_runtime && _runtime.closeParamBar) _runtime.closeParamBar();
+      else paramBar.hidden = true;
       var ed1 = document.getElementById('sp-editor');
       if (ed1) ed1.focus();
       return true;

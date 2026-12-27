@@ -101,7 +101,7 @@
 
     function updateStorageUsageMeter() {
       if (!storageUsageEl || !MMF.storage || !MMF.storage.getUsageBytes) return;
-      var br = MMF.storage.getUsageBreakdown ? MMF.storage.getUsageBreakdown() : { total: MMF.storage.getUsageBytes(), history: 0, tabs: 0, scratchpad: 0, prefs: 0 };
+      var br = MMF.storage.getUsageBreakdown ? MMF.storage.getUsageBreakdown() : { total: MMF.storage.getUsageBytes(), history: 0, tabs: 0, scratchpad: 0, recipes: 0, prefs: 0 };
       var bytes = br.total || 0;
       var approxQuota = 5 * 1024 * 1024;
       var pct = Math.min(100, Math.round((bytes / approxQuota) * 100));
@@ -109,6 +109,7 @@
         'Historial: ' + MMF.formatBytes(br.history || 0) +
         ' · Pestañas: ' + MMF.formatBytes(br.tabs || 0) +
         ' · Editor: ' + MMF.formatBytes(br.scratchpad || 0) +
+        ' · Recetas: ' + MMF.formatBytes(br.recipes || 0) +
         ' · Ajustes: ' + MMF.formatBytes(br.prefs || 0);
       storageUsageEl.textContent = 'Uso local: ' + MMF.formatBytes(bytes) + ' / ~5 MB (' + pct + '%)';
       storageUsageEl.title = detail;
@@ -648,10 +649,11 @@
           if (typeof d.onWatchedChanged === 'function') d.onWatchedChanged();
           syncUi();
           updateStorageUsageMeter();
-          if (res.restoredTabs || res.restoredScratchpad) {
+          if (res.restoredTabs || res.restoredScratchpad || res.restoredRecipes) {
             var parts = ['ajustes'];
             if (res.restoredTabs) parts.push('pestañas');
             if (res.restoredScratchpad) parts.push('notas');
+            if (res.restoredRecipes) parts.push('recetas');
             notifyToast('Sesión importada (' + parts.join(', ') + ')');
           } else {
             notifyToast('Configuración importada');

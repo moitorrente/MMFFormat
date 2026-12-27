@@ -1007,8 +1007,16 @@
 
       syncActiveFilterWithAnalysis();
       reRenderViewer();
+      var nodeCount = (_currentTraceAst && _currentTraceAst.stats && _currentTraceAst.stats.nodeCount) || 0;
       if (rawChanged && (_prefs.initialFoldDepth === '2' || _prefs.initialFoldDepth === '3') && MMF.renderer.collapseToLevel) {
         MMF.renderer.collapseToLevel(parseInt(_prefs.initialFoldDepth, 10));
+      } else if (rawChanged && nodeCount > 8000 && MMF.renderer.collapseToLevel) {
+        MMF.renderer.collapseToLevel(2);
+        showToast('Traza densa (' + nodeCount + ' nodos): auto-plegada al nivel 2 para mayor fluidez.', {
+          actionLabel: 'Expandir todo',
+          duration: 5000,
+          onAction: function () { MMF.renderer.expandAll(); }
+        });
       }
       _rightPanelPendingLargeNotice = null;
       if (_prefs.rightCollapsed) {
@@ -3689,8 +3697,29 @@
         { category: 'Análisis', title: 'Buscar en Campos', keywords: 'search filtrar', run: function () { if (_prefs.rightCollapsed) { _prefs.rightCollapsed = false; applyPanelLayout(); } MMF.panels.focusSearch(); } },
         { category: 'Análisis', title: 'Limpiar campos fijados (Watch)', keywords: 'chincheta pin favoritos watch', run: function () { if (MMF.storage && MMF.storage.clearWatchedFields) MMF.storage.clearWatchedFields(); if (MMF.panels && MMF.panels.refreshFields) MMF.panels.refreshFields(); showToast('Campos fijados limpiados'); } },
         { category: 'Herramientas', title: 'Abrir Editor de texto técnico', shortcut: 'Alt+N', keywords: 'editor bloc notas scratchpad notepad ultraedit lineas regex sql in', run: function () { if (MMF.scratchpad && MMF.scratchpad.open) MMF.scratchpad.open(); } },
-        { category: 'Herramientas', title: 'Abrir Comparador (Diff)', keywords: 'diff comparar', run: function () { var b = document.getElementById('btn-diff'); if (b) b.click(); } },
+        { category: 'Herramientas', title: 'Editor → Recetas por pasos', keywords: 'editor receta pipeline pasos filtrar extraer ordenar plantilla', run: function () {
+          if (MMF.scratchpad && MMF.scratchpad.open) {
+            MMF.scratchpad.open();
+            var b = document.getElementById('btn-sp-recipes');
+            if (b && !b.classList.contains('is-active')) b.click();
+          }
+        } },
+        { category: 'Herramientas', title: 'Editor → Comparar listas (A vs B)', keywords: 'editor comparar listas faltantes comunes cruce clave compuesta', run: function () {
+          if (MMF.scratchpad && MMF.scratchpad.open) {
+            MMF.scratchpad.open();
+            var b = document.querySelector('[data-sp-op="compare-lists"]');
+            if (b) b.click();
+          }
+        } },
+        { category: 'Herramientas', title: 'Abrir Comparador (Diff)', shortcut: 'Alt+D', keywords: 'diff comparar', run: function () { var b = document.getElementById('btn-diff'); if (b) b.click(); } },
         { category: 'Herramientas', title: 'Abrir Historial local', keywords: 'history guardados', run: function () { var b = document.getElementById('btn-history'); if (b) b.click(); } },
+        { category: 'Interfaz', title: 'Alternar Modo foco (Solo visor)', keywords: 'foco solo visor ocultar paneles expandir centro', run: function () { var b = document.getElementById('btn-focus-mode'); if (b) b.click(); } },
+        { category: 'Análisis', title: 'Limpiar todos los filtros (Visor y Campos)', keywords: 'limpiar reset filtros quitar busqueda', run: function () {
+          setViewFilter('all', false);
+          var cBtn = document.getElementById('mmf-clear-all-filters');
+          if (cBtn) cBtn.click();
+          showToast('Filtros limpiados');
+        } },
         { category: 'Interfaz', title: 'Configuración general', shortcut: 'Ctrl+,', keywords: 'opciones ajustes preferencias settings apariencia acento fuente', run: function () { if (_settingsCtrl) _settingsCtrl.open(); } },
         { category: 'Interfaz', title: 'Cambiar tema Oscuro / Claro', keywords: 'theme dark light', run: toggleThemeQuick },
         { category: 'Interfaz', title: 'Aumentar tamaño de interfaz (+5%)', keywords: 'zoom escala ui grande aumentar', run: function () { applyUiScaleCmd((parseInt(_prefs.uiScale, 10) || 100) + 5); } },

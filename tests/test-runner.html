@@ -2523,6 +2523,8 @@
           MMF.scratchpadRecipes.saveUserRecipes([
             { id: 'rcp_test', name: 'Mi Receta', steps: [{ type: 'clean', enabled: true, action: 'trim' }] }
           ]);
+          var br = MMF.storage.getUsageBreakdown();
+          assert(br.recipes > 0, 'getUsageBreakdown debe contabilizar las recetas guardadas');
           var exported = MMF.storage.exportConfigBundle();
           MMF.scratchpadRecipes.saveUserRecipes([]);
           var imp = MMF.storage.importConfigBundle(exported);
@@ -2531,6 +2533,20 @@
           assertEq(MMF.scratchpadRecipes.loadSavedRecipes()[0].name, 'Mi Receta');
         } finally {
           MMF.scratchpadRecipes.saveUserRecipes(prevRcp);
+        }
+      });
+
+      test('Storage getUsageBytes: ignora claves ajenas sin prefijo mmfformat_', function () {
+        var foreignKey = 'other_app_temp_audit_key';
+        try {
+          localStorage.setItem(foreignKey, new Array(5000).join('Z'));
+          var b1 = MMF.storage.getUsageBytes();
+          localStorage.removeItem(foreignKey);
+          var b2 = MMF.storage.getUsageBytes();
+          assertEq(b1, b2, 'getUsageBytes no debe sumar claves de otras apps');
+        } catch (e) {
+          try { localStorage.removeItem(foreignKey); } catch (e2) {}
+          throw e;
         }
       });
 

@@ -1045,11 +1045,27 @@
           .join('');
       }
 
-      var debouncedDiff = MMF.debounce(function () { runDiff(false); }, 180);
-      textA.addEventListener('input', debouncedDiff);
-      textB.addEventListener('input', debouncedDiff);
-      textA.addEventListener('paste', function () { setTimeout(function () { runDiff(false); }, 0); });
-      textB.addEventListener('paste', function () { setTimeout(function () { runDiff(false); }, 0); });
+      var _diffInputTimer = null;
+      function scheduleDiffRun() {
+        if (_diffInputTimer) clearTimeout(_diffInputTimer);
+        _diffInputTimer = setTimeout(function () {
+          _diffInputTimer = null;
+          runDiff(false);
+        }, 180);
+      }
+      textA.addEventListener('input', scheduleDiffRun);
+      textB.addEventListener('input', scheduleDiffRun);
+      var onDiffPaste = function () {
+        setTimeout(function () {
+          if (_diffInputTimer) {
+            clearTimeout(_diffInputTimer);
+            _diffInputTimer = null;
+          }
+          runDiff(false);
+        }, 0);
+      };
+      textA.addEventListener('paste', onDiffPaste);
+      textB.addEventListener('paste', onDiffPaste);
 
       function bindCardDrop(cardEl, textareaEl, sideLabel) {
         if (!cardEl || !textareaEl) return;

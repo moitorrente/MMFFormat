@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="css/theme.css">
   <link rel="stylesheet" href="css/layout.css">
   <link rel="stylesheet" href="css/viewer.css">
+  <link rel="stylesheet" href="css/scratchpad.css">
 </head>
 <body>
   <div class="app-shell">
@@ -406,6 +407,14 @@
                     <label class="chk-pill"><input type="checkbox" id="diff-opt-format" checked> Formatear antes</label>
                     <label class="chk-pill"><input type="checkbox" id="diff-opt-sort-keys"> Ordenar claves A-Z</label>
                     <label class="chk-pill" title="En la vista Por campos, empareja elementos de arrays/listas por su id/código aunque cambien de orden"><input type="checkbox" id="diff-opt-smart-match" checked> Emparejar por ID (Campos)</label>
+                    <div class="diff-opt-field diff-opt-field-spaced">
+                      <label for="diff-opt-ignore-fields" class="diff-ignore-fields-label">Ignorar campos (coma)</label>
+                      <input type="text" id="diff-opt-ignore-fields" class="input input-sm" placeholder="timestamp, traceId...">
+                    </div>
+                    <div class="diff-opt-field">
+                      <label for="diff-opt-ignore-regex" class="diff-ignore-fields-label">Ignorar patrón Regex</label>
+                      <input type="text" id="diff-opt-ignore-regex" class="input input-sm" placeholder="ej. \bTRX-\d+\b">
+                    </div>
                   </div>
                   <div class="diff-options-col">
                     <div class="dropdown-group-title">Ignorar ruido</div>
@@ -415,17 +424,6 @@
                     <label class="chk-pill"><input type="checkbox" id="diff-opt-case"> Mayúsculas / minúsculas</label>
                     <label class="chk-pill"><input type="checkbox" id="diff-opt-xml-attrs"> Atributos XML (@)</label>
                     <label class="chk-pill"><input type="checkbox" id="diff-opt-xml-ns"> Namespaces XML (ns:)</label>
-                  </div>
-                </div>
-                <div class="dropdown-sep"></div>
-                <div class="diff-options-inputs">
-                  <div class="diff-opt-field">
-                    <label for="diff-opt-ignore-fields" class="diff-ignore-fields-label">Ignorar campos (coma)</label>
-                    <input type="text" id="diff-opt-ignore-fields" class="input input-sm" placeholder="timestamp, traceId...">
-                  </div>
-                  <div class="diff-opt-field">
-                    <label for="diff-opt-ignore-regex" class="diff-ignore-fields-label">Ignorar patrón Regex</label>
-                    <input type="text" id="diff-opt-ignore-regex" class="input input-sm" placeholder="ej. \bTRX-\d+\b">
                   </div>
                 </div>
                 <div id="diff-regex-err" class="diff-regex-err" hidden></div>

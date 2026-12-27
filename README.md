@@ -24,7 +24,7 @@ Visor, formateador, comparador y analizador de trazas mixtas de backend en una a
 - **Resaltado sintáctico y números de línea** con guías visuales de bloque activo al pasar el ratón o seleccionar nodos.
 - **Controles contextuales**: la barra superior muestra únicamente las acciones aplicables a la traza cargada (`XML`/`JSON`/`CSV`/`HTTP/Log`, `Sin @`, plegado por nivel, sangría y extensiones de exportación).
 - **Buscador rápido inteligente (`Ctrl+F`)**: enfoca el buscador de **Campos** cuando está visible y abre la barra flotante sobre el visor cuando el panel derecho está oculto, en **Extractor** o en **Modo ligero**, evitando barras duplicadas.
-- **Protección para trazas grandes (`Modo ligero`)**: al superar `1 MB` o `15.000 líneas`, carga bloques paginados (`+300` / `+1500` líneas, `Ir a línea`) sin congelar el navegador, con búsqueda `Ctrl+F` sobre toda la traza y botón **Analizar completo** bajo demanda.
+- **Protección para trazas grandes (`Modo ligero`)**: al superar `1 MB` o `6.000 líneas` (configurable: `4.000` / `6.000` / `12.000`), carga bloques paginados (`+300` / `+1500` líneas, `Ir a línea`) sin congelar el navegador, con búsqueda `Ctrl+F` sobre toda la traza, recorte visual de líneas >4.000 caracteres y botón **Analizar completo** bajo demanda. Las trazas densas (>8.000 nodos) por debajo del umbral se auto-pliegan al nivel 2 para mayor fluidez.
 - **Exportación y utilidades**: copiar formateado/minificado/**anonimizado** (enmascara JWT, cabeceras sensibles, emails, IBAN y tarjetas), exportación a `.txt`/`.json`/`.xml`/`.csv`, **pestañas múltiples** (`Alt+T`), **marcadores (`F2`)**, **breadcrumb** contextual, clic derecho y **Guía interactiva de funcionalidades (`Guía`)**.
 
 ### 3. Panel de análisis
@@ -41,13 +41,13 @@ Visor, formateador, comparador y analizador de trazas mixtas de backend en una a
 - **Comparador (`Diff`)**:
   - Vistas **Lado a lado**, **Unificado** y **Por campos** (con normalización semántica XML KV, emparejado inteligente de listas por clave natural como `id`/`sku`/`code` y **delta numérico**).
   - **Contexto colapsable** (`… N líneas iguales`), motor optimizado hasta `5.000` líneas por lado (LCS + **Myers diff**) con aviso de truncado, toggle **Wrap** y **píldoras de estadísticas clicables** como filtro (`=`, `~`, `+`, `-`).
-  - **Reglas ▾**: ordenar claves A-Z, ignorar fechas/UUIDs/espacios/mayúsculas, **atributos XML (`@`)**, **namespaces XML (`ns:`)**, **campos** (en `Líneas` y `Por campos`, con botón **Ignorar** al hover) y **patrón Regex personalizado**.
-  - **Entradas rápidas y Exportar ▾**: `Auto-dividir`, selector **Bloques ▾** en trazas mixtas, `A ↔ B`, menú **Comparar con…** desde pestañas, navegación `F7` / `Shift+F7`, minimapa, pantalla completa y exportación a **texto**, tabla **Markdown**, **CSV** e **informe HTML** autocontenido.
+  - **Reglas ▾**: **5 presets rápidos** (*Ruido de log*, *JSON equivalente*, *Solo valores XML*, *Texto flexible*, *Exacto*), ordenar claves A-Z, ignorar fechas/UUIDs/espacios/mayúsculas, **atributos XML (`@`)**, **namespaces XML (`ns:`)**, **campos** (en `Líneas` y `Por campos`, con botón **Ignorar** al hover) y **patrón Regex personalizado**.
+  - **Entradas rápidas y Exportar ▾**: acordeón **Entradas** plegable, `Auto-dividir`, selector **Bloques ▾** en trazas mixtas, `A ↔ B`, menú **Comparar con…** desde pestañas, navegación `F7` / `Shift+F7`, minimapa, pantalla completa (`Alt+Enter`) y exportación a **texto**, tabla **Markdown**, **CSV** e **informe HTML** autocontenido.
 - **Historial local**: guardado automático en `localStorage` (máximo 40 entradas), filtros por formato/fijadas (`★`), vista previa con `<mark>`, renombrado inline y apertura con **doble clic** en pestaña nueva.
 - **Apariencia, Configuración y Editor técnico**:
   - **Configuración (`⚙` / `Ctrl+,`)**: **4 pestañas** (`Apariencia e Interfaz` con vista previa en vivo, tema Auto/Oscuro/Claro, **6 paletas de acento**, **10 esquemas de sintaxis**, fuente, tamaño y **escala de interfaz `80%–130%`**, `Flujo y Formatos` con plegado inicial, CSV cabecera/delimitador, alertas de negocio, doble clic y defaults del Editor, `Comparador` con validación Regex en vivo, y `Privacidad y Datos` con umbral de Modo ligero, medidor con desglose y backup/restauración de configuración o sesión completa `.json`). Confirmación en 2 pasos, buscador con `Esc`/`/`, restablecer por sección y punto indicador `.is-modified`.
-  - **Editor técnico (`Alt+N` / `Ctrl+K`, botón superior oculto por defecto y activable en Configuración → Apariencia)**: multipestaña (máx. 6, arrastrar/soltar archivos, pantalla completa), barra compacta en cápsulas y botones *ghost* con **ejemplos monoespaciados** en los menús, formateo y resaltado en vivo (`JSON`, `XML`, `SQL`, `CSV`, `HTTP / Log`, `KV`), buscador flotante con reemplazo desplegable, indicador de ámbito (`Sel.`), **clic derecho contextual inteligente**, **presets con vista previa en vivo** (*Prefijo/Sufijo*, *Unir*, *Dividir*), pastilla de sugerencia rápida (Base64/URL/XML/escapado), descarga con extensión automática (`Ctrl+S`), **36 acciones buscables en `Ctrl+K`** y puente directo con el Visor y el Comparador.
-- **Productividad rápida en el visor**: resaltado de ocurrencias al seleccionar con contador clicable (`Sel: … · N×`) y navegación con `F3` / `Shift+F3`, **doble clic o `Alt+Clic` en valores** para copiar limpios sin interferir al arrastrar para seleccionar, reordenado de pestañas por arrastre, transferencia automática del buscador al ocultar el panel derecho, paleta de comandos (`Ctrl+K`), guía de funcionalidades (`Guía`) y atajos (`?`).
+  - **Editor técnico (`Alt+N` / `Ctrl+K`, botón superior oculto por defecto y activable en Configuración → Apariencia)**: multipestaña (máx. 6, arrastrar/soltar archivos, pantalla completa con `Alt+Enter`), barra compacta en cápsulas y botones *ghost* con ejemplos monoespaciados en los menús, formateo y resaltado en vivo (`JSON`, `XML`, `SQL`, `CSV`, `HTTP / Log`, `KV`), buscador flotante con reemplazo desplegable, **Recetas por pasos** (12 pasos encadenables con inspección intermedia, guardado en backup y *En nota nueva*), **Comparar listas** entre notas o texto pegado con **claves compuestas** de hasta 3 columnas, paneles laterales acoplados en pantalla completa, presets con vista previa en vivo, pastilla de sugerencia rápida, descarga con extensión automática (`Ctrl+S`), **38 acciones buscables en `Ctrl+K`** y puente directo con el Visor y el Comparador.
+- **Productividad rápida en el visor**: botón **Modo foco** (solo visor), limpieza rápida de filtros activos, resaltado de ocurrencias al seleccionar con contador clicable (`Sel: … · N×`) y navegación con `F3` / `Shift+F3`, **doble clic o `Alt+Clic` en valores** para copiar limpios sin interferir al arrastrar para seleccionar, reordenado de pestañas por arrastre, transferencia automática del buscador al ocultar el panel derecho, paleta de comandos (`Ctrl+K`), guía de funcionalidades (`Guía`) y atajos (`?`).
 
 ## Atajos de teclado
 
@@ -68,6 +68,7 @@ Visor, formateador, comparador y analizador de trazas mixtas de backend en una a
 | `Ctrl+D` / `Alt+↑↓` | Duplicar / mover líneas en el `Editor` |
 | `Ctrl+F2` / `F2` / `Shift+F2` | Añadir marcador / saltar al siguiente o anterior |
 | `F7` / `Shift+F7` | Saltar al cambio siguiente / anterior en el comparador |
+| `Alt+Enter` | Alternar pantalla completa en el `Editor` o `Comparador` |
 | `Escape` | Cerrar paleta, menú contextual, buscador flotante o modal |
 
 ## Uso y pruebas
@@ -77,10 +78,10 @@ Visor, formateador, comparador y analizador de trazas mixtas de backend en una a
   ```powershell
   powershell -ExecutionPolicy Bypass -File build-portable.ps1
   ```
-- **Ejecutar los tests unitarios**: abre [`tests/test-runner.html`](tests/test-runner.html) en el navegador (116 pruebas), o ejecútalos por CLI sin dependencias externas:
+- **Ejecutar los tests unitarios**: abre [`tests/test-runner.html`](tests/test-runner.html) en el navegador (144 pruebas), o ejecútalos por CLI sin dependencias externas:
   ```powershell
   node tests/run-tests.js            # Rápido (< 0,5 s, lógica pura)
-  node tests/run-tests.js --browser  # Completo (116/116 con DOM real)
+  node tests/run-tests.js --browser  # Completo (144/144 con DOM real)
   ```
 
 ## Estructura del proyecto
@@ -94,7 +95,8 @@ MMFFormat/
 ├── css/
 │   ├── theme.css          # Variables de tema oscuro/claro y colores de tokens
 │   ├── layout.css         # Layout de 3 paneles, topbar, cinta del visor y modales
-│   └── viewer.css         # Visor, gutter, comparador, historial, tablas, configuración y editor
+│   └── viewer.css         # Visor, gutter, comparador, historial, tablas y configuración
+│   └── scratchpad.css     # Estilos del Editor técnico, Recetas y Comparar listas
 ├── js/
 │   ├── namespace.js       # Utilidades comunes, iconos SVG, búsqueda binaria y <mark>
 │   ├── parser-xml.js      # Parser XML tolerante a fallos
@@ -109,6 +111,7 @@ MMFFormat/
 │   ├── panels.js          # Pestañas Campos y Extractor
 │   ├── commands.js        # Paleta rápida (Ctrl+K), guía de uso y atajos (?)
 │   ├── scratchpad.js      # Editor técnico aislado (notas, resaltado, buscar/reemplazar)
+│   ├── scratchpad-recipes.js # Recetas por pasos y Comparar listas (claves compuestas)
 │   ├── ui-history.js      # Modal de Historial local (búsqueda, fijado, renombrado y vista previa)
 │   ├── ui-diff.js         # Modal Comparador (Lado a lado, Unificado, Por campos, reglas y exportación)
 │   ├── ui-settings.js     # Modal Configuración general (apariencia, flujo, formatos, diff y backup)
