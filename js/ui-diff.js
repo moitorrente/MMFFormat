@@ -1482,10 +1482,10 @@
         if (el) el.addEventListener('change', function () { runDiff(false); });
       });
       if (ignoreFieldsInp) {
-        ignoreFieldsInp.addEventListener('input', debouncedDiff);
+        ignoreFieldsInp.addEventListener('input', scheduleDiffRun);
       }
       if (ignoreRegexInp) {
-        ignoreRegexInp.addEventListener('input', debouncedDiff);
+        ignoreRegexInp.addEventListener('input', scheduleDiffRun);
       }
 
       modal.querySelector('.js-close-modal').addEventListener('click', function () {
