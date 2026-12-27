@@ -1162,7 +1162,7 @@ mark.mmf-mark.is-mark-active,
 .badge-fmt-xml { background: rgba(59, 130, 246, 0.16); color: var(--embed-xml); }
 .badge-fmt-query-string { background: rgba(6, 182, 212, 0.16); color: var(--embed-qs); }
 .badge-fmt-kv-list { background: rgba(245, 158, 11, 0.18); color: var(--embed-kv); }
-.badge-fmt-csv { background: rgba(20, 184, 166, 0.16); color: var(--embed-csv); }
+.badge-fmt-csv { background: rgba(236, 72, 153, 0.16); color: var(--embed-csv); }
 .badge-fmt-sql { background: rgba(129, 140, 248, 0.18); color: var(--embed-sql); }
 .badge-fmt-stack { background: rgba(248, 113, 113, 0.18); color: var(--embed-stack); }
 .badge-fmt-base64 { background: rgba(168, 85, 247, 0.16); color: var(--embed-b64); }
@@ -1660,7 +1660,7 @@ mark.mmf-mark.is-mark-active,
 .src-http { background: rgba(56, 189, 248, 0.16); color: var(--tok-http); }
 .src-qs { background: rgba(6, 182, 212, 0.16); color: var(--embed-qs); }
 .src-kv { background: rgba(245, 158, 11, 0.18); color: var(--embed-kv); }
-.src-csv { background: rgba(20, 184, 166, 0.16); color: var(--embed-csv); }
+.src-csv { background: rgba(236, 72, 153, 0.16); color: var(--embed-csv); }
 .src-sql { background: rgba(129, 140, 248, 0.18); color: var(--embed-sql); }
 .src-stack { background: rgba(248, 113, 113, 0.18); color: var(--embed-stack); }
 .src-log { background: rgba(148, 163, 184, 0.16); color: var(--text-muted); }
