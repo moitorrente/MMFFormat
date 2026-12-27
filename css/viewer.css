@@ -3734,6 +3734,8 @@ mark.mmf-mark.is-mark-active,
 /* Viewer appearance toggles */
 #viewer-content .mmf-line {
   line-height: var(--viewer-line-height, 1.55);
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto calc(var(--viewer-font-size, 13px) * var(--viewer-line-height, 1.55));
 }
 
 #viewer-content.hide-line-numbers .mmf-ln {
