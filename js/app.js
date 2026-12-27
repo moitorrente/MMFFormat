@@ -665,7 +665,7 @@
           _prefs.hideXmlAttrs = !_prefs.hideXmlAttrs;
           MMF.storage.savePrefs(_prefs);
           applyViewerDisplayPrefs();
-          showToast(_prefs.hideXmlAttrs ? 'Atributos XML ocultos en el visor' : 'Atributos XML visibles');
+          showToast(_prefs.hideXmlAttrs ? 'Atributos XML ocultos' : 'Atributos XML visibles');
         });
       }
       if (wrapBtn) {
@@ -1887,7 +1887,10 @@
       var hideAttrsBtn = document.getElementById('btn-hide-xml-attrs');
       if (hideAttrsBtn) {
         hideAttrsBtn.classList.toggle('is-active', !!_prefs.hideXmlAttrs);
-        hideAttrsBtn.title = _prefs.hideXmlAttrs ? 'Mostrar atributos XML en el visor' : 'Ocultar atributos XML en el visor';
+        hideAttrsBtn.title = _prefs.hideXmlAttrs ? 'Mostrar atributos XML en visor y campos' : 'Ocultar atributos XML en visor y campos';
+      }
+      if (MMF.panels && MMF.panels.setHideXmlAttrs) {
+        MMF.panels.setHideXmlAttrs(!!_prefs.hideXmlAttrs);
       }
 
       var wrapBtn = document.getElementById('btn-word-wrap');

@@ -18,7 +18,6 @@
     var FIELDS_RENDER_STEP = 250;
     var TABLE_RENDER_STEP = 200;
     var _hideXmlAttrs = false;
-    var _sourceFilter = 'all';
     var _onlyAlerts = false;
     var _bizErrIdx = 0;
     var _lastBizErrCount = 0;
@@ -144,13 +143,19 @@
       renderFieldsList();
     }
 
+    function setHideXmlAttrs(hide) {
+      var next = !!hide;
+      if (_hideXmlAttrs === next) return;
+      _hideXmlAttrs = next;
+      renderFieldsList();
+    }
+
     function updateData(traceAst, analysis, viewFilter) {
       clearAllBinPreviews();
       _traceAst = traceAst;
       _analysis = analysis;
       if (viewFilter !== undefined) {
         _viewFilter = viewFilter || 'all';
-        _sourceFilter = 'all';
       }
       _onlyAlerts = false;
       _bizErrIdx = 0;
@@ -180,7 +185,6 @@
         activeIdx: -1
       };
       _watchOnly = false;
-      _sourceFilter = 'all';
       _onlyAlerts = false;
       _bizErrIdx = 0;
       _lastBizErrCount = 0;
@@ -248,7 +252,6 @@
         '<div id="mmf-fields-filter-row" class="fields-filter-row" hidden>' +
         '<div id="mmf-fields-extra-bar" class="fields-extra-bar" hidden></div>' +
         '<div class="search-sub-actions" hidden>' +
-        '<button type="button" id="mmf-hide-attrs" class="src-filter-pill' + (_hideXmlAttrs ? ' is-active' : '') + '" title="Ocultar atributos XML (@attr)" hidden>Sin @</button>' +
         '<button type="button" id="mmf-watch-only" class="src-filter-pill watch-filter-btn' + (_watchOnly ? ' is-active' : '') + '" title="Mostrar solo campos fijados con chincheta" hidden>' + MMF.icons.pinFilled + ' <span>0</span></button>' +
         '<button type="button" id="mmf-copy-visible-fields" class="only-matches-btn" title="Copiar todos los campos visibles como CLAVE=VALOR" hidden>Copiar</button>' +
         '<button type="button" id="mmf-clear-all-filters" class="only-matches-btn" title="Limpiar todos los filtros activos" hidden>× Limpiar</button>' +
@@ -263,7 +266,6 @@
       var scopeSelect = document.getElementById('mmf-search-scope');
       var caseBtn = document.getElementById('mmf-search-case');
       var regexBtn = document.getElementById('mmf-search-regex');
-      var hideAttrsBtn = document.getElementById('mmf-hide-attrs');
       var filtBtn = document.getElementById('mmf-search-filter');
       var watchBtn = document.getElementById('mmf-watch-only');
       var copyVisBtn = document.getElementById('mmf-copy-visible-fields');
@@ -376,14 +378,6 @@
         runSearch(false);
       });
 
-      if (hideAttrsBtn) {
-        hideAttrsBtn.addEventListener('click', function () {
-          _hideXmlAttrs = !_hideXmlAttrs;
-          hideAttrsBtn.classList.toggle('is-active', _hideXmlAttrs);
-          renderFieldsList();
-        });
-      }
-
       filtBtn.addEventListener('click', function () {
         _searchState.filterOnly = !_searchState.filterOnly;
         filtBtn.classList.toggle('is-active', _searchState.filterOnly);
@@ -419,8 +413,6 @@
           _searchState.filterOnly = false;
           _watchOnly = false;
           _onlyAlerts = false;
-          _sourceFilter = 'all';
-          _hideXmlAttrs = false;
           if (inp) inp.value = '';
           runSearch(false);
         });
@@ -647,7 +639,6 @@
         srcCounts[bucket] += 1;
         if (isBusinessErrorField(bItem)) bizErrFields.push(bItem);
       }
-      if (_sourceFilter !== 'all' && !srcCounts[_sourceFilter]) _sourceFilter = 'all';
       if (bizErrFields.length !== _lastBizErrCount) {
         _lastBizErrCount = bizErrFields.length;
         _bizErrIdx = 0;
@@ -662,14 +653,6 @@
       var extraBarEl = document.getElementById('mmf-fields-extra-bar');
       if (extraBarEl) {
         var extraParts = [];
-        if (srcOrder.length > 1) {
-          var pillsHtml = '<button type="button" class="src-filter-pill' + (_sourceFilter === 'all' ? ' is-active' : '') + '" data-src-filter="all">Todo</button>';
-          for (var so = 0; so < srcOrder.length; so++) {
-            var sName = srcOrder[so];
-            pillsHtml += '<button type="button" class="src-filter-pill' + (_sourceFilter === sName ? ' is-active' : '') + '" data-src-filter="' + sName + '">' + sName + ' ' + srcCounts[sName] + '</button>';
-          }
-          extraParts.push('<div class="fields-src-filter-bar" role="group" aria-label="Filtrar por origen">' + pillsHtml + '</div>');
-        }
         if (bizErrFields.length > 0) {
           var curErr = bizErrFields[_bizErrIdx];
           var errLabel = bizErrFields.length === 1
@@ -687,12 +670,6 @@
         extraBarEl.hidden = extraParts.length === 0;
         extraBarEl.innerHTML = extraParts.join('');
         extraBarEl.onclick = function (ev) {
-          var sfBtn = ev.target.closest('[data-src-filter]');
-          if (sfBtn) {
-            _sourceFilter = sfBtn.getAttribute('data-src-filter') || 'all';
-            renderFieldsList();
-            return;
-          }
           var onlyAlertsBtn = ev.target.closest('.js-only-alerts');
           if (onlyAlertsBtn) {
             _onlyAlerts = !_onlyAlerts;
@@ -715,9 +692,7 @@
         };
       }
 
-      var baseFields = _sourceFilter === 'all'
-        ? baseFieldsBeforeSrc
-        : baseFieldsBeforeSrc.filter(function (f) { return fieldOriginBucket(f.source) === _sourceFilter; });
+      var baseFields = baseFieldsBeforeSrc;
       if (_onlyAlerts) {
         baseFields = baseFields.filter(function (f) { return isBusinessErrorField(f); });
       }
@@ -731,7 +706,6 @@
       var qTrim = _searchState.query.trim();
       _lastVisibleFields = visibleFields;
       _kbdFieldIdx = -1;
-      var hideAttrsBtn = document.getElementById('mmf-hide-attrs');
       var searchFilterBtn = document.getElementById('mmf-search-filter');
       var watchOnlyBtn = document.getElementById('mmf-watch-only');
       var copyVisBtn = document.getElementById('mmf-copy-visible-fields');
@@ -746,11 +720,6 @@
       if (prevSearchBtn) prevSearchBtn.hidden = !qTrim;
       if (nextSearchBtn) nextSearchBtn.hidden = !qTrim;
 
-      if (hideAttrsBtn) {
-        var showHideAttrs = hasXmlAttrFields && (_sourceFilter === 'all' || _sourceFilter === 'XML');
-        hideAttrsBtn.hidden = !showHideAttrs;
-        hideAttrsBtn.classList.toggle('is-active', _hideXmlAttrs);
-      }
       if (searchFilterBtn) {
         searchFilterBtn.hidden = !qTrim && !_searchState.filterOnly;
         searchFilterBtn.classList.toggle('is-active', _searchState.filterOnly);
@@ -760,13 +729,11 @@
         watchOnlyBtn.hidden = watchedInBase === 0 && !_watchOnly;
         watchOnlyBtn.classList.toggle('is-active', _watchOnly);
       }
-      var hasActiveFilter = !!(qTrim || _watchOnly || _onlyAlerts || _sourceFilter !== 'all');
+      var hasActiveFilter = !!(qTrim || _watchOnly || _onlyAlerts || _viewFilter !== 'all');
       var activeFilterCount =
         (qTrim ? 1 : 0) +
         (_watchOnly ? 1 : 0) +
         (_onlyAlerts ? 1 : 0) +
-        (_sourceFilter !== 'all' ? 1 : 0) +
-        (_hideXmlAttrs ? 1 : 0) +
         (_searchState.filterOnly ? 1 : 0);
       if (copyVisBtn) {
         copyVisBtn.hidden = !(hasActiveFilter && visibleFields.length > 0);
@@ -777,7 +744,6 @@
       }
       if (subActionsEl || filterRowEl) {
         var showSubActions =
-          (hideAttrsBtn && !hideAttrsBtn.hidden) ||
           (watchOnlyBtn && !watchOnlyBtn.hidden) ||
           (copyVisBtn && !copyVisBtn.hidden) ||
           (clearAllFiltersBtn && !clearAllFiltersBtn.hidden);
@@ -841,7 +807,7 @@
         keyCounts[normK] = (keyCounts[normK] || 0) + 1;
       }
 
-      var fieldsKey = [_viewFilter, _sourceFilter, _onlyAlerts ? 1 : 0, _hideXmlAttrs ? 1 : 0, _watchOnly ? 1 : 0, qTrim, _searchState.mode, _searchState.caseSensitive ? 1 : 0, _searchState.useRegex ? 1 : 0, _searchState.filterOnly ? 1 : 0].join('\u0001');
+      var fieldsKey = [_viewFilter, _onlyAlerts ? 1 : 0, _hideXmlAttrs ? 1 : 0, _watchOnly ? 1 : 0, qTrim, _searchState.mode, _searchState.caseSensitive ? 1 : 0, _searchState.useRegex ? 1 : 0, _searchState.filterOnly ? 1 : 0].join('\u0001');
       if (fieldsKey !== _lastFieldsKey) {
         _lastFieldsKey = fieldsKey;
         _fieldsRenderLimit = FIELDS_RENDER_STEP;
@@ -863,7 +829,7 @@
         return parts[parts.length - 2];
       }
 
-      var showSrcDot = srcOrder.length > 1 && _sourceFilter === 'all';
+      var showSrcDot = srcOrder.length > 1 && _viewFilter === 'all';
       var rowsHtml = fieldsToRender
         .map(function (f, idx) {
           var srcCls = sourceBadgeClass(f.source);
@@ -2172,6 +2138,7 @@
         return _activeTab;
       },
       setViewFilter: setViewFilter,
+      setHideXmlAttrs: setHideXmlAttrs,
       updateData: updateData,
       resetTransientState: resetTransientState,
       refreshFields: renderFieldsList,
