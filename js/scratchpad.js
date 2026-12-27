@@ -1317,7 +1317,9 @@
           title: String(n.title || ('Nota ' + (clean.length + 1))).slice(0, 32),
           content: typeof n.content === 'string' ? n.content.slice(0, MAX_NOTE_CHARS) : '',
           lang: nLang,
-          eol: n.eol === 'CRLF' ? 'CRLF' : 'LF'
+          eol: n.eol === 'CRLF' ? 'CRLF' : 'LF',
+          truncated: !!n.truncated,
+          originalLength: n.originalLength ? Number(n.originalLength) : 0
         });
       }
       if (clean.length === 0) return createDefaultState();
@@ -1331,16 +1333,30 @@
 
   var _quotaWarned = false;
 
+  var _truncWarnedNotes = {};
+
   function saveState(state) {
     try {
       if (!global.localStorage) return true;
+      var truncatedActive = false;
       var compact = state.notes.slice(0, MAX_NOTES).map(function (n) {
+        var raw = String(n.content || '');
+        var wasTrunc = !!n.truncated;
+        var origLen = n.originalLength ? Number(n.originalLength) : 0;
+        if (raw.length > MAX_NOTE_CHARS) {
+          wasTrunc = true;
+          origLen = raw.length;
+          raw = raw.slice(0, MAX_NOTE_CHARS);
+          if (n.id === state.activeId) truncatedActive = true;
+        }
         return {
           id: n.id,
           title: n.title,
-          content: String(n.content || '').slice(0, MAX_NOTE_CHARS),
+          content: raw,
           lang: n.lang && Object.prototype.hasOwnProperty.call(LANG_LABELS, n.lang) ? n.lang : 'auto',
-          eol: n.eol === 'CRLF' ? 'CRLF' : 'LF'
+          eol: n.eol === 'CRLF' ? 'CRLF' : 'LF',
+          truncated: wasTrunc,
+          originalLength: wasTrunc ? origLen : 0
         };
       });
       global.localStorage.setItem(STORAGE_KEY, JSON.stringify({
@@ -1349,6 +1365,12 @@
         wrap: !!state.wrap,
         showInvisibles: !!state.showInvisibles
       }));
+      if (truncatedActive && state.activeId && !_truncWarnedNotes[state.activeId]) {
+        _truncWarnedNotes[state.activeId] = true;
+        toast('Nota recortada al guardar (>250 KB); el texto completo sigue activo en memoria.', { type: 'warn', duration: 4800 });
+      } else if (!truncatedActive && state.activeId && _truncWarnedNotes[state.activeId]) {
+        delete _truncWarnedNotes[state.activeId];
+      }
       return true;
     } catch (e) {
       if (!_quotaWarned && _callbacks && typeof _callbacks.onToast === 'function') {
@@ -1426,6 +1448,15 @@
     _redoStacks[noteId] = [];
   }
 
+  var _flushBound = false;
+  function flushPendingSave() {
+    if (_saveTimer) {
+      clearTimeout(_saveTimer);
+      _saveTimer = null;
+      if (_state) saveState(_state);
+    }
+  }
+
   function scheduleSave() {
     if (_saveTimer) clearTimeout(_saveTimer);
     _saveTimer = setTimeout(function () {
@@ -1443,6 +1474,11 @@
     var modal = document.getElementById('modal-scratchpad');
     if (!modal) return;
     _initialized = true;
+    if (!_flushBound && global.addEventListener) {
+      _flushBound = true;
+      global.addEventListener('pagehide', flushPendingSave);
+      global.addEventListener('beforeunload', flushPendingSave);
+    }
     _state = loadState();
     for (var ns = 0; ns < _state.notes.length; ns++) {
       var mId = /^sp_(\d+)$/.exec(_state.notes[ns].id);
@@ -2015,8 +2051,12 @@
       tabsList.innerHTML = _state.notes.map(function (n) {
         var act = n.id === _state.activeId;
         var hasData = !!(n.content && n.content.trim());
+        var truncTip = n.truncated
+          ? ' · truncada al guardar' + (n.originalLength ? ' (' + MMF.formatBytes(n.originalLength) + ' → 250 KB)' : '')
+          : '';
         return (
-          '<div class="trace-tab' + (act ? ' is-active' : '') + (hasData ? ' has-data' : '') + '" draggable="true" data-note-id="' + MMF.escapeHtml(n.id) + '" role="tab" aria-selected="' + (act ? 'true' : 'false') + '" title="' + MMF.escapeHtml(n.title + ' (doble clic renombrar · clic derecho opciones)') + '">' +
+          '<div class="trace-tab' + (act ? ' is-active' : '') + (hasData ? ' has-data' : '') + (n.truncated ? ' is-truncated' : '') + '" draggable="true" data-note-id="' + MMF.escapeHtml(n.id) + '" role="tab" aria-selected="' + (act ? 'true' : 'false') + '" title="' + MMF.escapeHtml(n.title + ' (doble clic renombrar · clic derecho opciones)' + truncTip) + '">' +
+          (n.truncated ? '<span class="trace-tab-trunc" aria-label="Nota truncada al guardar" title="Nota truncada al guardar">✂</span>' : '') +
           '<span class="trace-tab-label">' + MMF.escapeHtml(n.title) + '</span>' +
           (canClose ? '<button type="button" class="trace-tab-close" title="Cerrar nota" aria-label="Cerrar nota"><svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg></button>' : '') +
           '</div>'
@@ -2081,7 +2121,14 @@
     function commitContentChange(opts) {
       var o = opts || {};
       var note = getActiveNote();
-      if (note && editor) note.content = editor.value;
+      if (note && editor) {
+        if (note.truncated && editor.value !== note.content) {
+          note.truncated = false;
+          note.originalLength = 0;
+          o.tabs = true;
+        }
+        note.content = editor.value;
+      }
       if (o.resetGutter) _lastGutterLines = -1;
       updateGutter();
       updateStatus();
@@ -3939,11 +3986,20 @@
     syncEditorFromActiveNote();
   }
 
+  var _restoredTruncNotified = false;
   function open() {
     ensureInit();
     var modal = document.getElementById('modal-scratchpad');
     if (!modal) return;
     modal.classList.add('is-open');
+    if (!_restoredTruncNotified && _state) {
+      var curN = getActiveNote();
+      if (curN && curN.truncated) {
+        _restoredTruncNotified = true;
+        var oInfo = curN.originalLength ? ' (original: ' + MMF.formatBytes(curN.originalLength) + ')' : '';
+        toast('Nota restaurada incompleta: se recortó a 250.000 caracteres al guardar' + oInfo + '.', { type: 'warn', duration: 5200 });
+      }
+    }
     var editor = document.getElementById('sp-editor');
     if (editor) {
       setTimeout(function () {

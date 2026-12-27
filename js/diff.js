@@ -291,12 +291,22 @@
         var pairCount = Math.min(removedRun.length, addedRun.length);
         var remMatched = [];
         var addMatched = [];
-        if (pairCount > 0 && removedRun.length <= 40 && addedRun.length <= 40) {
+        if (pairCount > 0) {
           // Match removed/added lines only when they are genuinely similar (>= 0.35),
           // avoiding bogus 'modified' pairs between unrelated lines (e.g. CSV header vs data row).
+          // Full cross-check up to 25,000 pairs (~158x158); banded diagonal window (±24) for larger runs.
           var cands = [];
+          var useFullCross = removedRun.length * addedRun.length <= 25000;
+          var band = 24;
           for (var ri = 0; ri < removedRun.length; ri++) {
-            for (var ai = 0; ai < addedRun.length; ai++) {
+            var aiStart = 0;
+            var aiEnd = addedRun.length;
+            if (!useFullCross) {
+              var center = Math.round((ri * addedRun.length) / removedRun.length);
+              aiStart = Math.max(0, center - band);
+              aiEnd = Math.min(addedRun.length, center + band + 1);
+            }
+            for (var ai = aiStart; ai < aiEnd; ai++) {
               var sim = computeLineSimilarity(removedRun[ri].text, addedRun[ai].text);
               if (sim >= 0.35) {
                 cands.push({ ri: ri, ai: ai, sim: sim });
@@ -395,45 +405,7 @@
             }
           }
         } else {
-          for (var p = 0; p < pairCount; p++) {
-            var rem = removedRun[p];
-            var add = addedRun[p];
-            if (computeLineSimilarity(rem.text, add.text) >= 0.35) {
-              stats.modified += 1;
-              var inline = computeWordDiff(rem.text, add.text);
-              rows.push({
-                type: 'modified',
-                leftLine: rem.leftIdx + 1,
-                rightLine: add.rightIdx + 1,
-                leftText: rem.text,
-                rightText: add.text,
-                inlineLeft: inline.left,
-                inlineRight: inline.right
-              });
-            } else {
-              stats.removed += 1;
-              rows.push({
-                type: 'removed',
-                leftLine: rem.leftIdx + 1,
-                rightLine: null,
-                leftText: rem.text,
-                rightText: '',
-                inlineLeft: null,
-                inlineRight: null
-              });
-              stats.added += 1;
-              rows.push({
-                type: 'added',
-                leftLine: null,
-                rightLine: add.rightIdx + 1,
-                leftText: '',
-                rightText: add.text,
-                inlineLeft: null,
-                inlineRight: null
-              });
-            }
-          }
-          for (var r = pairCount; r < removedRun.length; r++) {
+          for (var r = 0; r < removedRun.length; r++) {
             stats.removed += 1;
             rows.push({
               type: 'removed',
@@ -445,7 +417,7 @@
               inlineRight: null
             });
           }
-          for (var a = pairCount; a < addedRun.length; a++) {
+          for (var a = 0; a < addedRun.length; a++) {
             stats.added += 1;
             rows.push({
               type: 'added',

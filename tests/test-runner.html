@@ -2643,6 +2643,19 @@
         assert(mods[0].delta && mods[0].delta.sign === 'pos', 'debe calcular delta numerico positivo');
       });
 
+      test('Diff alineado bloques grandes (>40 lineas): 1 cabecera nueva no desalinea 100 filas modificadas', function () {
+        var linesA = [];
+        var linesB = ['# CABECERA NUEVA'];
+        for (var i = 1; i <= 100; i++) {
+          linesA.push('registro_' + i + ' estado=PENDIENTE importe=' + (i * 10));
+          linesB.push('registro_' + i + ' estado=CONFIRMADO importe=' + (i * 10));
+        }
+        var res = MMF.diff.computeDiff(linesA.join('\n'), linesB.join('\n'), { formatBeforeDiff: false });
+        assertEq(res.stats.added, 1, 'solo la cabecera debe salir como añadida');
+        assertEq(res.stats.removed, 0, 'no debe haber eliminadas falsas');
+        assertEq(res.stats.modified, 100, 'las 100 filas deben emparejarse 1 a 1');
+      });
+
       test('Scratchpad Recetas: extraccion entre delimitadores, paso desactivado y regex invalida', function () {
         var sample = 'user=ana, role=admin\nuser=luis, role=ops\nsin_usuario';
         var res = MMF.scratchpadRecipes.runPipeline(sample, [
