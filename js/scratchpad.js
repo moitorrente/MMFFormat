@@ -166,7 +166,7 @@
 
   function dedupeLines(text, ignoreCase) {
     var lines = splitNormalizedLines(text);
-    var seen = {};
+    var seen = Object.create(null);
     var out = [];
     var removed = 0;
     for (var i = 0; i < lines.length; i++) {
@@ -183,7 +183,7 @@
 
   function countLineFrequencies(text, ignoreCase) {
     var lines = splitNormalizedLines(text);
-    var map = {};
+    var map = Object.create(null);
     var order = [];
     for (var i = 0; i < lines.length; i++) {
       var raw = lines[i].trim();

@@ -1089,7 +1089,7 @@
     var rowsA = hasHeader ? allA.slice(1) : allA;
     var rowsB = hasHeader ? allB.slice(1) : allB;
 
-    var mapB = {};
+    var mapB = Object.create(null);
     for (i = 0; i < rowsB.length; i++) {
       var kB = extractRowKey(rowsB[i], colsB, sep, trimOn, ignoreCase, ops);
       if (!Object.prototype.hasOwnProperty.call(mapB, kB)) {
@@ -1097,7 +1097,7 @@
       }
     }
 
-    var mapA = {};
+    var mapA = Object.create(null);
     for (i = 0; i < rowsA.length; i++) {
       var kA = extractRowKey(rowsA[i], colsA, sep, trimOn, ignoreCase, ops);
       if (!Object.prototype.hasOwnProperty.call(mapA, kA)) {
@@ -1108,7 +1108,7 @@
     var onlyACount = 0;
     var commonCount = 0;
     var onlyBCount = 0;
-    var unionSeen = {};
+    var unionSeen = Object.create(null);
     var unionCount = 0;
     for (i = 0; i < rowsA.length; i++) {
       var ka = extractRowKey(rowsA[i], colsA, sep, trimOn, ignoreCase, ops);
@@ -1123,7 +1123,7 @@
     }
 
     var out = [];
-    var seen = {};
+    var seen = Object.create(null);
     var joinSep = resolveEffectiveSepChar(sep, headerA || rowsA[0] || headerB || rowsB[0]);
 
     function pickBValue(rowBStr) {

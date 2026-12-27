@@ -2583,6 +2583,14 @@
         assertEq(multiOnlyA.text, 'FR;101;Jean');
         var multiLookup = MMF.scratchpadRecipes.compareLists(multiA, multiB, { mode: 'lookup', colsA: [1, 2], colsB: [1, 2], sep: ';' });
         assertEq(multiLookup.text, 'ES;101;Ana;OK\nFR;101;Jean;#N/A\nES;102;Luis;KO');
+
+        // Claves reservadas de Object.prototype (__proto__, toString, constructor)
+        var protoList = '__proto__\ntoString\nconstructor\nnormal';
+        var protoOnlyA = MMF.scratchpadRecipes.compareLists(protoList, protoList, { mode: 'only-a', colA: 0, colB: 0 });
+        assertEq(protoOnlyA.text, '', '__proto__ en ambas listas no debe salir en Solo en A');
+        var protoCommon = MMF.scratchpadRecipes.compareLists(protoList, protoList, { mode: 'common', colA: 0, colB: 0 });
+        assertEq(protoCommon.commonCount, 4, 'todas las claves reservadas deben coincidir en comunes');
+        assertEq(protoCommon.unionCount, 4, 'union debe contar claves reservadas sin colision de prototipo');
       });
 
       test('Diff sintetico CSV: comparar CSV completo contra 1 sola fila no rompe por padding ni crea modified falso', function () {
